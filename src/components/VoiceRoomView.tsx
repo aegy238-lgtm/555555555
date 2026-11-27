@@ -47,7 +47,6 @@ import { preloadMediaAssets } from '../utils/apngEngine';
 import { inspectVapUrl } from '../utils/vapEngine';
 import { AgoraConnectionStatus, agoraVoice } from '../utils/agoraVoice';
 import { selfHostedVoice } from '../utils/selfHostedVoice';
-import { publishRoomLiveEventToFirestore } from '../utils/auravoiceFirestore';
 import { sound } from '../utils/audio';
 import midnightLoungeBg from '../assets/images/room_bg_midnight_lounge_1795294231147.jpg';
 import royalMajlisBg from '../assets/images/room_bg_royal_majlis_1795294234181.jpg';
@@ -297,6 +296,8 @@ export const VoiceRoomView: React.FC = () => {
     flyingGift,
     entranceBanner,
     clearEntranceBanner,
+    publishRoomLiveEvent,
+    subscribeRoomLiveEvents,
   } = useApp();
 
   // Bottom Drawers & Sheets
@@ -700,17 +701,21 @@ export const VoiceRoomView: React.FC = () => {
     };
   }, [activeRoom?.id, currentUser.id, currentUser.displayName]);
 
-  // Subscribe to real-time WebSocket room events (gifts, lucky bags, rockets, emojis, live chat)
+  // Subscribe to real-time WebSocket + Firestore room events (gifts, lucky bags, rockets, emojis, live chat)
   useEffect(() => {
-    const unsubEvents = selfHostedVoice.subscribeRoomEvents((ev) => {
+    const unsubWs = selfHostedVoice.subscribeRoomEvents((ev) => {
+      handleIncomingRoomEventRef.current(ev);
+    });
+    const unsubCloud = subscribeRoomLiveEvents((ev) => {
       handleIncomingRoomEventRef.current(ev);
     });
     return () => {
-      unsubEvents();
+      unsubWs();
+      unsubCloud();
     };
-  }, []);
+  }, [subscribeRoomLiveEvents]);
 
-  // Also consume real-time Firestore room messages carrying liveEvent / remote giftData (works on static hosts too!)
+  // Also consume active room messages carrying liveEvent / remote giftData
   useEffect(() => {
     if (!activeRoom?.id || activeRoomMessages.length === 0) return;
     const minFreshTs = roomJoinedAtRef.current - 3500;
@@ -939,8 +944,7 @@ export const VoiceRoomView: React.FC = () => {
       totalCoinsPool: rewardPoolCoins,
       rewardGifts: giftRewards,
     };
-    selfHostedVoice.broadcastRoomEvent(bagEvent);
-    void publishRoomLiveEventToFirestore(bagEvent).catch(() => {});
+    publishRoomLiveEvent(activeRoom.id, bagEvent);
   };
 
   const handleClaimLuckyBag = () => {
@@ -1040,8 +1044,7 @@ export const VoiceRoomView: React.FC = () => {
       rocketIcon: tierToComplete.icon,
       rewardCoins: tierToComplete.rewardCoins,
     };
-    selfHostedVoice.broadcastRoomEvent(rocketEvent);
-    void publishRoomLiveEventToFirestore(rocketEvent).catch(() => {});
+    publishRoomLiveEvent(activeRoom.id, rocketEvent);
 
     if (tierToComplete.level >= 5) {
       const lockUntil = Date.now() + 24 * 60 * 60 * 1000;
@@ -1289,7 +1292,7 @@ export const VoiceRoomView: React.FC = () => {
     ]);
   };
 
-  // Keep latest room event handler in ref so WS & Firestore listeners always see fresh room state
+  // Keep latest room event handler in ref so WebSocket listeners always see fresh room state
   handleIncomingRoomEventRef.current = (ev: RoomLiveEvent) => {
     if (!ev || !ev.id || !activeRoom || ev.roomId !== activeRoom.id) return;
     if (handledRoomEventIdsRef.current.has(ev.id)) return;
@@ -1485,7 +1488,7 @@ export const VoiceRoomView: React.FC = () => {
       now,
     });
 
-    // Broadcast to EVERY user in the room over WebSocket + Firestore real-time channel
+    // Broadcast to EVERY user in the room over WebSocket
     const liveEvent: RoomLiveEvent = {
       id: eventId,
       kind: 'gift_throw',
@@ -1505,8 +1508,7 @@ export const VoiceRoomView: React.FC = () => {
       luckyMultiplier: luckyMult,
       luckyWinCoins,
     };
-    selfHostedVoice.broadcastRoomEvent(liveEvent);
-    void publishRoomLiveEventToFirestore(liveEvent).catch(() => {});
+    publishRoomLiveEvent(activeRoom.id, liveEvent);
 
     return true;
   };
@@ -1612,8 +1614,7 @@ export const VoiceRoomView: React.FC = () => {
       seatIndex: targetIdx,
       emoji,
     };
-    selfHostedVoice.broadcastRoomEvent(emojiEvent);
-    void publishRoomLiveEventToFirestore(emojiEvent).catch(() => {});
+    publishRoomLiveEvent(activeRoom.id, emojiEvent);
   };
 
   const handleClearHeartValue = (seatIndex: number) => {

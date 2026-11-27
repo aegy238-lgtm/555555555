@@ -45,7 +45,7 @@ export interface AgoraConnectionStatus {
   micError: string | null;
   errorMessage: string | null;
   requiresToken?: boolean;
-  transport?: 'websocket' | 'firestore_rtc' | 'idle';
+  transport?: 'websocket' | 'idle';
   relayActive?: boolean;
 }
 
@@ -272,7 +272,7 @@ export async function fetchServerAgoraStatus(): Promise<ServerAgoraStatus | null
 }
 
 export async function saveServerAgoraCertificate(
-  firebaseIdToken: string,
+  authToken: string,
   appCertificate: string,
   appId?: string
 ): Promise<{ ok: boolean; status?: ServerAgoraStatus; error?: string }> {
@@ -284,7 +284,7 @@ export async function saveServerAgoraCertificate(
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${firebaseIdToken}`,
+        Authorization: `Bearer ${authToken}`,
       },
       body: JSON.stringify({
         appCertificate: appCertificate.trim(),

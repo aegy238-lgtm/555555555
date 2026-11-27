@@ -22,7 +22,9 @@ const DEFAULT_AGORA_APP_ID = "d5c272d82b094c2f86ccc75df0819dfe";
 const DEFAULT_OWNER_ADMIN_EMAIL = "hhsiggidfhkgogfc@gmail.com";
 const ADMIN_ALLOWLIST_EMAILS = new Set(
   [
+    "aegy238@gmail.com",
     DEFAULT_OWNER_ADMIN_EMAIL,
+    "dbehswvxdsbsn@gmail.com",
     (process.env.ADMIN_EMAIL || "").trim().toLowerCase(),
     (process.env.VITE_ADMIN_EMAIL || "").trim().toLowerCase(),
   ].filter(Boolean)
@@ -711,266 +713,6 @@ function verifyAdminSessionToken(
   }
 }
 
-function readFirebaseAppletConfig(): {
-  apiKey: string;
-  projectId: string;
-  firestoreDatabaseId: string;
-} {
-  const envApiKey = (process.env.FIREBASE_API_KEY || process.env.VITE_FIREBASE_API_KEY || "").trim();
-  const envProjectId = (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || "").trim();
-  const envDatabaseId = (
-    process.env.FIREBASE_DATABASE_ID ||
-    process.env.VITE_FIREBASE_DATABASE_ID ||
-    ""
-  ).trim();
-  try {
-    const cfgPath = path.join(__dirname, "firebase-applet-config.json");
-    const raw = fs.readFileSync(cfgPath, "utf8");
-    const parsed = JSON.parse(raw) as {
-      apiKey?: string;
-      projectId?: string;
-      firestoreDatabaseId?: string;
-    };
-    return {
-      apiKey: (typeof parsed.apiKey === "string" ? parsed.apiKey.trim() : "") || envApiKey,
-      projectId: (typeof parsed.projectId === "string" ? parsed.projectId.trim() : "") || envProjectId,
-      firestoreDatabaseId:
-        (typeof parsed.firestoreDatabaseId === "string" ? parsed.firestoreDatabaseId.trim() : "") ||
-        envDatabaseId ||
-        "(default)",
-    };
-  } catch {
-    return {
-      apiKey: envApiKey,
-      projectId: envProjectId,
-      firestoreDatabaseId: envDatabaseId || "(default)",
-    };
-  }
-}
-
-const FIREBASE_APPLET_CFG = readFirebaseAppletConfig();
-const FIREBASE_WEB_API_KEY = FIREBASE_APPLET_CFG.apiKey;
-const FIREBASE_PROJECT_ID = FIREBASE_APPLET_CFG.projectId;
-const FIREBASE_DATABASE_ID = FIREBASE_APPLET_CFG.firestoreDatabaseId || "(default)";
-
-function decodeFirestoreValue(val: Record<string, unknown> | undefined): unknown {
-  if (!val || typeof val !== "object") return undefined;
-  if ("stringValue" in val) return String(val.stringValue);
-  if ("integerValue" in val) return Number(val.integerValue);
-  if ("doubleValue" in val) return Number(val.doubleValue);
-  if ("booleanValue" in val) return Boolean(val.booleanValue);
-  if ("nullValue" in val) return null;
-  if ("arrayValue" in val) {
-    const arr = (val.arrayValue as { values?: Record<string, unknown>[] })?.values || [];
-    return arr.map((v) => decodeFirestoreValue(v));
-  }
-  if ("mapValue" in val) {
-    const fields =
-      (val.mapValue as { fields?: Record<string, Record<string, unknown>> })?.fields || {};
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(fields)) {
-      out[k] = decodeFirestoreValue(v);
-    }
-    return out;
-  }
-  return undefined;
-}
-
-async function fetchPublicFirestoreCollection(
-  collectionName: string
-): Promise<Record<string, unknown>[]> {
-  if (!FIREBASE_PROJECT_ID) return [];
-  try {
-    const keyQuery = FIREBASE_WEB_API_KEY
-      ? `?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`
-      : "";
-    const url = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      FIREBASE_PROJECT_ID
-    )}/databases/${encodeURIComponent(
-      FIREBASE_DATABASE_ID
-    )}/documents:runQuery${keyQuery}`;
-    const resp = await fetch(url, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        structuredQuery: {
-          from: [{ collectionId: collectionName }],
-          limit: 200,
-        },
-      }),
-    });
-    if (!resp.ok) return [];
-    const rows = (await resp.json()) as {
-      document?: { name?: string; fields?: Record<string, Record<string, unknown>> };
-    }[];
-    if (!Array.isArray(rows)) return [];
-    const docs = rows
-      .map((row) => row?.document)
-      .filter((d): d is { name?: string; fields?: Record<string, Record<string, unknown>> } => Boolean(d));
-    return docs.map((d) => {
-      const obj: Record<string, unknown> = {};
-      if (d.fields) {
-        for (const [k, v] of Object.entries(d.fields)) {
-          obj[k] = decodeFirestoreValue(v);
-        }
-      }
-      if (!obj.id && typeof d.name === "string") {
-        obj.id = d.name.split("/").pop() || "";
-      }
-      return obj;
-    });
-  } catch {
-    return [];
-  }
-}
-
-function encodeFirestoreValue(val: unknown): Record<string, unknown> | undefined {
-  if (val === undefined) return undefined;
-  if (val === null) return { nullValue: null };
-  if (typeof val === "boolean") return { booleanValue: val };
-  if (typeof val === "number") {
-    if (!Number.isFinite(val)) return undefined;
-    return Number.isInteger(val) ? { integerValue: String(val) } : { doubleValue: val };
-  }
-  if (typeof val === "string") return { stringValue: val };
-  if (Array.isArray(val)) {
-    return {
-      arrayValue: {
-        values: val
-          .map((item) => encodeFirestoreValue(item))
-          .filter((v): v is Record<string, unknown> => Boolean(v)),
-      },
-    };
-  }
-  if (typeof val === "object") {
-    const fields: Record<string, Record<string, unknown>> = {};
-    for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
-      const encoded = encodeFirestoreValue(v);
-      if (encoded) fields[k] = encoded;
-    }
-    return { mapValue: { fields } };
-  }
-  return undefined;
-}
-
-async function mirrorDocToFirestoreWithBearer(
-  authHeader: string | undefined,
-  collectionName: string,
-  docId: string,
-  docPayload: Record<string, unknown> | null
-): Promise<void> {
-  if (!FIREBASE_PROJECT_ID || !authHeader) return;
-  const token = authHeader.replace(/^Bearer\s+/i, "").trim();
-  if (!token || token.startsWith("adm1.")) return;
-
-  const docUrl = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-    FIREBASE_PROJECT_ID
-  )}/databases/${encodeURIComponent(FIREBASE_DATABASE_ID)}/documents/${encodeURIComponent(
-    collectionName
-  )}/${encodeURIComponent(docId)}`;
-
-  try {
-    if (docPayload === null) {
-      await fetch(docUrl, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      return;
-    }
-
-    const fields: Record<string, Record<string, unknown>> = {};
-    for (const [k, v] of Object.entries(docPayload)) {
-      const encoded = encodeFirestoreValue(v);
-      if (encoded) fields[k] = encoded;
-    }
-
-    await fetch(docUrl, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({ fields }),
-    });
-  } catch {
-    // Non-fatal mirror best effort
-  }
-}
-
-async function hydrateCatalogFromFirestoreIfEmpty(): Promise<void> {
-  const [fsGifts, fsStore, fsBgs] = await Promise.all([
-    fetchPublicFirestoreCollection("auravoice_gifts"),
-    fetchPublicFirestoreCollection("auravoice_store_items"),
-    fetchPublicFirestoreCollection("auravoice_room_backgrounds"),
-  ]);
-
-  const deletedGifts = new Set(serverCatalog.deletedGiftIds);
-  const deletedStore = new Set(serverCatalog.deletedStoreIds);
-  const deletedBgs = new Set(serverCatalog.deletedBackgroundIds);
-
-  let changed = false;
-
-  const mergeMissingOrNewer = (
-    currentList: Record<string, unknown>[],
-    remoteRaw: Record<string, unknown>[],
-    sanitizer: (x: unknown) => Record<string, unknown> | null,
-    deletedSet: Set<string>
-  ): Record<string, unknown>[] => {
-    const byId = new Map<string, Record<string, unknown>>();
-    for (const item of currentList) {
-      byId.set(String(item.id), item);
-    }
-    for (const raw of remoteRaw) {
-      const clean = sanitizer(raw);
-      if (!clean) continue;
-      const id = String(clean.id);
-      if (deletedSet.has(id)) continue;
-      const existing = byId.get(id);
-      if (!existing) {
-        byId.set(id, clean);
-        changed = true;
-      } else {
-        const existingTs = Date.parse(String(existing.updatedAt || "")) || 0;
-        const remoteTs = Date.parse(String(clean.updatedAt || "")) || 0;
-        if (remoteTs > existingTs) {
-          byId.set(id, clean);
-          changed = true;
-        }
-      }
-    }
-    return Array.from(byId.values());
-  };
-
-  if (fsGifts.length > 0) {
-    serverCatalog.gifts = mergeMissingOrNewer(
-      serverCatalog.gifts,
-      fsGifts,
-      sanitizeCatalogGift,
-      deletedGifts
-    );
-  }
-  if (fsStore.length > 0) {
-    serverCatalog.storeItems = mergeMissingOrNewer(
-      serverCatalog.storeItems,
-      fsStore,
-      sanitizeCatalogStoreItem,
-      deletedStore
-    );
-  }
-  if (fsBgs.length > 0) {
-    serverCatalog.roomBackgrounds = mergeMissingOrNewer(
-      serverCatalog.roomBackgrounds,
-      fsBgs,
-      sanitizeCatalogBackground,
-      deletedBgs
-    );
-  }
-
-  if (changed) {
-    persistAndBroadcastCatalog();
-  }
-}
-
 function isValidHex32(val: string): boolean {
   return /^[a-f0-9]{32}$/i.test(val.trim());
 }
@@ -983,7 +725,77 @@ let runtimeAgoraCertificate = isValidHex32(process.env.AGORA_APP_CERTIFICATE || 
   ? (process.env.AGORA_APP_CERTIFICATE || "").trim()
   : "";
 
-async function verifyAdminFirebaseToken(
+function readFirebaseAppletConfig(): {
+  projectId: string;
+  apiKey: string;
+  firestoreDatabaseId: string;
+} {
+  let fileCfg: Partial<{ projectId: string; apiKey: string; firestoreDatabaseId: string }> = {};
+  try {
+    const cfgPath = path.join(__dirname, "firebase-applet-config.json");
+    if (fs.existsSync(cfgPath)) {
+      fileCfg = JSON.parse(fs.readFileSync(cfgPath, "utf8")) as typeof fileCfg;
+    }
+  } catch {
+    // ignore missing or unreadable firebase-applet-config.json
+  }
+  return {
+    projectId:
+      (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || "").trim() ||
+      (fileCfg.projectId || "").trim(),
+    apiKey:
+      (process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY || "").trim() ||
+      (fileCfg.apiKey || "").trim(),
+    firestoreDatabaseId:
+      (process.env.FIREBASE_DATABASE_ID || process.env.VITE_FIREBASE_DATABASE_ID || "").trim() ||
+      (fileCfg.firestoreDatabaseId || "").trim() ||
+      "(default)",
+  };
+}
+
+const FIREBASE_APPLET_CFG = readFirebaseAppletConfig();
+const FIREBASE_PROJECT_ID = FIREBASE_APPLET_CFG.projectId;
+const FIREBASE_WEB_API_KEY = FIREBASE_APPLET_CFG.apiKey;
+const FIREBASE_DATABASE_ID = FIREBASE_APPLET_CFG.firestoreDatabaseId;
+
+async function verifyFirebaseAdminIdToken(
+  idToken: string
+): Promise<{ ok: boolean; email?: string; error?: string }> {
+  if (!FIREBASE_WEB_API_KEY) {
+    return { ok: false, error: "إعدادات Firebase غير مكتملة على السيرفر." };
+  }
+  try {
+    const resp = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
+        FIREBASE_WEB_API_KEY
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!resp.ok) {
+      return { ok: false, error: "جلسة Firebase غير صالحة أو منتهية." };
+    }
+    const data = (await resp.json()) as {
+      users?: { email?: string; emailVerified?: boolean }[];
+    };
+    const fbUser = data.users?.[0];
+    const email = (fbUser?.email || "").trim().toLowerCase();
+    if (!email || !fbUser?.emailVerified) {
+      return { ok: false, error: "حساب Firebase غير موثق البريد الإلكتروني." };
+    }
+    if (!ADMIN_ALLOWLIST_EMAILS.has(email)) {
+      return { ok: false, error: "هذا الحساب لا يملك صلاحية المدير." };
+    }
+    return { ok: true, email };
+  } catch {
+    return { ok: false, error: "تعذر التحقق من جلسة Firebase." };
+  }
+}
+
+async function verifyAdminAuthToken(
   authHeader: string | undefined
 ): Promise<{ ok: boolean; email?: string; error?: string }> {
   const token = (authHeader || "").replace(/^Bearer\s+/i, "").trim();
@@ -991,7 +803,6 @@ async function verifyAdminFirebaseToken(
     return { ok: false, error: "مطلوب توكن مصادقة المدير." };
   }
 
-  // 1. Accept verified server-signed Admin Bearer token
   if (token.startsWith("adm1.")) {
     const sessionCheck = verifyAdminSessionToken(token);
     if (sessionCheck.ok) {
@@ -1000,38 +811,7 @@ async function verifyAdminFirebaseToken(
     return { ok: false, error: "جلسة المدير منتهية أو غير صالحة." };
   }
 
-  // 2. Otherwise verify Firebase ID token against allowlisted admin emails
-  if (!FIREBASE_WEB_API_KEY) {
-    return { ok: false, error: "إعدادات Firebase API غير متوفرة على الخادم." };
-  }
-
-  try {
-    const resp = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(FIREBASE_WEB_API_KEY)}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken: token }),
-      }
-    );
-    if (!resp.ok) {
-      return { ok: false, error: "جلسة المصادقة غير صالحة أو منتهية." };
-    }
-    const data = (await resp.json()) as {
-      users?: { email?: string; emailVerified?: boolean }[];
-    };
-    const user = data.users?.[0];
-    const email = (user?.email || "").toLowerCase().trim();
-    const isClaimedMatch = Boolean(
-      claimedAdminCredential && email === claimedAdminCredential.email.toLowerCase()
-    );
-    if (!email || !user?.emailVerified || (!ADMIN_ALLOWLIST_EMAILS.has(email) && !isClaimedMatch)) {
-      return { ok: false, error: "هذا الحساب لا يملك صلاحية المسؤول العليا." };
-    }
-    return { ok: true, email };
-  } catch {
-    return { ok: false, error: "تعذر التحقق من جلسة المسؤول." };
-  }
+  return verifyFirebaseAdminIdToken(token);
 }
 
 // =============================================================================
@@ -1682,7 +1462,13 @@ async function startServer() {
     res.json({
       configured: false,
       source: "unclaimed",
-      emailHint: (process.env.ADMIN_EMAIL || process.env.VITE_ADMIN_EMAIL || "").trim().toLowerCase(),
+      emailHint: (
+        process.env.ADMIN_EMAIL ||
+        process.env.VITE_ADMIN_EMAIL ||
+        "dbehswvxdsbsn@gmail.com"
+      )
+        .trim()
+        .toLowerCase(),
     });
   });
 
@@ -1824,7 +1610,7 @@ async function startServer() {
 
     const emailOk = constantTimeStringEqual(email, claimedAdminCredential.email);
     if (!emailOk) {
-      // Non-admin email: return 404 so normal users continue cleanly to Firebase auth
+      // Non-admin email: return 404 so normal users continue cleanly
       res.status(404).json({ error: "الحساب غير مسجل كمدير." });
       return;
     }
@@ -1855,7 +1641,7 @@ async function startServer() {
   });
 
   app.post("/api/admin/auth/update", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -1969,9 +1755,9 @@ async function startServer() {
   app.get("/api/catalog/stream", handleSyncStream);
   app.get("/api/sync/stream", handleSyncStream);
 
-  // Admin-Protected Catalog Mutation Endpoints (Persist + Broadcast to All Users + Mirror to Firestore)
+  // Admin-Protected Catalog Mutation Endpoints (Persist + Broadcast to All Users)
   app.post("/api/admin/catalog/gifts", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -1985,12 +1771,11 @@ async function startServer() {
     serverCatalog.deletedGiftIds = serverCatalog.deletedGiftIds.filter((id) => id !== giftId);
     serverCatalog.gifts = [clean, ...serverCatalog.gifts.filter((g) => String(g.id) !== giftId)];
     persistAndBroadcastCatalog();
-    void mirrorDocToFirestoreWithBearer(req.headers.authorization, "auravoice_gifts", giftId, clean);
     res.status(201).json({ ok: true, gift: clean, version: serverCatalog.version });
   });
 
   app.put("/api/admin/catalog/gifts/:id", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2013,12 +1798,11 @@ async function startServer() {
       ? serverCatalog.gifts.map((g) => (String(g.id) === giftId ? merged : g))
       : [merged, ...serverCatalog.gifts];
     persistAndBroadcastCatalog();
-    void mirrorDocToFirestoreWithBearer(req.headers.authorization, "auravoice_gifts", giftId, merged);
     res.json({ ok: true, gift: merged, version: serverCatalog.version });
   });
 
   app.delete("/api/admin/catalog/gifts/:id", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2029,12 +1813,11 @@ async function startServer() {
       serverCatalog.deletedGiftIds = [giftId, ...serverCatalog.deletedGiftIds].slice(0, 500);
     }
     persistAndBroadcastCatalog();
-    void mirrorDocToFirestoreWithBearer(req.headers.authorization, "auravoice_gifts", giftId, null);
     res.json({ ok: true, deletedId: giftId, version: serverCatalog.version });
   });
 
   app.post("/api/admin/catalog/store-items", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2051,17 +1834,11 @@ async function startServer() {
       ...serverCatalog.storeItems.filter((i) => String(i.id) !== itemId),
     ];
     persistAndBroadcastCatalog();
-    void mirrorDocToFirestoreWithBearer(
-      req.headers.authorization,
-      "auravoice_store_items",
-      itemId,
-      clean
-    );
     res.status(201).json({ ok: true, item: clean, version: serverCatalog.version });
   });
 
   app.put("/api/admin/catalog/store-items/:id", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2084,17 +1861,11 @@ async function startServer() {
       ? serverCatalog.storeItems.map((i) => (String(i.id) === itemId ? merged : i))
       : [merged, ...serverCatalog.storeItems];
     persistAndBroadcastCatalog();
-    void mirrorDocToFirestoreWithBearer(
-      req.headers.authorization,
-      "auravoice_store_items",
-      itemId,
-      merged
-    );
     res.json({ ok: true, item: merged, version: serverCatalog.version });
   });
 
   app.delete("/api/admin/catalog/store-items/:id", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2105,17 +1876,11 @@ async function startServer() {
       serverCatalog.deletedStoreIds = [itemId, ...serverCatalog.deletedStoreIds].slice(0, 500);
     }
     persistAndBroadcastCatalog();
-    void mirrorDocToFirestoreWithBearer(
-      req.headers.authorization,
-      "auravoice_store_items",
-      itemId,
-      null
-    );
     res.json({ ok: true, deletedId: itemId, version: serverCatalog.version });
   });
 
   app.post("/api/admin/catalog/backgrounds", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2134,23 +1899,11 @@ async function startServer() {
       ...serverCatalog.roomBackgrounds.filter((b) => String(b.id) !== bgId),
     ];
     persistAndBroadcastCatalog();
-    void mirrorDocToFirestoreWithBearer(
-      req.headers.authorization,
-      "auravoice_room_backgrounds",
-      bgId,
-      {
-        id: clean.id,
-        nameAr: clean.nameAr,
-        imageUrl: clean.imageUrl,
-        createdAt: clean.createdAt,
-        updatedAt: clean.updatedAt,
-      }
-    );
     res.status(201).json({ ok: true, background: clean, version: serverCatalog.version });
   });
 
   app.delete("/api/admin/catalog/backgrounds/:id", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2166,17 +1919,11 @@ async function startServer() {
       );
     }
     persistAndBroadcastCatalog();
-    void mirrorDocToFirestoreWithBearer(
-      req.headers.authorization,
-      "auravoice_room_backgrounds",
-      bgId,
-      null
-    );
     res.json({ ok: true, deletedId: bgId, version: serverCatalog.version });
   });
 
   app.post("/api/admin/catalog/sync", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2242,7 +1989,7 @@ async function startServer() {
 
   // Authoritative Admin Dashboard Command Dispatch (Updates State + Broadcasts Instantly to ALL Users)
   app.post("/api/admin/commands", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2621,7 +2368,7 @@ async function startServer() {
   });
 
   app.post("/api/agora/certificate", async (req, res) => {
-    const authCheck = await verifyAdminFirebaseToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2708,8 +2455,6 @@ async function startServer() {
       res.sendFile(path.join(__dirname, "dist", "index.html"));
     });
   }
-
-  void hydrateCatalogFromFirestoreIfEmpty().catch(() => {});
 
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Server + Self-Hosted Voice Server running on http://0.0.0.0:${PORT}`);

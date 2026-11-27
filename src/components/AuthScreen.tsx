@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Mic,
   Radio,
@@ -10,7 +10,6 @@ import {
   Globe,
   Calendar,
   Sparkles,
-  LogOut,
   Headphones,
   Volume2,
   ArrowLeft,
@@ -24,16 +23,12 @@ type AuthMode = 'login' | 'register' | 'admin_setup';
 
 export const AuthScreen: React.FC = () => {
   const {
-    firebaseUser,
     authLoading,
     authError,
     clearAuthError,
-    needsProfileCompletion,
-    signInWithGoogleCloud,
     registerWithEmailProfile,
     loginWithEmail,
-    completeGoogleOnboardingProfile,
-    signOutCloud,
+    loginWithGoogle,
     enterAsGuestDemo,
     adminAuthStatus,
     claimAdminEmailAccount,
@@ -42,6 +37,8 @@ export const AuthScreen: React.FC = () => {
   const [mode, setMode] = useState<AuthMode>('login');
   const [showPassword, setShowPassword] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
+  const userChoseModeRef = useRef(false);
+  const prefilledAdminHintRef = useRef(false);
 
   // Shared & Registration fields
   const [displayName, setDisplayName] = useState('');
@@ -53,20 +50,25 @@ export const AuthScreen: React.FC = () => {
   const [ageInput, setAgeInput] = useState('22');
   const [gender, setGender] = useState<'female' | 'male' | ''>('');
 
-  // Pre-fill Google account display name when entering profile-completion step
   useEffect(() => {
-    if (needsProfileCompletion && firebaseUser) {
-      if (!displayName.trim() && firebaseUser.displayName) {
-        setDisplayName(firebaseUser.displayName);
+    if (adminAuthStatus && !adminAuthStatus.configured && !userChoseModeRef.current) {
+      setMode('admin_setup');
+      if (!prefilledAdminHintRef.current && adminAuthStatus.emailHint) {
+        prefilledAdminHintRef.current = true;
+        setEmail((prev) => prev || adminAuthStatus.emailHint);
       }
     }
-  }, [needsProfileCompletion, firebaseUser]);
+  }, [adminAuthStatus]);
 
   const selectedCountry =
     VOICE_COUNTRIES.find((c) => c.name === selectedCountryName) || VOICE_COUNTRIES[0];
 
   const switchMode = (nextMode: AuthMode) => {
+    userChoseModeRef.current = true;
     setMode(nextMode);
+    if (nextMode === 'admin_setup' && !email && adminAuthStatus?.emailHint) {
+      setEmail(adminAuthStatus.emailHint);
+    }
     setLocalError(null);
     clearAuthError();
   };
@@ -131,24 +133,6 @@ export const AuthScreen: React.FC = () => {
       age: validAge,
       gender,
       avatar: buildVoiceAvatarSvg(gender, displayName.trim()),
-    });
-  };
-
-  const handleCompleteGoogleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setLocalError(null);
-    clearAuthError();
-
-    const validAge = validateProfileFields();
-    if (validAge === null || (gender !== 'female' && gender !== 'male')) return;
-
-    await completeGoogleOnboardingProfile({
-      displayName: displayName.trim(),
-      country: selectedCountry.name,
-      countryFlag: selectedCountry.flag,
-      age: validAge,
-      gender,
-      avatar: firebaseUser?.photoURL || buildVoiceAvatarSvg(gender, displayName.trim()),
     });
   };
 
@@ -281,155 +265,7 @@ export const AuthScreen: React.FC = () => {
         {/* Auth Form Card Column */}
         <section className="lg:col-span-6">
           <div className="rounded-3xl bg-[#0d1322]/95 border border-white/12 p-5 sm:p-8 shadow-2xl space-y-5">
-            {needsProfileCompletion && firebaseUser ? (
-              /* STEP 2: Profile Completion for Google Users */
-              <form onSubmit={handleCompleteGoogleSubmit} className="space-y-4">
-                <div className="flex items-center justify-between gap-3 border-b border-white/10 pb-4">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {firebaseUser.photoURL ? (
-                      <img
-                        src={firebaseUser.photoURL}
-                        alt={firebaseUser.displayName || ''}
-                        referrerPolicy="no-referrer"
-                        className="w-12 h-12 rounded-2xl object-cover ring-2 ring-amber-400/70 shrink-0"
-                      />
-                    ) : (
-                      <div className="w-12 h-12 rounded-2xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
-                        <UserIcon className="w-6 h-6" />
-                      </div>
-                    )}
-                    <div className="min-w-0">
-                      <h2 className="text-lg font-black text-white truncate">
-                        أكمل بيانات ملفك الصوتي
-                      </h2>
-                      <p className="text-xs text-slate-400 truncate" dir="ltr">
-                        {firebaseUser.email}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => void signOutCloud()}
-                    className="min-h-[44px] px-3 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-bold text-slate-300 flex items-center gap-1.5 shrink-0 transition-colors"
-                  >
-                    <LogOut className="w-4 h-4" />
-                    <span>تبديل</span>
-                  </button>
-                </div>
-
-                {activeError && (
-                  <div className="rounded-2xl bg-rose-500/15 border border-rose-400/40 px-4 py-3 text-xs font-bold text-rose-200 leading-relaxed">
-                    {activeError}
-                  </div>
-                )}
-
-                {/* Account Name */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-200 mb-1.5">
-                    اسم الحساب (يظهر على المايك)
-                  </label>
-                  <div className="relative">
-                    <UserIcon className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    <input
-                      type="text"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder="مثال: سلطان الطرب أو ندى"
-                      maxLength={40}
-                      required
-                      className="w-full min-h-[46px] rounded-2xl bg-slate-950/90 border border-white/15 pr-10 pl-4 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none transition-colors"
-                    />
-                  </div>
-                </div>
-
-                {/* Country + Age */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-slate-200 mb-1.5">
-                      البلد
-                    </label>
-                    <div className="relative">
-                      <Globe className="w-4 h-4 text-amber-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <select
-                        value={selectedCountryName}
-                        onChange={(e) => setSelectedCountryName(e.target.value)}
-                        className="w-full min-h-[46px] rounded-2xl bg-slate-950/90 border border-white/15 pr-10 pl-3 text-sm text-white focus:border-amber-400 focus:outline-none transition-colors"
-                      >
-                        {VOICE_COUNTRIES.map((c) => (
-                          <option key={c.name} value={c.name}>
-                            {c.flag} {c.name}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-slate-200 mb-1.5">
-                      السن
-                    </label>
-                    <div className="relative">
-                      <Calendar className="w-4 h-4 text-sky-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      <input
-                        type="number"
-                        min={13}
-                        max={99}
-                        value={ageInput}
-                        onChange={(e) => setAgeInput(e.target.value)}
-                        placeholder="22"
-                        required
-                        className="w-full min-h-[46px] rounded-2xl bg-slate-950/90 border border-white/15 pr-10 pl-4 text-sm font-mono tabular-nums text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none transition-colors"
-                      />
-                    </div>
-                  </div>
-                </div>
-
-                {/* Gender */}
-                <div>
-                  <label className="block text-xs font-bold text-slate-200 mb-1.5">
-                    الجنس
-                  </label>
-                  <div className="grid grid-cols-2 gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setGender('female')}
-                      className={`min-h-[48px] rounded-2xl border font-black text-sm flex items-center justify-center gap-2 transition-all ${
-                        gender === 'female'
-                          ? 'bg-rose-500/20 border-rose-400 text-rose-200 shadow-lg shadow-rose-500/10'
-                          : 'bg-slate-950/70 border-white/12 text-slate-300 hover:border-white/25'
-                      }`}
-                    >
-                      <span className="text-base">♀</span>
-                      <span>أنثى</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setGender('male')}
-                      className={`min-h-[48px] rounded-2xl border font-black text-sm flex items-center justify-center gap-2 transition-all ${
-                        gender === 'male'
-                          ? 'bg-sky-500/20 border-sky-400 text-sky-200 shadow-lg shadow-sky-500/10'
-                          : 'bg-slate-950/70 border-white/12 text-slate-300 hover:border-white/25'
-                      }`}
-                    >
-                      <span className="text-base">♂</span>
-                      <span>ذكر</span>
-                    </button>
-                  </div>
-                </div>
-
-                <button
-                  type="submit"
-                  disabled={authLoading}
-                  className="w-full min-h-[48px] rounded-2xl bg-gradient-to-r from-amber-400 via-amber-500 to-orange-500 hover:brightness-105 disabled:opacity-60 text-slate-950 font-black text-sm flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition-all"
-                >
-                  <Mic className="w-4 h-4" />
-                  <span>{authLoading ? 'جاري الحفظ...' : 'دخول إلى الغرف الصوتية'}</span>
-                </button>
-              </form>
-            ) : (
-              /* STEP 1: Login or Create Account */
-              <>
+            <>
                 <div className="space-y-1.5">
                   <h2 className="text-xl sm:text-2xl font-black text-white">
                     {mode === 'login'
@@ -513,50 +349,6 @@ export const AuthScreen: React.FC = () => {
                   <div className="rounded-2xl bg-rose-500/15 border border-rose-400/40 px-4 py-3 text-xs font-bold text-rose-200 leading-relaxed">
                     {activeError}
                   </div>
-                )}
-
-                {mode !== 'admin_setup' && (
-                  <>
-                    {/* Google Sign-In Button */}
-                    <button
-                      type="button"
-                      disabled={authLoading}
-                      onClick={() => void signInWithGoogleCloud()}
-                      className="w-full min-h-[48px] rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-black text-sm flex items-center justify-center gap-3 shadow-lg transition-all"
-                    >
-                      <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
-                        <path
-                          fill="#4285F4"
-                          d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-                        />
-                        <path
-                          fill="#34A853"
-                          d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
-                        />
-                        <path
-                          fill="#FBBC05"
-                          d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
-                        />
-                        <path
-                          fill="#EA4335"
-                          d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
-                        />
-                      </svg>
-                      <span>
-                        {mode === 'login' ? 'الدخول السريع بحساب Google' : 'التسجيل السريع بحساب Google'}
-                      </span>
-                    </button>
-
-                    <div className="flex items-center gap-3 text-[11px] text-slate-400">
-                      <div className="h-px flex-1 bg-white/10" />
-                      <span>
-                        {mode === 'login'
-                          ? 'أو الدخول بالبريد الإلكتروني'
-                          : 'أو إنشاء حساب بالبريد الإلكتروني'}
-                      </span>
-                      <div className="h-px flex-1 bg-white/10" />
-                    </div>
-                  </>
                 )}
 
                 {mode === 'admin_setup' ? (
@@ -863,8 +655,35 @@ export const AuthScreen: React.FC = () => {
                   </form>
                 )}
 
-                {/* Guest Preview Option */}
-                <div className="pt-2 border-t border-white/10 flex items-center justify-between gap-3">
+                {/* Google Firebase Auth + Guest Preview Options */}
+                <div className="pt-2 border-t border-white/10 space-y-2.5">
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={() => void loginWithGoogle()}
+                    className="min-h-[46px] w-full rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-black text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-md transition-colors"
+                  >
+                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        fill="#4285F4"
+                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                      />
+                      <path
+                        fill="#34A853"
+                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                      />
+                      <path
+                        fill="#FBBC05"
+                        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                      />
+                      <path
+                        fill="#EA4335"
+                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                      />
+                    </svg>
+                    <span>تسجيل الدخول عبر Google (Firebase)</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={enterAsGuestDemo}
@@ -875,7 +694,6 @@ export const AuthScreen: React.FC = () => {
                   </button>
                 </div>
               </>
-            )}
           </div>
         </section>
       </div>

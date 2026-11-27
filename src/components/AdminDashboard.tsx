@@ -23,7 +23,6 @@ import {
   Play,
   Database,
   RefreshCw,
-  LogIn,
   LogOut,
   Wifi,
   ShoppingBag,
@@ -106,23 +105,20 @@ export const AdminDashboard: React.FC = () => {
     adminTopupAgent,
     adminUpdateAgencyStatus,
     setCurrentView,
-    firebaseUser,
     adminSession,
     adminEmail,
     adminAuthStatus,
     updateAdminEmailCredentials,
-    firebaseStatus,
-    isCloudSyncing,
     cloudMessage,
-    signInWithGoogleCloud,
     signOutCloud,
-    testCloudConnection,
-    syncAllDataToCloud,
     purgeMockCatalogs,
+    firebaseUser,
+    firebaseStatus,
+    refreshFirebaseConnection,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<
-    'kpi' | 'users' | 'rooms' | 'gifts' | 'store' | 'agents' | 'agencies' | 'staff' | 'ledger' | 'agora' | 'firebase'
+    'kpi' | 'users' | 'rooms' | 'gifts' | 'store' | 'agents' | 'agencies' | 'staff' | 'ledger' | 'agora' | 'server'
   >('kpi');
 
   // Full Store Management State (Frames, Entrances, Badges, Bubbles)
@@ -541,7 +537,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'staff', label: 'الصلاحيات', icon: <Shield className="w-4 h-4" /> },
     { id: 'ledger', label: 'السجل المالي', icon: <History className="w-4 h-4" /> },
     { id: 'agora', label: 'السيرفر الصوتي الخاص', icon: <Mic className="w-4 h-4" /> },
-    { id: 'firebase', label: 'قاعدة البيانات', icon: <Database className="w-4 h-4" /> },
+    { id: 'server', label: 'إعدادات الخادم', icon: <Database className="w-4 h-4" /> },
   ];
 
   return (
@@ -1152,7 +1148,7 @@ export const AdminDashboard: React.FC = () => {
                   <span className="text-[11px] text-slate-400">
                     اضغط تعديل لإضافة رابط MP4 أو صورة ·{' '}
                     <span className="text-emerald-300 font-semibold">
-                      تحديث فوري لجميع المستخدمين ({firebaseStatus.projectId})
+                      تحديث فوري لجميع المستخدمين عبر السيرفر
                     </span>
                   </span>
                 </div>
@@ -2531,8 +2527,8 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 9: FIREBASE CLOUD DATABASE & REAL-TIME SYNC */}
-      {activeTab === 'firebase' && (
+      {/* TAB 9: SERVER STORAGE & ADMIN CREDENTIALS */}
+      {activeTab === 'server' && (
         <div className="space-y-4">
           <div className="p-5 rounded-3xl bg-gradient-to-br from-[#10192b] via-[#0e1524] to-[#0b101d] border border-emerald-500/30 shadow-xl space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -2542,108 +2538,87 @@ export const AdminDashboard: React.FC = () => {
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-base font-black text-white">قاعدة بيانات Firebase المتصلة</h3>
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                        firebaseStatus.isConnected
-                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40'
-                          : 'bg-amber-500/15 text-amber-300 border-amber-400/40'
-                      }`}
-                    >
-                      {firebaseStatus.isConnected
-                        ? '● متصل بنجاح'
-                        : firebaseStatus.isTesting
-                        ? '● جاري التحقق...'
-                        : '● جاري الربط'}
+                    <h3 className="text-base font-black text-white">حالة الخادم والتخزين</h3>
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-emerald-500/15 text-emerald-300 border-emerald-400/40">
+                      ● يعمل مباشرة
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 mt-1 font-mono" dir="ltr">
-                    Project: {firebaseStatus.projectId} · DB: {firebaseStatus.databaseId}
-                    {firebaseStatus.latencyMs !== undefined ? ` · ${firebaseStatus.latencyMs}ms` : ''}
+                    Express REST + SSE + WebSocket (/ws/voice) · Local Browser Persistence
                   </p>
                 </div>
               </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void testCloudConnection()}
-                  disabled={firebaseStatus.isTesting}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <Wifi className="w-4 h-4" />
-                  <span>{firebaseStatus.isTesting ? 'جاري الفحص...' : 'اختبار الاتصال المباشر'}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => void syncAllDataToCloud()}
-                  disabled={isCloudSyncing}
-                  className="min-h-[42px] px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-                >
-                  <RefreshCw className={`w-4 h-4 ${isCloudSyncing ? 'animate-spin' : ''}`} />
-                  <span>{isCloudSyncing ? 'جاري المزامنة...' : 'مزامنة البيانات إلى Firestore'}</span>
-                </button>
-              </div>
             </div>
 
-            {(cloudMessage || firebaseStatus.message) && (
+            {cloudMessage && (
               <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/10 text-xs text-emerald-300 font-semibold">
-                {cloudMessage || firebaseStatus.message}
+                {cloudMessage}
               </div>
             )}
 
-            {/* Google Authentication Gate for Cloud Writes */}
-            <div className="p-4 rounded-2xl bg-slate-950/70 border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div>
-                <div className="text-xs font-bold text-white">
-                  حالة المصادقة السحابية (Google Auth)
+            {/* Firebase Project Status Panel */}
+            <div className="p-4 rounded-2xl bg-slate-950/75 border border-sky-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="space-y-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-black text-white">قاعدة بيانات Firebase Firestore</span>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                      firebaseStatus.state === 'connected'
+                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40'
+                        : firebaseStatus.state === 'connecting'
+                        ? 'bg-amber-500/15 text-amber-300 border-amber-400/40'
+                        : 'bg-rose-500/15 text-rose-300 border-rose-400/40'
+                    }`}
+                  >
+                    {firebaseStatus.state === 'connected'
+                      ? '● متصل بقاعدة البيانات'
+                      : firebaseStatus.state === 'connecting'
+                      ? '● جاري الاتصال...'
+                      : firebaseStatus.state === 'offline'
+                      ? '● غير متصل'
+                      : '● خطأ في الاتصال'}
+                  </span>
                 </div>
-                <div className="text-[11px] text-slate-400 mt-0.5">
-                  {firebaseUser
-                    ? `متصل بالحساب: ${firebaseUser.email || firebaseUser.displayName}`
-                    : 'سجّل الدخول بحساب Google لتفعيل الكتابة والمزامنة السحابية التلقائية عبر الأجهزة'}
+                <div className="text-[11px] text-slate-400 font-mono" dir="ltr">
+                  Project: {firebaseStatus.projectId} · DB: {firebaseStatus.databaseId}
                 </div>
+                <div className="text-[11px] text-slate-300">
+                  {firebaseUser?.email
+                    ? `حساب Firebase المتصل: ${firebaseUser.email}${firebaseUser.emailVerified ? ' (موثق)' : ''}`
+                    : 'لم يتم ربط جلسة Google/Firebase بعد — سجّل الدخول بحساب Google للمزامنة السحابية المباشرة.'}
+                </div>
+                {firebaseStatus.lastError && (
+                  <div className="text-[11px] text-rose-300 font-mono" dir="ltr">
+                    {firebaseStatus.lastError}
+                  </div>
+                )}
               </div>
-
-              {firebaseUser ? (
-                <button
-                  type="button"
-                  onClick={() => void signOutCloud()}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-300 text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <LogOut className="w-4 h-4" />
-                  <span>تسجيل الخروج</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void signInWithGoogleCloud()}
-                  disabled={isCloudSyncing}
-                  className="min-h-[40px] px-4 py-2 rounded-xl bg-indigo-500 hover:bg-indigo-400 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer shrink-0"
-                >
-                  <LogIn className="w-4 h-4" />
-                  <span>ربط بحساب Google</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => void refreshFirebaseConnection()}
+                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+                <span>فحص اتصال Firebase</span>
+              </button>
             </div>
 
-            {/* Active Collections Summary */}
+            {/* Active Data Summary */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/8">
-                <div className="text-slate-400 font-mono text-[11px]">auravoice_users</div>
+                <div className="text-slate-400 text-[11px]">المستخدمون</div>
                 <div className="text-white font-black text-base mt-1">{users.length}</div>
               </div>
               <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/8">
-                <div className="text-slate-400 font-mono text-[11px]">auravoice_rooms</div>
+                <div className="text-slate-400 text-[11px]">الغرف الصوتية</div>
                 <div className="text-amber-300 font-black text-base mt-1">{rooms.length}</div>
               </div>
               <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/8">
-                <div className="text-slate-400 font-mono text-[11px]">auravoice_gifts</div>
+                <div className="text-slate-400 text-[11px]">الهدايا</div>
                 <div className="text-pink-300 font-black text-base mt-1">{gifts.length}</div>
               </div>
               <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/8">
-                <div className="text-slate-400 font-mono text-[11px]">auravoice_transactions</div>
+                <div className="text-slate-400 text-[11px]">المعاملات</div>
                 <div className="text-cyan-300 font-black text-base mt-1">{transactions.length}</div>
               </div>
             </div>
@@ -2673,9 +2648,17 @@ export const AdminDashboard: React.FC = () => {
               </span>
             </div>
 
-            {adminSession && !firebaseUser && (
-              <div className="p-3 rounded-2xl bg-indigo-500/12 border border-indigo-400/30 text-xs text-indigo-200 leading-relaxed">
-                أنت مسجّل الآن بحساب البريد الإلكتروني وكلمة السر وتُحدَّث الهدايا والمتجر فوراً لجميع متصلي السيرفر. يمكنك أيضاً الضغط على «ربط بحساب Google» أعلاه للمزامنة السحابية بين أكثر من رابط استضافة.
+            {adminSession && (
+              <div className="p-3 rounded-2xl bg-indigo-500/12 border border-indigo-400/30 text-xs text-indigo-200 leading-relaxed flex flex-wrap items-center justify-between gap-2">
+                <span>أنت مسجّل الآن بحساب البريد الإلكتروني وكلمة السر وتُحدَّث الهدايا والمتجر فوراً لجميع متصلي السيرفر.</span>
+                <button
+                  type="button"
+                  onClick={() => void signOutCloud()}
+                  className="min-h-[34px] px-3 py-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/30 text-rose-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>تسجيل الخروج</span>
+                </button>
               </div>
             )}
 
@@ -2834,7 +2817,7 @@ export const AdminDashboard: React.FC = () => {
                     </h3>
                     <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold border bg-emerald-500/15 text-emerald-300 border-emerald-400/40">
                       {isSelfHostedActive
-                        ? voiceServerSnapshot?.status === 'online' || firebaseStatus.isConnected
+                        ? voiceServerSnapshot?.status === 'online'
                           ? '● متصل ويعمل مباشرة'
                           : '● مفعّل · السيرفر الخاص'
                         : '● وضع Agora مفعّل'}
@@ -2842,11 +2825,7 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                   <p className="text-xs text-slate-400 mt-1 font-mono" dir="ltr">
                     {isSelfHostedActive
-                      ? voiceServerSnapshot?.mode === 'serverless_cloud' ||
-                        voiceServerSnapshot?.engine === 'firestore_rtc' ||
-                        (!voiceServerSnapshot && firebaseStatus.isConnected)
-                        ? `Cloud Signaling: Firestore WebRTC (${firebaseStatus.projectId}) · Media: WebRTC Full-Duplex`
-                        : `Self-Hosted Signaling: /ws/voice · Media: WebRTC Full-Duplex`
+                      ? `Self-Hosted Signaling: /ws/voice · Media: WebRTC Full-Duplex`
                       : `Active App ID: ${agoraConfig.appId}`}
                   </p>
                 </div>
@@ -2977,12 +2956,7 @@ export const AdminDashboard: React.FC = () => {
                         {isRefreshingVoiceServer
                           ? 'جاري الفحص...'
                           : voiceServerSnapshot?.status === 'online'
-                          ? voiceServerSnapshot.mode === 'serverless_cloud' ||
-                            voiceServerSnapshot.engine === 'firestore_rtc'
-                            ? 'متصل سحابياً (Cloud)'
-                            : 'متصل Online'
-                          : firebaseStatus.isConnected
-                          ? 'متصل سحابياً (Firestore)'
+                          ? 'متصل Online'
                           : 'جاري التحقق'}
                       </div>
                     </div>
@@ -3073,17 +3047,14 @@ export const AdminDashboard: React.FC = () => {
                       type="button"
                       disabled={isSavingCert || !agoraCertInput.trim()}
                       onClick={async () => {
-                        if (!firebaseUser && !adminSession) {
+                        if (!adminSession) {
                           showAdminNotice('يرجى تسجيل الدخول بحساب المسؤول أولاً لحفظ شهادة الخادم.');
                           return;
                         }
                         setIsSavingCert(true);
                         try {
-                          const authToken = firebaseUser
-                            ? await firebaseUser.getIdToken()
-                            : adminSession!.token;
                           const res = await saveServerAgoraCertificate(
-                            authToken,
+                            adminSession.token,
                             agoraCertInput,
                             agoraAppIdInput
                           );

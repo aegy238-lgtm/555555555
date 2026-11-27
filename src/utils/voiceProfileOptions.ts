@@ -28,7 +28,7 @@ export const VOICE_COUNTRIES: CountryOption[] = [
 ];
 
 /**
- * Generates a compact, offline-safe SVG data URI avatar (under 700 bytes, well within the 1024-char Firestore rule limit).
+ * Generates a compact, offline-safe SVG data URI avatar (under 700 bytes).
  */
 export function buildVoiceAvatarSvg(gender: 'male' | 'female', seedName = ''): string {
   const isFemale = gender === 'female';

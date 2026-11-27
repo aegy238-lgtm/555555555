@@ -1,12 +1,4 @@
 import type { RoomLiveEvent } from '../types';
-import {
-  FirestoreRtcSignalPayload,
-  isCloudWriteReady,
-  publishFirestoreRtcSignal,
-  subscribeToFirestoreRtcSignals,
-} from './auravoiceFirestore';
-
-import { testFirebaseConnection } from './firebase';
 
 export interface VoiceServerStatusSnapshot {
   status: 'online' | 'offline';
@@ -30,7 +22,7 @@ export interface SelfHostedVoiceStatus {
   micError: string | null;
   errorMessage: string | null;
   requiresToken?: boolean;
-  transport?: 'websocket' | 'firestore_rtc' | 'idle';
+  transport?: 'websocket' | 'idle';
   relayActive?: boolean;
 }
 
@@ -157,9 +149,7 @@ function getVoiceWebSocketUrl(): string {
 
 class SelfHostedVoiceEngine {
   private ws: WebSocket | null = null;
-  private transport: 'websocket' | 'firestore_rtc' | 'idle' = 'idle';
-  private unsubFirestoreSignals: (() => void) | null = null;
-  private firestoreHelloTimer: number | null = null;
+  private transport: 'websocket' | 'idle' = 'idle';
 
   private selfPeerId: string | null = null;
   private activeRoomId: string | null = null;
@@ -384,30 +374,6 @@ class SelfHostedVoiceEngine {
   }) {
     if (this.transport === 'websocket') {
       this.sendWs(params);
-      return;
-    }
-    if (
-      this.transport === 'firestore_rtc' &&
-      this.activeRoomId &&
-      this.selfPeerId &&
-      this.activeUserId
-    ) {
-      const sigType =
-        params.type === 'voice:offer'
-          ? 'offer'
-          : params.type === 'voice:answer'
-          ? 'answer'
-          : 'ice';
-      void publishFirestoreRtcSignal({
-        roomId: this.activeRoomId,
-        signalType: sigType,
-        fromPeerId: this.selfPeerId,
-        fromUserId: this.activeUserId,
-        displayName: this.activeDisplayName,
-        targetPeerId: params.targetPeerId,
-        sdp: params.sdp || undefined,
-        candidate: params.candidate || undefined,
-      });
     }
   }
 
@@ -974,21 +940,6 @@ class SelfHostedVoiceEngine {
         onSeat,
         muted,
       });
-    } else if (
-      this.transport === 'firestore_rtc' &&
-      this.activeRoomId &&
-      this.selfPeerId &&
-      this.activeUserId
-    ) {
-      void publishFirestoreRtcSignal({
-        roomId: this.activeRoomId,
-        signalType: 'mic_state',
-        fromPeerId: this.selfPeerId,
-        fromUserId: this.activeUserId,
-        displayName: this.activeDisplayName,
-        onSeat,
-        muted,
-      });
     }
   }
 
@@ -1113,122 +1064,6 @@ class SelfHostedVoiceEngine {
       window.clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
     }
-    if (this.firestoreHelloTimer !== null && typeof window !== 'undefined') {
-      window.clearInterval(this.firestoreHelloTimer);
-      this.firestoreHelloTimer = null;
-    }
-    if (this.unsubFirestoreSignals) {
-      this.unsubFirestoreSignals();
-      this.unsubFirestoreSignals = null;
-    }
-  }
-
-  // ============================================================================
-  // AUTOMATIC FIRESTORE REALTIME SIGNALING FALLBACK (For Vercel / Static Hosts)
-  // ============================================================================
-  private async startFirestoreRtcFallback(
-    roomId: string,
-    userId: string,
-    displayName: string,
-    myEpoch: number
-  ): Promise<boolean> {
-    if (!isCloudWriteReady() || myEpoch !== this.joinEpoch) return false;
-
-    this.transport = 'firestore_rtc';
-    this.selfPeerId = `${userId}__fs_${Math.random().toString(36).slice(2, 8)}`;
-    this.iceServers = [...DEFAULT_ICE_SERVERS];
-    this.activeChannel = roomId;
-
-    const sinceMs = Date.now() - 12000;
-    this.unsubFirestoreSignals = subscribeToFirestoreRtcSignals(
-      roomId,
-      sinceMs,
-      (sig: FirestoreRtcSignalPayload) => {
-        if (myEpoch !== this.joinEpoch || sig.fromPeerId === this.selfPeerId) return;
-        if (sig.targetPeerId && sig.targetPeerId !== this.selfPeerId) return;
-
-        if (sig.signalType === 'hello') {
-          const alreadyExisted = this.peers.has(sig.fromPeerId);
-          const rec = this.setupPeerConnection({
-            peerId: sig.fromPeerId,
-            userId: sig.fromUserId,
-            displayName: sig.displayName,
-            onSeat: Boolean(sig.onSeat),
-            muted: Boolean(sig.muted),
-          });
-          if (!alreadyExisted) {
-            // Reply with hello so the other peer sees us, and deterministic initiator sends offer
-            void publishFirestoreRtcSignal({
-              roomId,
-              signalType: 'hello',
-              fromPeerId: this.selfPeerId!,
-              fromUserId: userId,
-              displayName,
-              targetPeerId: sig.fromPeerId,
-              onSeat: this.desiredOnSeat,
-              muted: this.desiredMuted,
-            });
-            if (!rec.polite) {
-              void this.initiateOfferToPeer(rec);
-            }
-          }
-          return;
-        }
-
-        if (sig.signalType === 'mic_state') {
-          const rec = this.peers.get(sig.fromPeerId);
-          if (rec) {
-            rec.onSeat = Boolean(sig.onSeat);
-            rec.muted = Boolean(sig.muted);
-          }
-          return;
-        }
-
-        if (sig.signalType === 'leave') {
-          this.cleanupPeer(sig.fromPeerId);
-          return;
-        }
-
-        if (sig.signalType === 'offer' && sig.sdp) {
-          void this.handleIncomingOffer(sig.fromPeerId, sig.fromUserId, sig.sdp);
-          return;
-        }
-
-        if (sig.signalType === 'answer' && sig.sdp) {
-          void this.handleIncomingAnswer(sig.fromPeerId, sig.sdp);
-          return;
-        }
-
-        if (sig.signalType === 'ice' && sig.candidate) {
-          void this.handleIncomingIce(sig.fromPeerId, sig.candidate);
-        }
-      }
-    );
-
-    // Announce presence into the room
-    await publishFirestoreRtcSignal({
-      roomId,
-      signalType: 'hello',
-      fromPeerId: this.selfPeerId,
-      fromUserId: userId,
-      displayName,
-      onSeat: this.desiredOnSeat,
-      muted: this.desiredMuted,
-    });
-
-    this.startVolumeLoop();
-    this.updateStatus({
-      state: 'connected',
-      channel: roomId,
-      errorMessage: null,
-      requiresToken: false,
-    });
-
-    if (this.desiredOnSeat) {
-      await this.applyMicState(this.desiredOnSeat, this.desiredMuted, myEpoch);
-    }
-
-    return true;
   }
 
   private async connectWebSocket(
@@ -1531,8 +1366,8 @@ class SelfHostedVoiceEngine {
       if (myEpoch !== this.joinEpoch) return;
       if (
         this.activeChannel === cleanRoom &&
-        ((this.transport === 'websocket' && this.ws?.readyState === WebSocket.OPEN) ||
-          this.transport === 'firestore_rtc')
+        this.transport === 'websocket' &&
+        this.ws?.readyState === WebSocket.OPEN
       ) {
         return;
       }
@@ -1548,47 +1383,17 @@ class SelfHostedVoiceEngine {
         requiresToken: false,
       });
 
-      const serverSnapshot = await fetchVoiceServerStatus();
-      if (myEpoch !== this.joinEpoch) return;
-
-      const isServerlessHost =
-        serverSnapshot?.mode === 'serverless_cloud' ||
-        serverSnapshot?.engine === 'firestore_rtc';
-
-      if (!isServerlessHost) {
-        const wsConnected = await this.connectWebSocket(
-          cleanRoom,
-          cleanUid,
-          this.activeDisplayName,
-          myEpoch
-        );
-        if (wsConnected || myEpoch !== this.joinEpoch) return;
-      }
-
-      // Seamless fallback to Firestore Realtime WebRTC Signaling (e.g., on Vercel / static hosting)
-      const fsConnected = await this.startFirestoreRtcFallback(
+      const wsConnected = await this.connectWebSocket(
         cleanRoom,
         cleanUid,
         this.activeDisplayName,
         myEpoch
       );
-      if (fsConnected || myEpoch !== this.joinEpoch) return;
-
-      // On serverless/static hosting while browsing as Guest (unauthenticated), do not show a fake server crash error
-      if (!isCloudWriteReady()) {
-        this.updateStatus({
-          state: 'idle',
-          channel: cleanRoom,
-          errorMessage: this.desiredOnSeat
-            ? 'للتحدث عبر المايك على الاستضافة السحابية، سجّل الدخول بحسابك لتفعيل الربط الصوتي.'
-            : null,
-        });
-        return;
-      }
+      if (wsConnected || myEpoch !== this.joinEpoch) return;
 
       this.updateStatus({
         state: 'error',
-        errorMessage: 'تعذر تفعيل الربط الصوتي السحابي لهذه الغرفة، حاول مجدداً.',
+        errorMessage: 'تعذر الاتصال بخادم الصوت (/ws/voice) لهذه الغرفة، حاول مجدداً.',
       });
     });
 
@@ -1660,28 +1465,12 @@ class SelfHostedVoiceEngine {
     channel: string;
     requiresToken?: boolean;
   }> {
-    const [status, fbStatus] = await Promise.all([
-      fetchVoiceServerStatus(),
-      testFirebaseConnection(true),
-    ]);
+    const status = await fetchVoiceServerStatus();
 
-    const isServerlessHost =
-      status?.mode === 'serverless_cloud' || status?.engine === 'firestore_rtc';
-
-    if (!status || status.status !== 'online' || isServerlessHost) {
-      if (isCloudWriteReady() || fbStatus.isConnected) {
-        return {
-          ok: true,
-          message: isCloudWriteReady()
-            ? `السيرفر الصوتي السحابي متصل ويعمل عبر Firestore WebRTC (${fbStatus.projectId})!`
-            : `الربط السحابي متصل بقاعدة بيانات ${fbStatus.projectId} (${fbStatus.latencyMs ?? 0}ms). سجّل الدخول بحسابك لتفعيل التحدث على المايك.`,
-          appId: 'self_hosted_webrtc',
-          channel: roomId,
-        };
-      }
+    if (!status || status.status !== 'online') {
       return {
         ok: false,
-        message: 'تعذر الاتصال بخوادم Firebase أو سيرفر الصوت الخاص، تحقق من اتصال الإنترنت.',
+        message: 'تعذر الاتصال بسيرفر الصوت الخاص (/ws/voice)، تحقق من تشغيل الخادم.',
         appId: 'self_hosted_webrtc',
         channel: roomId,
       };
@@ -1818,21 +1607,6 @@ class SelfHostedVoiceEngine {
   }
 
   private async internalLeave(resetRoomTracking = true): Promise<void> {
-    if (
-      this.transport === 'firestore_rtc' &&
-      this.activeRoomId &&
-      this.selfPeerId &&
-      this.activeUserId
-    ) {
-      void publishFirestoreRtcSignal({
-        roomId: this.activeRoomId,
-        signalType: 'leave',
-        fromPeerId: this.selfPeerId,
-        fromUserId: this.activeUserId,
-        displayName: this.activeDisplayName,
-      });
-    }
-
     this.clearTransportTimers();
     this.stopVolumeLoop();
     await this.releaseLocalMic();

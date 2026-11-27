@@ -38,51 +38,48 @@ import {
   SNAPSHOT_ROOM_BACKGROUNDS,
 } from '../data/appDefaults';
 import { sound } from '../utils/audio';
-import type { User as FirebaseUser } from 'firebase/auth';
-import {
-  firebaseConfig,
-  FirebaseConnectionStatus,
-  loginWithEmailPassword,
-  registerWithEmailPassword,
-  signInWithGoogle,
-  signOutFirebase,
-  subscribeToAuthState,
-  subscribeToFirebaseStatus,
-  testFirebaseConnection,
-  translateFirebaseAuthError,
-} from '../utils/firebase';
-import {
-  bootstrapAuraVoiceFirestoreIfEmpty,
-  type DashboardSyncPulse,
-  fetchAuraUserById,
-  persistAuraAgency,
-  persistAuraAgent,
-  persistAuraGift,
-  persistAuraRoom,
-  persistAuraRoomBackground,
-  persistAuraStoreItem,
-  persistAuraTransaction,
-  persistAuraUser,
-  persistBagGifts,
-  persistDashboardSyncPulse,
-  persistJackpotBanner,
-  persistLuckyConfig,
-  persistAgoraConfig,
-  persistRoomMessage,
-  purgeLegacyMockCatalogFromFirestore,
-  removeAuraGift,
-  removeAuraRoom,
-  removeAuraRoomBackground,
-  removeAuraStoreItem,
-  subscribeToAuthAuraCollections,
-  subscribeToPublicAuraCollections,
-  subscribeToRoomMessages,
-  syncAllAuraVoiceToFirestore,
-} from '../utils/auravoiceFirestore';
 import { buildVoiceAvatarSvg } from '../utils/voiceProfileOptions';
 import { resolveEntranceStageMedia } from '../utils/mediaFormats';
 import { agoraVoice, getAgoraConfig } from '../utils/agoraVoice';
 import { selfHostedVoice } from '../utils/selfHostedVoice';
+import {
+  FirebaseStatusSnapshot,
+  FirebaseUser,
+  getFirebaseStatus,
+  isVerifiedFirebaseAdmin,
+  registerWithFirebaseEmail,
+  signInWithFirebaseEmail,
+  signInWithGoogle,
+  signOutFirebase,
+  subscribeToFirebaseAuth,
+  subscribeToFirebaseStatus,
+  testConnection,
+} from '../utils/firebase';
+import {
+  deleteGiftFromFirestore,
+  deleteRoomBackgroundFromFirestore,
+  deleteRoomFromFirestore,
+  deleteStoreItemFromFirestore,
+  ensureFirebaseUserDocs,
+  publishGiftToFirestore,
+  publishRoomBackgroundToFirestore,
+  publishStoreItemToFirestore,
+  recordInventoryPurchaseToFirestore,
+  recordTransactionToFirestore,
+  sendRoomLiveEventToFirestore,
+  sendRoomMessageToFirestore,
+  subscribeToFirestoreCatalogs,
+  subscribeToOwnUserAndTransactions,
+  subscribeToRoomSubcollections,
+  syncAdminUserPatchToFirestore,
+  syncAppConfigToFirestore,
+  syncCosmeticsEquipToFirestore,
+  syncOwnProfileToFirestore,
+  syncWalletToFirestore,
+  upsertAgencyToFirestore,
+  upsertAgentToFirestore,
+  upsertRoomToFirestore,
+} from '../utils/auravoiceFirestore';
 
 interface FlyingGiftState {
   id: string;
@@ -114,6 +111,12 @@ export interface AdminEmailSession {
   email: string;
   displayName: string;
   expiresAt: number;
+}
+
+export interface LocalAuthUser {
+  uid: string;
+  email: string;
+  displayName: string;
 }
 
 export interface OwnedStoreItemRecord {
@@ -285,20 +288,16 @@ interface AppContextType {
   switchUserIdentity: (userId: string) => void;
   triggerSoundboard: (type: 'applause' | 'oud' | 'fanfare' | 'roar' | 'magic') => void;
 
-  // Cloud Firebase Connection & Sync & Auth
-  firebaseUser: FirebaseUser | null;
+  // Auth & Server Sync
+  authUser: LocalAuthUser | null;
   authReady: boolean;
   authLoading: boolean;
   authError: string | null;
   clearAuthError: () => void;
-  needsProfileCompletion: boolean;
   guestAccessBypass: boolean;
   enterAsGuestDemo: () => void;
   returnToAuthScreen: () => void;
-  firebaseStatus: FirebaseConnectionStatus;
-  isCloudSyncing: boolean;
   cloudMessage: string | null;
-  signInWithGoogleCloud: () => Promise<void>;
   registerWithEmailProfile: (params: {
     displayName: string;
     email: string;
@@ -310,17 +309,13 @@ interface AppContextType {
     avatar?: string;
   }) => Promise<boolean>;
   loginWithEmail: (email: string, password: string) => Promise<boolean>;
-  completeGoogleOnboardingProfile: (params: {
-    displayName: string;
-    country: string;
-    countryFlag: string;
-    age: number;
-    gender: 'male' | 'female';
-    avatar?: string;
-  }) => Promise<boolean>;
+  loginWithGoogle: () => Promise<boolean>;
+  firebaseUser: FirebaseUser | null;
+  firebaseStatus: FirebaseStatusSnapshot;
+  refreshFirebaseConnection: () => Promise<FirebaseStatusSnapshot>;
+  publishRoomLiveEvent: (roomId: string, event: RoomLiveEvent) => void;
+  subscribeRoomLiveEvents: (cb: (ev: RoomLiveEvent) => void) => () => void;
   signOutCloud: () => Promise<void>;
-  testCloudConnection: () => Promise<void>;
-  syncAllDataToCloud: () => Promise<void>;
   purgeMockCatalogs: () => Promise<string>;
 }
 
@@ -374,6 +369,79 @@ function sanitizeBagGiftsRecord(raw: Record<string, number>): Record<string, num
   return clean;
 }
 
+const LOCAL_ACCOUNTS_KEY = 'auravoice_local_accounts_v1';
+const LOCAL_SESSION_KEY = 'auravoice_auth_session_v1';
+
+interface StoredLocalAccount {
+  uid: string;
+  email: string;
+  displayName: string;
+  salt: string;
+  passwordHash: string;
+  createdAt: string;
+}
+
+async function hashLocalPassword(password: string, salt: string): Promise<string> {
+  const input = `${salt}:${password}`;
+  try {
+    if (typeof crypto !== 'undefined' && crypto.subtle) {
+      const encoded = new TextEncoder().encode(input);
+      const digest = await crypto.subtle.digest('SHA-256', encoded);
+      return Array.from(new Uint8Array(digest))
+        .map((b) => b.toString(16).padStart(2, '0'))
+        .join('');
+    }
+  } catch {
+    // Fallback below when Web Crypto is unavailable
+  }
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < input.length; i++) {
+    const ch = input.charCodeAt(i);
+    h1 = Math.imul(h1 ^ ch, 2654435761);
+    h2 = Math.imul(h2 ^ ch, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${(h2 >>> 0).toString(16).padStart(8, '0')}${(h1 >>> 0).toString(16).padStart(8, '0')}`;
+}
+
+function readLocalAccounts(): StoredLocalAccount[] {
+  try {
+    const raw = localStorage.getItem(LOCAL_ACCOUNTS_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? (parsed as StoredLocalAccount[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeLocalAccounts(accounts: StoredLocalAccount[]): void {
+  try {
+    localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(accounts));
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function readSavedAuthSession(): LocalAuthUser | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<LocalAuthUser>;
+    if (parsed && typeof parsed.uid === 'string' && typeof parsed.email === 'string') {
+      return {
+        uid: parsed.uid,
+        email: parsed.email,
+        displayName: typeof parsed.displayName === 'string' ? parsed.displayName : 'مستخدم صوتي',
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
 const ADMIN_EMAIL = (
   import.meta.env.VITE_ADMIN_EMAIL || 'hhsiggidfhkgogfc@gmail.com'
 )
@@ -382,7 +450,9 @@ const ADMIN_EMAIL = (
 
 const ADMIN_EMAILS = new Set([
   ADMIN_EMAIL,
+  'aegy238@gmail.com',
   'hhsiggidfhkgogfc@gmail.com',
+  'dbehswvxdsbsn@gmail.com',
 ]);
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -446,7 +516,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     return SNAPSHOT_ROOM_BACKGROUNDS;
   });
-  const hasRemoteRoomBackgroundsRef = React.useRef<boolean>(false);
 
   const [gifts, setGifts] = useState<GiftItem[]>(() => {
     const saved = localStorage.getItem('auravoice_gifts');
@@ -583,24 +652,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeModal, setActiveModal] = useState<'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages'>('none');
   const [viewingProfileUser, setViewingProfileUser] = useState<User | null>(null);
 
-  // Firebase Auth & Cloud Sync State
+  // Local Auth, Firebase Auth & Server Sync State
+  const [authUser, setAuthUser] = useState<LocalAuthUser | null>(() => readSavedAuthSession());
   const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
+  const firebaseUserRef = React.useRef<FirebaseUser | null>(null);
+  const [firebaseStatus, setFirebaseStatus] = useState<FirebaseStatusSnapshot>(() =>
+    getFirebaseStatus()
+  );
   const [authReady, setAuthReady] = useState<boolean>(false);
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [needsProfileCompletion, setNeedsProfileCompletion] = useState<boolean>(false);
   const [guestAccessBypass, setGuestAccessBypass] = useState<boolean>(false);
-  const [firebaseStatus, setFirebaseStatus] = useState<FirebaseConnectionStatus>({
-    isConfigured: true,
-    isConnected: false,
-    isTesting: false,
-    projectId: firebaseConfig.projectId,
-    databaseId: firebaseConfig.firestoreDatabaseId || '(default)',
-  });
-  const [isCloudSyncing, setIsCloudSyncing] = useState<boolean>(false);
   const [cloudMessage, setCloudMessage] = useState<string | null>(null);
-  const hasBootstrappedRef = React.useRef<boolean>(false);
-  const pendingEmailRegistrationRef = React.useRef<boolean>(false);
 
   // Server-verified Admin Email+Password session held strictly in React memory (never persisted to storage)
   const [adminSession, setAdminSession] = useState<AdminEmailSession | null>(null);
@@ -610,6 +673,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const activeRoomIdRef = React.useRef<string | null>(activeRoomId);
   activeRoomIdRef.current = activeRoomId;
   const processedCommandIdsRef = React.useRef<Set<string>>(new Set());
+  const firestoreRoomIdsRef = React.useRef<Set<string>>(new Set());
+  const roomLiveEventListenersRef = React.useRef<Set<(ev: RoomLiveEvent) => void>>(new Set());
+  const hasSeededFirestoreCatalogRef = React.useRef<{
+    gifts: boolean;
+    store: boolean;
+    backgrounds: boolean;
+    rooms: boolean;
+  }>({ gifts: false, store: false, backgrounds: false, rooms: false });
+  const hasFirestoreCatalogRef = React.useRef<{
+    gifts: boolean;
+    store: boolean;
+    backgrounds: boolean;
+    rooms: boolean;
+  }>({ gifts: false, store: false, backgrounds: false, rooms: false });
 
   const refreshAdminAuthStatus = React.useCallback(async () => {
     try {
@@ -633,16 +710,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void refreshAdminAuthStatus();
   }, [refreshAdminAuthStatus]);
 
-  // Exclusive Admin Account Check (Server-Verified Admin Session OR Verified Firebase Admin Email)
-  const isAdminAccount = Boolean(
-    adminSession ||
-      (firebaseUser &&
-        !guestAccessBypass &&
-        firebaseUser.email &&
-        (ADMIN_EMAILS.has(firebaseUser.email.trim().toLowerCase()) ||
-          (adminAuthStatus?.emailHint &&
-            firebaseUser.email.trim().toLowerCase() === adminAuthStatus.emailHint.trim().toLowerCase())))
-  );
+  useEffect(() => {
+    return subscribeToFirebaseStatus(setFirebaseStatus);
+  }, []);
+
+  // Exclusive Admin Account Check (Server-Verified Admin Session OR Verified Firebase Bootstrapped Admin)
+  const isAdminAccount = Boolean(adminSession) || isVerifiedFirebaseAdmin(firebaseUser);
 
   const setCurrentView = (view: 'user_app' | 'agent_portal' | 'admin_dashboard') => {
     if (view === 'admin_dashboard' && !isAdminAccount) {
@@ -780,51 +853,326 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('auravoice_room_backgrounds_v1', JSON.stringify(roomBackgrounds));
   }, [roomBackgrounds]);
 
-  // Subscribe to Firebase connection status & auth state
+  // Restore saved local auth user profile + observe Firebase Auth state on mount
   useEffect(() => {
-    const unsubStatus = subscribeToFirebaseStatus((status) => {
-      setFirebaseStatus(status);
-    });
-    const unsubAuth = subscribeToAuthState((fbUser) => {
+    const saved = readSavedAuthSession();
+    if (saved) {
+      setAuthUser(saved);
+      const matched = users.find((u) => u.id === saved.uid);
+      if (matched) {
+        setCurrentUserId(matched.id);
+      }
+      setGuestAccessBypass(false);
+    }
+
+    const unsubAuth = subscribeToFirebaseAuth((fbUser) => {
+      firebaseUserRef.current = fbUser;
       setFirebaseUser(fbUser);
       setAuthReady(true);
-      if (!fbUser) {
-        setNeedsProfileCompletion(false);
-        return;
-      }
-      if (pendingEmailRegistrationRef.current || adminSessionRef.current) {
-        return;
-      }
-      void (async () => {
-        const remoteProfile = await fetchAuraUserById(fbUser.uid);
-        const localSavedUsers: User[] = (() => {
-          try {
-            const raw = localStorage.getItem('auravoice_users');
-            return raw ? (JSON.parse(raw) as User[]) : [];
-          } catch {
-            return [];
-          }
-        })();
-        const localProfile = localSavedUsers.find((u) => u.id === fbUser.uid) || null;
-        const resolved = remoteProfile || localProfile;
 
-        if (resolved && resolved.country && resolved.gender && typeof resolved.age === 'number') {
-          upsertUserIntoState({ ...resolved, online: true });
-          setCurrentUserId(resolved.id);
-          setNeedsProfileCompletion(false);
-          setGuestAccessBypass(false);
-        } else {
-          setNeedsProfileCompletion(true);
+      if (fbUser) {
+        const cleanEmail = (fbUser.email || '').trim().toLowerCase();
+        const displayName = fbUser.displayName?.trim() || cleanEmail.split('@')[0] || 'مستخدم صوتي';
+        const sessionObj: LocalAuthUser = {
+          uid: fbUser.uid,
+          email: cleanEmail,
+          displayName,
+        };
+        setAuthUser(sessionObj);
+        try {
+          localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionObj));
+        } catch {
+          // ignore
         }
-      })();
+        setGuestAccessBypass(false);
+
+        const defaultProfile = buildAuthenticatedVoiceUser({
+          uid: fbUser.uid,
+          displayName,
+          country: 'السعودية',
+          countryFlag: '🇸🇦',
+          age: 22,
+          gender: 'male',
+          avatar: fbUser.photoURL || undefined,
+        });
+
+        void ensureFirebaseUserDocs(fbUser, defaultProfile)
+          .then((syncedUser) => {
+            upsertUserIntoState(syncedUser);
+            setCurrentUserId(syncedUser.id);
+            setCloudMessage(`تم الربط بقاعدة بيانات Firebase (${firebaseStatus.projectId}) بنجاح.`);
+          })
+          .catch((err) => {
+            console.warn('Firestore user bootstrap error:', err);
+          });
+      }
     });
+
     return () => {
-      unsubStatus();
       unsubAuth();
     };
   }, []);
 
-  // Authoritative Server + Secondary Firestore Catalog Merge Refs
+  // Attach Firestore real-time listeners strictly AFTER authReady && firebaseUser authenticated
+  useEffect(() => {
+    if (!authReady || !firebaseUser) return;
+
+    const unsubCatalogs = subscribeToFirestoreCatalogs({
+      onGifts: (fsGifts, meta) => {
+        if (fsGifts.length > 0) {
+          hasFirestoreCatalogRef.current.gifts = true;
+          firestoreCatalogRef.current.gifts = sanitizeRealGifts(fsGifts);
+          applyMergedCatalog();
+        } else if (meta?.isEmpty && meta?.serverSynced) {
+          if (
+            isVerifiedFirebaseAdmin(firebaseUser) &&
+            !hasSeededFirestoreCatalogRef.current.gifts
+          ) {
+            hasSeededFirestoreCatalogRef.current.gifts = true;
+            const localReal = sanitizeRealGifts(
+              serverCatalogRef.current.gifts.length > 0
+                ? serverCatalogRef.current.gifts
+                : giftsRef.current
+            );
+            if (localReal.length > 0) {
+              firestoreCatalogRef.current.gifts = localReal;
+              localReal.forEach((g) => void publishGiftToFirestore(g).catch(() => {}));
+              applyMergedCatalog();
+            }
+          } else if (hasFirestoreCatalogRef.current.gifts) {
+            firestoreCatalogRef.current.gifts = [];
+            applyMergedCatalog();
+          }
+        }
+      },
+      onStoreItems: (fsItems, meta) => {
+        if (fsItems.length > 0) {
+          hasFirestoreCatalogRef.current.store = true;
+          firestoreCatalogRef.current.storeItems = sanitizeRealStoreItems(fsItems);
+          applyMergedCatalog();
+        } else if (meta?.isEmpty && meta?.serverSynced) {
+          if (
+            isVerifiedFirebaseAdmin(firebaseUser) &&
+            !hasSeededFirestoreCatalogRef.current.store
+          ) {
+            hasSeededFirestoreCatalogRef.current.store = true;
+            const localReal = sanitizeRealStoreItems(
+              serverCatalogRef.current.storeItems.length > 0
+                ? serverCatalogRef.current.storeItems
+                : storeItemsRef.current
+            );
+            if (localReal.length > 0) {
+              firestoreCatalogRef.current.storeItems = localReal;
+              localReal.forEach((s) => void publishStoreItemToFirestore(s).catch(() => {}));
+              applyMergedCatalog();
+            }
+          } else if (hasFirestoreCatalogRef.current.store) {
+            firestoreCatalogRef.current.storeItems = [];
+            applyMergedCatalog();
+          }
+        }
+      },
+      onBackgrounds: (fsBgs, meta) => {
+        if (fsBgs.length > 0) {
+          hasFirestoreCatalogRef.current.backgrounds = true;
+          firestoreCatalogRef.current.roomBackgrounds = fsBgs;
+          applyMergedCatalog();
+        } else if (meta?.isEmpty && meta?.serverSynced) {
+          if (
+            isVerifiedFirebaseAdmin(firebaseUser) &&
+            !hasSeededFirestoreCatalogRef.current.backgrounds
+          ) {
+            hasSeededFirestoreCatalogRef.current.backgrounds = true;
+            const localBgs =
+              serverCatalogRef.current.roomBackgrounds.length > 0
+                ? serverCatalogRef.current.roomBackgrounds
+                : roomBackgroundsRef.current;
+            if (localBgs.length > 0) {
+              firestoreCatalogRef.current.roomBackgrounds = localBgs;
+              localBgs.forEach((bg) =>
+                void publishRoomBackgroundToFirestore(bg).catch(() => {})
+              );
+              applyMergedCatalog();
+            }
+          } else if (hasFirestoreCatalogRef.current.backgrounds) {
+            firestoreCatalogRef.current.roomBackgrounds = [];
+            applyMergedCatalog();
+          }
+        }
+      },
+      onRooms: (fsRooms, meta) => {
+        if (fsRooms.length > 0) {
+          hasFirestoreCatalogRef.current.rooms = true;
+          firestoreRoomIdsRef.current = new Set(fsRooms.map((r) => r.id));
+          setRooms((prev) => {
+            const byId = new Map<string, VoiceRoom>();
+            fsRooms.forEach((r) => byId.set(r.id, r));
+            prev.forEach((r) => {
+              if (!byId.has(r.id)) byId.set(r.id, r);
+            });
+            return Array.from(byId.values());
+          });
+        } else if (
+          meta?.isEmpty &&
+          meta?.serverSynced &&
+          isVerifiedFirebaseAdmin(firebaseUser) &&
+          !hasSeededFirestoreCatalogRef.current.rooms
+        ) {
+          hasSeededFirestoreCatalogRef.current.rooms = true;
+          rooms.forEach((r) => {
+            firestoreRoomIdsRef.current.add(r.id);
+            void upsertRoomToFirestore(r).catch(() => {});
+          });
+        }
+      },
+      onPublicProfiles: (profiles) => {
+        if (profiles.length === 0) return;
+        setUsers((prev) => {
+          const byId = new Map<string, User>();
+          prev.forEach((u) => byId.set(u.id, u));
+          profiles.forEach((p) => {
+            const existing = byId.get(p.id);
+            if (existing) {
+              byId.set(p.id, {
+                ...existing,
+                displayName: p.displayName || existing.displayName,
+                avatar: p.avatar || existing.avatar,
+                country: p.country || existing.country,
+                countryFlag: p.countryFlag || existing.countryFlag,
+                level: p.level ?? existing.level,
+                vipLevel: p.vipLevel ?? existing.vipLevel,
+                activeFrameId: p.activeFrameId ?? existing.activeFrameId,
+                activeEntranceId: p.activeEntranceId ?? existing.activeEntranceId,
+                activeBadgeId: p.activeBadgeId ?? existing.activeBadgeId,
+                activeBubbleId: p.activeBubbleId ?? existing.activeBubbleId,
+                online: p.online,
+              });
+            } else {
+              byId.set(p.id, p);
+            }
+          });
+          return Array.from(byId.values());
+        });
+      },
+      onAgencies: (fsAgencies) => {
+        if (fsAgencies.length === 0) return;
+        setAgencies((prev) => {
+          const byId = new Map<string, Agency>();
+          prev.forEach((a) => byId.set(a.id, a));
+          fsAgencies.forEach((a) => byId.set(a.id, a));
+          return Array.from(byId.values());
+        });
+      },
+      onAgents: (fsAgents) => {
+        if (fsAgents.length === 0) return;
+        setAgents((prev) => {
+          const byId = new Map<string, RechargeAgent>();
+          prev.forEach((a) => byId.set(a.id, a));
+          fsAgents.forEach((a) => byId.set(a.id, a));
+          return Array.from(byId.values());
+        });
+      },
+      onLuckyConfig: (cfg) => {
+        setLuckyConfig((prev) => ({ ...prev, ...cfg }));
+      },
+      onAgoraConfig: (cfg) => {
+        const applied = agoraVoice.setConfig(cfg, true);
+        setAgoraConfig(applied);
+      },
+      onGlobalJackpot: (banner) => {
+        if (banner?.id && lastJackpotIdRef.current !== banner.id && Date.now() - banner.createdAt < 10_000) {
+          lastJackpotIdRef.current = banner.id;
+          if (jackpotTimerRef.current) window.clearTimeout(jackpotTimerRef.current);
+          setGlobalJackpotBanner(banner);
+          jackpotTimerRef.current = window.setTimeout(() => {
+            setGlobalJackpotBanner(null);
+            jackpotTimerRef.current = null;
+          }, 3000);
+        }
+      },
+    });
+
+    const unsubOwn = subscribeToOwnUserAndTransactions(
+      firebaseUser,
+      (userPatch) => {
+        setUsers((prev) =>
+          prev.map((u) => (u.id === firebaseUser.uid ? { ...u, ...userPatch } : u))
+        );
+      },
+      (fsTxs) => {
+        setTransactions((prev) => {
+          const seen = new Set(prev.map((t) => t.id));
+          const incoming = fsTxs.filter((tx) => tx?.id && !seen.has(tx.id));
+          return incoming.length > 0 ? [...incoming, ...prev] : prev;
+        });
+      },
+      (fsInventory) => {
+        if (fsInventory.length === 0) return;
+        setOwnedStoreInventory((prev) => {
+          const existingMap = { ...(prev[firebaseUser.uid] || {}) };
+          for (const rec of fsInventory) {
+            if (rec?.itemId) {
+              existingMap[rec.itemId] = rec;
+            }
+          }
+          return {
+            ...prev,
+            [firebaseUser.uid]: existingMap,
+          };
+        });
+      }
+    );
+
+    return () => {
+      unsubCatalogs();
+      unsubOwn();
+    };
+  }, [authReady, firebaseUser?.uid]);
+
+  // Attach Firestore active room subcollections (messages & live events)
+  useEffect(() => {
+    if (!authReady || !firebaseUser || !activeRoomId) return;
+    if (!firestoreRoomIdsRef.current.has(activeRoomId)) return;
+
+    return subscribeToRoomSubcollections(activeRoomId, {
+      onMessages: (fsMsgs) => {
+        setActiveRoomMessages((prev) => {
+          const byId = new Map<string, RoomChatMessage>();
+          prev.forEach((m) => byId.set(m.id, m));
+          fsMsgs.forEach((m) => byId.set(m.id, m));
+          return Array.from(byId.values()).slice(-120);
+        });
+      },
+      onLiveEvent: (ev) => {
+        roomLiveEventListenersRef.current.forEach((cb) => {
+          try {
+            cb(ev);
+          } catch {
+            // ignore
+          }
+        });
+      },
+    });
+  }, [authReady, firebaseUser?.uid, activeRoomId]);
+
+  const giftsRef = React.useRef<GiftItem[]>(gifts);
+  giftsRef.current = gifts;
+  const storeItemsRef = React.useRef<StoreItem[]>(storeItems);
+  storeItemsRef.current = storeItems;
+  const roomBackgroundsRef = React.useRef<RoomBackground[]>(roomBackgrounds);
+  roomBackgroundsRef.current = roomBackgrounds;
+
+  const firestoreCatalogRef = React.useRef<{
+    gifts: GiftItem[];
+    storeItems: StoreItem[];
+    roomBackgrounds: RoomBackground[];
+  }>({
+    gifts: [],
+    storeItems: [],
+    roomBackgrounds: [],
+  });
+
+  // Authoritative Server Catalog Ref
   const serverCatalogRef = React.useRef<{
     loaded: boolean;
     gifts: GiftItem[];
@@ -842,73 +1190,70 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deletedStoreIds: [],
     deletedBackgroundIds: [],
   });
-  const firestoreCatalogRef = React.useRef<{
-    gifts: GiftItem[];
-    storeItems: StoreItem[];
-    roomBackgrounds: RoomBackground[];
-  }>({
-    gifts: [],
-    storeItems: [],
-    roomBackgrounds: [],
-  });
+
+  const mergeByIdPreferNewer = <T extends { id: string; updatedAt?: string }>(
+    primary: T[],
+    secondary: T[],
+    deletedIds: Set<string>
+  ): T[] => {
+    const byId = new Map<string, T>();
+    const upsert = (item: T) => {
+      if (!item?.id || deletedIds.has(item.id)) return;
+      const existing = byId.get(item.id);
+      if (!existing) {
+        byId.set(item.id, item);
+        return;
+      }
+      const existingTs = existing.updatedAt ? Date.parse(existing.updatedAt) : 0;
+      const incomingTs = item.updatedAt ? Date.parse(item.updatedAt) : 0;
+      if (incomingTs >= existingTs) {
+        byId.set(item.id, item);
+      }
+    };
+    primary.forEach(upsert);
+    secondary.forEach(upsert);
+    return Array.from(byId.values()).sort((a, b) => {
+      const ta = a.updatedAt ? Date.parse(a.updatedAt) : 0;
+      const tb = b.updatedAt ? Date.parse(b.updatedAt) : 0;
+      return tb - ta;
+    });
+  };
 
   const applyMergedCatalog = React.useCallback(() => {
-    const mergeByTimestamp = <T extends { id: string; updatedAt?: string }>(
-      primary: T[],
-      secondary: T[],
-      deletedIds: string[]
-    ): T[] => {
-      const deletedSet = new Set(deletedIds);
-      const byId = new Map<string, T>();
-      for (const item of primary) {
-        if (item?.id && !deletedSet.has(item.id)) {
-          byId.set(item.id, item);
-        }
-      }
-      for (const item of secondary) {
-        if (!item?.id || deletedSet.has(item.id)) continue;
-        const existing = byId.get(item.id);
-        if (!existing) {
-          byId.set(item.id, item);
-          continue;
-        }
-        const existingTs = existing.updatedAt ? Date.parse(existing.updatedAt) || 0 : 0;
-        const secondaryTs = item.updatedAt ? Date.parse(item.updatedAt) || 0 : 0;
-        if (secondaryTs > existingTs) {
-          byId.set(item.id, item);
-        }
-      }
-      return Array.from(byId.values());
-    };
-
-    const mergedGifts = sanitizeRealGifts(
-      mergeByTimestamp(
-        serverCatalogRef.current.gifts,
-        firestoreCatalogRef.current.gifts,
-        serverCatalogRef.current.deletedGiftIds
-      )
-    );
-    if (serverCatalogRef.current.loaded || firestoreCatalogRef.current.gifts.length > 0) {
+    const deletedGiftSet = new Set(serverCatalogRef.current.deletedGiftIds);
+    const hasFsGifts = hasFirestoreCatalogRef.current.gifts || firestoreCatalogRef.current.gifts.length > 0;
+    if (serverCatalogRef.current.loaded || hasFsGifts) {
+      const mergedGifts = sanitizeRealGifts(
+        mergeByIdPreferNewer(
+          firestoreCatalogRef.current.gifts,
+          serverCatalogRef.current.gifts,
+          deletedGiftSet
+        )
+      );
       setGifts(mergedGifts.length > 0 ? mergedGifts : [STARTER_DEFAULT_GIFT]);
     }
 
-    const mergedStore = sanitizeRealStoreItems(
-      mergeByTimestamp(
-        serverCatalogRef.current.storeItems,
-        firestoreCatalogRef.current.storeItems,
-        serverCatalogRef.current.deletedStoreIds
-      )
-    );
-    if (serverCatalogRef.current.loaded || firestoreCatalogRef.current.storeItems.length > 0) {
+    const deletedStoreSet = new Set(serverCatalogRef.current.deletedStoreIds);
+    const hasFsStore = hasFirestoreCatalogRef.current.store || firestoreCatalogRef.current.storeItems.length > 0;
+    if (serverCatalogRef.current.loaded || hasFsStore) {
+      const mergedStore = sanitizeRealStoreItems(
+        mergeByIdPreferNewer(
+          firestoreCatalogRef.current.storeItems,
+          serverCatalogRef.current.storeItems,
+          deletedStoreSet
+        )
+      );
       setStoreItems(mergedStore);
     }
 
-    const mergedBgs = mergeByTimestamp(
-      serverCatalogRef.current.roomBackgrounds,
-      firestoreCatalogRef.current.roomBackgrounds,
-      serverCatalogRef.current.deletedBackgroundIds
-    );
-    if (serverCatalogRef.current.loaded || hasRemoteRoomBackgroundsRef.current) {
+    const deletedBgSet = new Set(serverCatalogRef.current.deletedBackgroundIds);
+    const hasFsBgs = hasFirestoreCatalogRef.current.backgrounds || firestoreCatalogRef.current.roomBackgrounds.length > 0;
+    if (serverCatalogRef.current.loaded || hasFsBgs) {
+      const mergedBgs = mergeByIdPreferNewer(
+        firestoreCatalogRef.current.roomBackgrounds,
+        serverCatalogRef.current.roomBackgrounds,
+        deletedBgSet
+      );
       setRoomBackgrounds(mergedBgs);
     }
   }, []);
@@ -1255,6 +1600,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     const fetchServerCatalogNow = async (): Promise<boolean> => {
+      if (isServerlessModeRef.active) return true;
       try {
         const res = await fetch('/api/catalog', { cache: 'no-store' });
         if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
@@ -1270,8 +1616,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           deletedStoreIds?: string[];
           deletedBackgroundIds?: string[];
         };
-        if (data?.mode === 'serverless_cloud') {
+        const isServerlessSnapshot =
+          data?.mode === 'serverless_cloud' ||
+          data?.mode === 'serverless_snapshot' ||
+          data?.mode === 'serverless_api';
+        if (isServerlessSnapshot) {
           isServerlessModeRef.active = true;
+          eventSource?.close();
+          eventSource = null;
+          // On Vercel/serverless, Firestore is the single source of truth; do not overwrite Firestore data with static snapshot
+          if (
+            hasFirestoreCatalogRef.current.gifts ||
+            hasFirestoreCatalogRef.current.store ||
+            hasFirestoreCatalogRef.current.backgrounds
+          ) {
+            return true;
+          }
         }
         if (!closed) {
           handleServerCatalogPayload(data);
@@ -1368,13 +1728,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
 
-    // Guarantee instant cross-user gift & command propagation even if SSE/WS is buffered by proxy
+    // Guarantee instant cross-user gift & command propagation on Express host even if SSE/WS is buffered by proxy
     const heartbeatPoll = window.setInterval(() => {
-      if (closed || document.visibilityState !== 'visible') return;
-      if (isServerlessModeRef.active) {
-        void fetchServerCatalogNow();
-        return;
-      }
+      if (closed || document.visibilityState !== 'visible' || isServerlessModeRef.active) return;
       void (async () => {
         try {
           const res = await fetch('/api/health', { cache: 'no-store' });
@@ -1384,8 +1740,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             catalogVersion?: number;
             dashboardVersion?: number;
           };
-          if (health?.mode === 'serverless_cloud') {
+          if (
+            health?.mode === 'serverless_cloud' ||
+            health?.mode === 'serverless_api' ||
+            health?.mode === 'serverless_snapshot'
+          ) {
             isServerlessModeRef.active = true;
+            eventSource?.close();
+            eventSource = null;
             return;
           }
           const catChanged =
@@ -1404,18 +1766,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 5000);
 
     const handleResumeSync = () => {
-      if (document.visibilityState === 'visible') {
+      if (document.visibilityState === 'visible' && !isServerlessModeRef.active) {
         void fetchServerCatalogNow();
         void fetchServerStateNow();
-        if (!isServerlessModeRef.active && (!eventSource || eventSource.readyState === EventSource.CLOSED)) {
+        if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
           connectCatalogStream();
         }
       }
     };
     const handleOnline = () => {
+      if (isServerlessModeRef.active) return;
       void fetchServerCatalogNow();
       void fetchServerStateNow();
-      if (!isServerlessModeRef.active && (!eventSource || eventSource.readyState === EventSource.CLOSED)) {
+      if (!eventSource || eventSource.readyState === EventSource.CLOSED) {
         connectCatalogStream();
       }
     };
@@ -1434,122 +1797,81 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [handleServerCatalogPayload, applyServerDashboardState, applyDashboardCommand]);
 
-  // Public Firestore real-time listeners (rooms, room backgrounds, gifts, store items, agencies, lucky config, dashboard_sync)
-  useEffect(() => {
-    const unsubPublic = subscribeToPublicAuraCollections({
-      onRooms: (remoteRooms) => setRooms(remoteRooms),
-      onRoomBackgrounds: (remoteBgs) => {
-        if (remoteBgs.length > 0) {
-          hasRemoteRoomBackgroundsRef.current = true;
-        }
-        firestoreCatalogRef.current.roomBackgrounds = remoteBgs;
-        applyMergedCatalog();
-      },
-      onGifts: (remoteGifts) => {
-        firestoreCatalogRef.current.gifts = sanitizeRealGifts(remoteGifts);
-        applyMergedCatalog();
-      },
-      onStoreItems: (remoteStore) => {
-        firestoreCatalogRef.current.storeItems = sanitizeRealStoreItems(remoteStore);
-        applyMergedCatalog();
-      },
-      onAgencies: (remoteAgencies) => setAgencies(remoteAgencies),
-      onLuckyConfig: (remoteLucky) => setLuckyConfig(remoteLucky),
-      onAgoraConfig: (remoteAgora) => {
-        const normalizedRemote: AgoraVoiceConfig = remoteAgora.provider
-          ? remoteAgora
-          : { ...remoteAgora, provider: 'self_hosted' };
-        const applied = agoraVoice.setConfig(normalizedRemote, true);
-        setAgoraConfig(applied);
-      },
-      onJackpotBanner: (remoteBanner) => {
-        if (lastJackpotIdRef.current === remoteBanner.id) return;
-        lastJackpotIdRef.current = remoteBanner.id;
-        if (jackpotTimerRef.current) {
-          window.clearTimeout(jackpotTimerRef.current);
-        }
-        sound.playLuckySplashJackpot();
-        setGlobalJackpotBanner(remoteBanner);
-        jackpotTimerRef.current = window.setTimeout(() => {
-          setGlobalJackpotBanner(null);
-          jackpotTimerRef.current = null;
-        }, 3000);
-      },
-      onDashboardSync: (pulse: DashboardSyncPulse) => {
-        applyDashboardCommand({
-          id: pulse.commandId,
-          type: pulse.type,
-          payload: pulse.payload,
-          issuedBy: pulse.issuedBy,
-          createdAt: pulse.createdAt,
-        });
-      },
-    });
-    return () => {
-      unsubPublic();
-    };
-  }, [applyMergedCatalog, applyDashboardCommand]);
-
-  // Authenticated Firestore bootstrap + real-time listeners (users, agents, staff, transactions, bag gifts)
-  useEffect(() => {
-    if (!authReady || !firebaseUser) return;
-    let cancelled = false;
-    let unsubAuthCols: () => void = () => {};
-
-    const startSync = async () => {
-      if (!hasBootstrappedRef.current) {
-        hasBootstrappedRef.current = true;
-        await bootstrapAuraVoiceFirestoreIfEmpty({
-          users,
-          rooms,
-          gifts,
-          storeItems,
-          agencies,
-          agents,
-          staff,
-          transactions,
-          luckyConfig,
-          bagGifts,
-          agoraConfig,
-        }).catch(() => {});
-      }
-      if (cancelled) return;
-      unsubAuthCols = subscribeToAuthAuraCollections({
-        onUsers: (remoteUsers) => {
-          const cleaned = remoteUsers.map((u) => stripLegacyMockCosmetics(u));
-          setUsers((prev) => {
-            const remoteIds = new Set(cleaned.map((u) => u.id));
-            const localAuthUser = prev.find((u) => u.id === firebaseUser.uid && !remoteIds.has(u.id));
-            return localAuthUser ? [localAuthUser, ...cleaned] : cleaned;
-          });
-        },
-        onAgents: (remoteAgents) => setAgents(remoteAgents),
-        onStaff: (remoteStaff) => setStaff(remoteStaff),
-        onTransactions: (remoteTxs) => setTransactions(remoteTxs),
-        onBagGifts: (remoteBag) => setBagGifts(sanitizeBagGiftsRecord(remoteBag)),
-      });
-    };
-
-    void startSync();
-
-    return () => {
-      cancelled = true;
-      unsubAuthCols();
-    };
-  }, [authReady, firebaseUser]);
-
-  // Real-time room messages listener when authenticated and inside a room
-  useEffect(() => {
-    if (!authReady || !firebaseUser || !activeRoomId) return;
-    const unsubMsgs = subscribeToRoomMessages(activeRoomId, (remoteMessages) => {
-      setActiveRoomMessages(remoteMessages);
-    });
-    return () => {
-      unsubMsgs();
-    };
-  }, [authReady, firebaseUser, activeRoomId]);
-
   const clearAuthError = () => setAuthError(null);
+
+  const refreshFirebaseConnection = async (): Promise<FirebaseStatusSnapshot> => {
+    const status = await testConnection();
+    setFirebaseStatus(status);
+    return status;
+  };
+
+  const loginWithGoogle = async (): Promise<boolean> => {
+    try {
+      setAuthError(null);
+      setAuthLoading(true);
+      const fbUser = await signInWithGoogle();
+      firebaseUserRef.current = fbUser;
+      setFirebaseUser(fbUser);
+      const cleanEmail = (fbUser.email || '').trim().toLowerCase();
+      const displayName = fbUser.displayName?.trim() || cleanEmail.split('@')[0] || 'مستخدم صوتي';
+      const defaultProfile = buildAuthenticatedVoiceUser({
+        uid: fbUser.uid,
+        displayName,
+        country: 'السعودية',
+        countryFlag: '🇸🇦',
+        age: 22,
+        gender: 'male',
+        avatar: fbUser.photoURL || undefined,
+      });
+      const syncedUser = await ensureFirebaseUserDocs(fbUser, defaultProfile);
+      upsertUserIntoState(syncedUser);
+      setCurrentUserId(syncedUser.id);
+
+      const sessionObj: LocalAuthUser = {
+        uid: syncedUser.id,
+        email: cleanEmail,
+        displayName: syncedUser.displayName,
+      };
+      setAuthUser(sessionObj);
+      try {
+        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionObj));
+      } catch {
+        // ignore
+      }
+      setGuestAccessBypass(false);
+      setCloudMessage('تم تسجيل الدخول بحساب Google والربط بقاعدة البيانات بنجاح.');
+      return true;
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google.';
+      setAuthError(msg);
+      return false;
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const publishRoomLiveEvent = React.useCallback((roomId: string, event: RoomLiveEvent) => {
+    selfHostedVoice.broadcastRoomEvent(event);
+    const fbUser = firebaseUserRef.current;
+    if (fbUser && fbUser.emailVerified && firestoreRoomIdsRef.current.has(roomId)) {
+      void sendRoomLiveEventToFirestore(roomId, {
+        ...event,
+        senderId: fbUser.uid,
+      }).catch((err) => {
+        console.warn('Firestore live event sync failed:', err);
+      });
+    }
+  }, []);
+
+  const subscribeRoomLiveEvents = React.useCallback(
+    (cb: (ev: RoomLiveEvent) => void): (() => void) => {
+      roomLiveEventListenersRef.current.add(cb);
+      return () => {
+        roomLiveEventListenersRef.current.delete(cb);
+      };
+    },
+    []
+  );
 
   const enterAsGuestDemo = () => {
     setAuthError(null);
@@ -1563,35 +1885,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCurrentView('user_app');
   };
 
-  const signInWithGoogleCloud = async () => {
-    try {
-      setAuthError(null);
-      setAuthLoading(true);
-      setIsCloudSyncing(true);
-      const fbUser = await signInWithGoogle();
-      const existingRemote = await fetchAuraUserById(fbUser.uid);
-      const existingLocal = users.find((u) => u.id === fbUser.uid) || null;
-      const profile = existingRemote || existingLocal;
-
-      if (profile && profile.country && profile.gender && typeof profile.age === 'number') {
-        upsertUserIntoState({ ...profile, online: true });
-        setCurrentUserId(profile.id);
-        setNeedsProfileCompletion(false);
-        setGuestAccessBypass(false);
-      } else {
-        setNeedsProfileCompletion(true);
-      }
-      setCloudMessage('تم تسجيل الدخول عبر Google بنجاح.');
-    } catch (err: unknown) {
-      const msg = translateFirebaseAuthError(err);
-      setAuthError(msg);
-      setCloudMessage(msg);
-    } finally {
-      setAuthLoading(false);
-      setIsCloudSyncing(false);
-    }
-  };
-
   const registerWithEmailProfile = async (params: {
     displayName: string;
     email: string;
@@ -1602,7 +1895,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     gender: 'male' | 'female';
     avatar?: string;
   }): Promise<boolean> => {
-    pendingEmailRegistrationRef.current = true;
     try {
       setAuthError(null);
       setAuthLoading(true);
@@ -1626,18 +1918,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           }
         } catch {
-          // Fall through to standard registration
+          // Fall through to local account registration
         }
       }
 
-      const fbUser = await registerWithEmailPassword(
-        params.email,
-        params.password,
-        params.displayName
-      );
+      const accounts = readLocalAccounts();
+      if (accounts.some((acc) => acc.email.toLowerCase() === cleanEmail)) {
+        setAuthError('هذا البريد الإلكتروني مسجل مسبقاً، يمكنك تسجيل الدخول مباشرة.');
+        return false;
+      }
+
+      const uid = `user_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+      const salt = Math.random().toString(36).slice(2, 12);
+      const passwordHash = await hashLocalPassword(params.password, salt);
+      const cleanDisplayName = params.displayName.trim() || 'مستخدم صوتي';
+
+      const newAccount: StoredLocalAccount = {
+        uid,
+        email: cleanEmail,
+        displayName: cleanDisplayName,
+        salt,
+        passwordHash,
+        createdAt: new Date().toISOString(),
+      };
+      writeLocalAccounts([newAccount, ...accounts]);
+
       const newUser = buildAuthenticatedVoiceUser({
-        uid: fbUser.uid,
-        displayName: params.displayName,
+        uid,
+        displayName: cleanDisplayName,
         country: params.country,
         countryFlag: params.countryFlag,
         age: params.age,
@@ -1646,19 +1954,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       upsertUserIntoState(newUser);
       setCurrentUserId(newUser.id);
-      setNeedsProfileCompletion(false);
+
+      const sessionUser: LocalAuthUser = {
+        uid: newUser.id,
+        email: cleanEmail,
+        displayName: newUser.displayName,
+      };
+      setAuthUser(sessionUser);
+      try {
+        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
+      } catch {
+        // ignore
+      }
       setGuestAccessBypass(false);
-      await persistAuraUser(newUser).catch((e) => {
-        console.warn('Initial user profile cloud write notice:', e);
-      });
       setCloudMessage('تم إنشاء حسابك في الدردشة الصوتية بنجاح.');
       return true;
     } catch (err: unknown) {
-      const msg = translateFirebaseAuthError(err);
-      setAuthError(msg);
+      setAuthError(err instanceof Error ? err.message : 'تعذر إنشاء الحساب.');
       return false;
     } finally {
-      pendingEmailRegistrationRef.current = false;
       setAuthLoading(false);
     }
   };
@@ -1668,8 +1982,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthError(null);
       setAuthLoading(true);
       const cleanEmail = email.trim();
+      const lowerEmail = cleanEmail.toLowerCase();
 
-      // 1. Check server-verified Admin Email + Password login first (works without Google Sign-In)
+      // 1. Check server-verified Admin Email + Password login first
       let adminStatusCode = 0;
       let adminServerError = '';
       try {
@@ -1696,93 +2011,71 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
           adminSessionRef.current = sessionObj;
           activateAdminEmailSession(sessionObj);
-          // Silently attach matching Firebase Auth session if available so Firestore mirror writes also work
-          void loginWithEmailPassword(cleanEmail, password).catch(() => null);
+          void signInWithFirebaseEmail(cleanEmail, password).catch(() => {
+            // Optional Firebase Email/Password sync if enabled in Firebase Console
+          });
           return true;
         }
         if (adminData.error) {
           adminServerError = adminData.error;
         }
-        // Admin email recognized by server, but wrong password or rate limited -> return immediately
         if (adminStatusCode === 401 || adminStatusCode === 429) {
           setAuthError(adminServerError || 'كلمة مرور حساب المدير غير صحيحة.');
           return false;
         }
       } catch {
-        // Network error on admin route — continue to Firebase Email/Password auth
+        // Network error on admin route — continue to local account verification
       }
 
-      // 2. Fall back to Firebase Email + Password authentication for regular accounts
-      try {
-        const fbUser = await loginWithEmailPassword(cleanEmail, password);
-        const remoteProfile = await fetchAuraUserById(fbUser.uid);
-        const localProfile = users.find((u) => u.id === fbUser.uid) || null;
-        const resolved = remoteProfile || localProfile;
-
-        if (resolved && resolved.country && resolved.gender && typeof resolved.age === 'number') {
-          upsertUserIntoState({ ...resolved, online: true });
-          setCurrentUserId(resolved.id);
-          setNeedsProfileCompletion(false);
-          setGuestAccessBypass(false);
-        } else {
-          setNeedsProfileCompletion(true);
-        }
-        if (fbUser.email && ADMIN_EMAILS.has(fbUser.email.trim().toLowerCase())) {
-          setCurrentViewRaw('admin_dashboard');
-        }
-        setCloudMessage('مرحباً بعودتك! تم تسجيل الدخول بنجاح.');
-        return true;
-      } catch (fbErr: unknown) {
-        if (adminServerError && ADMIN_EMAILS.has(cleanEmail.toLowerCase())) {
-          setAuthError(adminServerError);
-          return false;
-        }
-        const msg = translateFirebaseAuthError(fbErr);
-        setAuthError(msg);
+      // 2. Verify against local user accounts
+      const accounts = readLocalAccounts();
+      const matchedAccount = accounts.find((acc) => acc.email.toLowerCase() === lowerEmail);
+      if (!matchedAccount) {
+        setAuthError(
+          adminServerError && ADMIN_EMAILS.has(lowerEmail)
+            ? adminServerError
+            : 'البريد الإلكتروني غير مسجل أو كلمة المرور غير صحيحة.'
+        );
         return false;
       }
-    } catch (err: unknown) {
-      const msg = translateFirebaseAuthError(err);
-      setAuthError(msg);
-      return false;
-    } finally {
-      setAuthLoading(false);
-    }
-  };
 
-  const completeGoogleOnboardingProfile = async (params: {
-    displayName: string;
-    country: string;
-    countryFlag: string;
-    age: number;
-    gender: 'male' | 'female';
-    avatar?: string;
-  }): Promise<boolean> => {
-    if (!firebaseUser) return false;
-    try {
-      setAuthError(null);
-      setAuthLoading(true);
-      const newUser = buildAuthenticatedVoiceUser({
-        uid: firebaseUser.uid,
-        displayName: params.displayName || firebaseUser.displayName || 'مستخدم صوتي',
-        country: params.country,
-        countryFlag: params.countryFlag,
-        age: params.age,
-        gender: params.gender,
-        avatar: params.avatar || firebaseUser.photoURL || undefined,
-      });
-      upsertUserIntoState(newUser);
-      setCurrentUserId(newUser.id);
-      setNeedsProfileCompletion(false);
+      const candidateHash = await hashLocalPassword(password, matchedAccount.salt);
+      if (candidateHash !== matchedAccount.passwordHash) {
+        setAuthError('البريد الإلكتروني أو كلمة المرور غير صحيحة.');
+        return false;
+      }
+
+      const existingProfile = users.find((u) => u.id === matchedAccount.uid) || null;
+      const resolvedProfile =
+        existingProfile ||
+        buildAuthenticatedVoiceUser({
+          uid: matchedAccount.uid,
+          displayName: matchedAccount.displayName,
+          country: 'السعودية',
+          countryFlag: '🇸🇦',
+          age: 22,
+          gender: 'male',
+        });
+
+      upsertUserIntoState({ ...resolvedProfile, online: true });
+      setCurrentUserId(resolvedProfile.id);
+
+      const sessionUser: LocalAuthUser = {
+        uid: resolvedProfile.id,
+        email: matchedAccount.email,
+        displayName: resolvedProfile.displayName,
+      };
+      setAuthUser(sessionUser);
+      try {
+        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
+      } catch {
+        // ignore
+      }
       setGuestAccessBypass(false);
-      await persistAuraUser(newUser).catch((e) => {
-        console.warn('Google onboarding profile write notice:', e);
-      });
-      setCloudMessage('تم إكمال ملفك الصوتي بنجاح.');
+      setCloudMessage('مرحباً بعودتك! تم تسجيل الدخول بنجاح.');
       return true;
     } catch (err: unknown) {
-      const msg = translateFirebaseAuthError(err);
-      setAuthError(msg);
+      setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول.');
       return false;
     } finally {
       setAuthLoading(false);
@@ -1812,7 +2105,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
     upsertUserIntoState(adminUserProfile);
     setCurrentUserId(adminUserProfile.id);
-    setNeedsProfileCompletion(false);
     setGuestAccessBypass(false);
     setCurrentViewRaw('admin_dashboard');
     setCloudMessage(`مرحباً ${session.displayName}! تم فتح لوحة تحكم المدير بنجاح.`);
@@ -1836,27 +2128,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }),
       });
       const contentType = res.headers.get('content-type') || '';
-      if (res.status === 404 || !contentType.includes('application/json')) {
-        const fbUser = await registerWithEmailPassword(
-          params.email,
-          params.password,
-          params.displayName?.trim() || 'مدير التطبيق'
-        );
-        const adminProfile = buildAuthenticatedVoiceUser({
-          uid: fbUser.uid,
-          displayName: params.displayName?.trim() || 'مدير التطبيق',
-          country: 'مصر',
-          countryFlag: '🇪🇬',
-          age: 28,
-          gender: 'male',
-        });
-        upsertUserIntoState(adminProfile);
-        setCurrentUserId(adminProfile.id);
-        setNeedsProfileCompletion(false);
-        setGuestAccessBypass(false);
-        await persistAuraUser(adminProfile).catch(() => {});
-        setCurrentViewRaw('admin_dashboard');
-        return true;
+      if (!contentType.includes('application/json')) {
+        setAuthError('خادم المصادقة غير متاح حالياً لتعيين حساب المدير.');
+        return false;
       }
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -1883,9 +2157,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         emailHint: data.email,
       });
       activateAdminEmailSession(sessionObj);
+      void registerWithFirebaseEmail(data.email, params.password).catch(() => {
+        // Optional Firebase Email/Password registration if provider is enabled in Firebase Console
+      });
       return true;
     } catch (err: unknown) {
-      setAuthError(translateFirebaseAuthError(err));
+      setAuthError(err instanceof Error ? err.message : 'تعذر الاتصال بالخادم لتعيين حساب المدير.');
       return false;
     } finally {
       setAuthLoading(false);
@@ -1902,12 +2179,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         body: JSON.stringify({ email: email.trim(), password }),
       });
       const contentType = res.headers.get('content-type') || '';
-      if (res.status === 404 || !contentType.includes('application/json')) {
-        const fbUser = await loginWithEmailPassword(email.trim(), password);
-        if (fbUser.email && ADMIN_EMAILS.has(fbUser.email.trim().toLowerCase())) {
-          setCurrentViewRaw('admin_dashboard');
-        }
-        return true;
+      if (!contentType.includes('application/json')) {
+        setAuthError('خادم المصادقة غير متاح حالياً.');
+        return false;
       }
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
@@ -1934,10 +2208,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         emailHint: data.email,
       });
       activateAdminEmailSession(sessionObj);
-      void loginWithEmailPassword(email.trim(), password).catch(() => null);
       return true;
     } catch (err: unknown) {
-      setAuthError(translateFirebaseAuthError(err));
+      setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول.');
       return false;
     } finally {
       setAuthLoading(false);
@@ -1951,6 +2224,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }): Promise<{ ok: boolean; message: string }> => {
     const headers = await getAdminAuthHeaders();
     if (!headers) {
+      if (isVerifiedFirebaseAdmin(firebaseUserRef.current) && !adminAuthStatus?.configured) {
+        const claimed = await claimAdminEmailAccount(params);
+        return claimed
+          ? { ok: true, message: `تم إنشاء وتفعيل حساب المدير ${params.email.trim()} بنجاح.` }
+          : { ok: false, message: 'تعذر إنشاء حساب المدير بالبريد وكلمة المرور.' };
+      }
       return { ok: false, message: 'يرجى تسجيل الدخول بحساب المدير أولاً.' };
     }
     try {
@@ -1995,47 +2274,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const signOutCloud = async () => {
-    if (firebaseUser) {
-      await signOutFirebase().catch(() => {});
+    try {
+      localStorage.removeItem(LOCAL_SESSION_KEY);
+    } catch {
+      // ignore
     }
+    try {
+      await signOutFirebase();
+    } catch {
+      // ignore when not signed into Firebase
+    }
+    firebaseUserRef.current = null;
+    setFirebaseUser(null);
+    setAuthUser(null);
     setAdminSession(null);
-    hasBootstrappedRef.current = false;
+    adminSessionRef.current = null;
     setActiveRoomId(null);
-    setNeedsProfileCompletion(false);
     setGuestAccessBypass(false);
     setAuthError(null);
     setCurrentViewRaw('user_app');
     setCloudMessage('تم تسجيل الخروج بنجاح.');
-  };
-
-  const testCloudConnection = async () => {
-    const res = await testFirebaseConnection(true);
-    setCloudMessage(res.message || null);
-  };
-
-  const syncAllDataToCloud = async () => {
-    setIsCloudSyncing(true);
-    try {
-      const res = await syncAllAuraVoiceToFirestore({
-        users,
-        rooms,
-        roomBackgrounds,
-        gifts: sanitizeRealGifts(gifts),
-        storeItems: sanitizeRealStoreItems(storeItems),
-        agencies,
-        agents,
-        staff,
-        transactions,
-        luckyConfig,
-        bagGifts: sanitizeBagGiftsRecord(bagGifts),
-        agoraConfig,
-      });
-      setCloudMessage(res.message);
-    } catch (err: any) {
-      setCloudMessage(err?.message || 'تعذرت المزامنة مع السحابة');
-    } finally {
-      setIsCloudSyncing(false);
-    }
   };
 
   const getAdminAuthHeaders = React.useCallback(async (): Promise<Record<string, string> | null> => {
@@ -2046,9 +2304,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         Authorization: `Bearer ${activeAdminSession.token}`,
       };
     }
-    if (firebaseUser) {
+    const activeFbUser = firebaseUserRef.current;
+    if (activeFbUser && isVerifiedFirebaseAdmin(activeFbUser)) {
       try {
-        const idToken = await firebaseUser.getIdToken();
+        const idToken = await activeFbUser.getIdToken();
         if (idToken) {
           return {
             'Content-Type': 'application/json',
@@ -2056,25 +2315,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
         }
       } catch {
-        // ignore token retrieval error
+        // ignore token fetch failure
       }
     }
     return null;
-  }, [adminSession, firebaseUser]);
+  }, [adminSession]);
 
   const sendAdminCommand = React.useCallback(
     async (type: string, payload: Record<string, unknown>) => {
       const cmdId = `cmd_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
       processedCommandIdsRef.current.add(cmdId);
-
-      // Push live command pulse to Firestore config for cloud/serverless listeners
-      void persistDashboardSyncPulse({
-        commandId: cmdId,
-        type,
-        payload,
-        issuedBy: adminSessionRef.current?.email || firebaseUser?.email || 'admin',
-        createdAt: Date.now(),
-      }).catch(() => {});
 
       const headers = await getAdminAuthHeaders();
       if (!headers) return;
@@ -2088,7 +2338,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         // Best-effort live server dispatch
       }
     },
-    [getAdminAuthHeaders, firebaseUser]
+    [getAdminAuthHeaders]
   );
 
   const purgeMockCatalogs = async (): Promise<string> => {
@@ -2105,17 +2355,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       legacyStoreIds: LEGACY_MOCK_STORE_IDS,
     });
 
-    if (!firebaseUser) {
-      const msg = 'تم تنظيف الهدايا والمتجر والحقيبة الوهمية على السيرفر وتحديث جميع المستخدمين.';
-      setCloudMessage(msg);
-      return msg;
-    }
-
-    const res = await purgeLegacyMockCatalogFromFirestore(
-      LEGACY_MOCK_GIFT_IDS,
-      LEGACY_MOCK_STORE_IDS
-    );
-    const msg = `تم تنظيف السيرفر بنجاح: حذف ${res.removedGifts} هدية وهمية و ${res.removedStore} عنصر متجر وهمي وتصفير الحقيبة الوهمية.`;
+    const msg = 'تم تنظيف الهدايا والمتجر والحقيبة الوهمية على السيرفر وتحديث جميع المستخدمين.';
     setCloudMessage(msg);
     return msg;
   };
@@ -2123,8 +2363,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const updateLuckyConfig = (updates: Partial<LuckyGiftConfig>) => {
     const next = { ...luckyConfig, ...updates };
     setLuckyConfig(next);
-    void persistLuckyConfig(next).catch(() => {});
     void sendAdminCommand('UPDATE_LUCKY_CONFIG', { luckyConfig: next });
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+      void syncAppConfigToFirestore('lucky_config', next).catch((err) => console.warn(err));
+    }
   };
 
   const updateAgoraConfig = (
@@ -2135,10 +2377,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ? agoraVoice.resetConfig()
       : agoraVoice.setConfig(updates, true);
     setAgoraConfig(applied);
-    void persistAgoraConfig(applied).catch((err) => {
-      console.warn('Agora config cloud sync notice:', err);
-    });
     void sendAdminCommand('UPDATE_AGORA_CONFIG', { agoraConfig: applied });
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+      void syncAppConfigToFirestore('agora_config', applied).catch((err) => console.warn(err));
+    }
     return applied;
   };
 
@@ -2148,7 +2390,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       items.forEach(({ giftId, count }) => {
         if (count > 0) next[giftId] = (next[giftId] || 0) + count;
       });
-      void persistBagGifts(next).catch(() => {});
       return next;
     });
   };
@@ -2161,7 +2402,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const rem = (next[giftId] || 0) - count;
       if (rem <= 0) delete next[giftId];
       else next[giftId] = rem;
-      void persistBagGifts(next).catch(() => {});
       return next;
     });
     return true;
@@ -2182,7 +2422,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     sound.playLuckySplashJackpot();
     setGlobalJackpotBanner(banner);
-    void persistJackpotBanner(banner).catch(() => {});
+    if (firebaseUserRef.current?.emailVerified) {
+      void syncAppConfigToFirestore('global_jackpot', banner).catch((err) => console.warn(err));
+    }
     jackpotTimerRef.current = window.setTimeout(() => {
       setGlobalJackpotBanner(null);
       jackpotTimerRef.current = null;
@@ -2227,7 +2469,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         prev.map((u) => {
           if (u.id === currentUser.id) {
             const updated = { ...u, coins: u.coins + winCoins };
-            void persistAuraUser(updated).catch(() => {});
             return updated;
           }
           return u;
@@ -2246,7 +2487,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status: 'completed',
       };
       setTransactions((prev) => [winTx, ...prev]);
-      void persistAuraTransaction(winTx).catch(() => {});
     }
 
     const threshold = luckyConfig.megaComboThreshold || 1000000;
@@ -2380,7 +2620,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((r) => {
         if (r.id === roomId) {
           const updated = { ...r, onlineViewersCount: r.onlineViewersCount + 1 };
-          void persistAuraRoom(updated).catch(() => {});
           return updated;
         }
         return r;
@@ -2479,7 +2718,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   : s
               ),
             };
-            void persistAuraRoom(updated).catch(() => {});
             return updated;
           }
           return r;
@@ -2506,63 +2744,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     sound.playMicClick(true);
 
-    setRooms((prev) =>
-      prev.map((r) => {
-        if (r.id === activeRoom.id) {
-          const expandedSeats: RoomSeat[] = Array.from({ length: 8 }, (_, idx) => {
-            if (r.seats && r.seats[idx]) return r.seats[idx];
-            return {
-              index: idx,
-              userId: null,
-              heartPoints: 0,
-              isMuted: false,
-              isLocked: false,
-              isReserved: false,
-              isSpeaking: false,
-              audioLevel: 0,
-            };
-          });
+    const expandedSeatsForSync: RoomSeat[] = Array.from({ length: 8 }, (_, idx) => {
+      if (activeRoom.seats && activeRoom.seats[idx]) return activeRoom.seats[idx];
+      return {
+        index: idx,
+        userId: null,
+        heartPoints: 0,
+        isMuted: false,
+        isLocked: false,
+        isReserved: false,
+        isSpeaking: false,
+        audioLevel: 0,
+      };
+    }).map((s, idx) => {
+      if (s.userId === currentUser.id) {
+        return {
+          ...s,
+          userId: null,
+          userName: undefined,
+          userAvatar: undefined,
+          vipLevel: undefined,
+          level: undefined,
+          isSpeaking: false,
+          audioLevel: 0,
+        };
+      }
+      if (idx === seatIndex) {
+        return {
+          ...s,
+          userId: currentUser.id,
+          userName: currentUser.displayName,
+          userAvatar: currentUser.avatar,
+          vipLevel: currentUser.vipLevel,
+          level: currentUser.level,
+          activeFrameId: currentUser.activeFrameId,
+          isMuted: false,
+          isSpeaking: true,
+          audioLevel: 65,
+        };
+      }
+      return s;
+    });
 
-          const updatedRoom = {
-            ...r,
-            seats: expandedSeats.map((s, idx) => {
-              // If user was in another seat, vacate it
-              if (s.userId === currentUser.id) {
-                return {
-                  ...s,
-                  userId: null,
-                  userName: undefined,
-                  userAvatar: undefined,
-                  vipLevel: undefined,
-                  level: undefined,
-                  isSpeaking: false,
-                  audioLevel: 0,
-                };
-              }
-              // Occupy chosen seat
-              if (idx === seatIndex) {
-                return {
-                  ...s,
-                  userId: currentUser.id,
-                  userName: currentUser.displayName,
-                  userAvatar: currentUser.avatar,
-                  vipLevel: currentUser.vipLevel,
-                  level: currentUser.level,
-                  activeFrameId: currentUser.activeFrameId,
-                  isMuted: false,
-                  isSpeaking: true,
-                  audioLevel: 65,
-                };
-              }
-              return s;
-            }),
-          };
-          void persistAuraRoom(updatedRoom).catch(() => {});
-          return updatedRoom;
-        }
-        return r;
-      })
+    setRooms((prev) =>
+      prev.map((r) => (r.id === activeRoom.id ? { ...r, seats: expandedSeatsForSync } : r))
     );
+
+    if (firebaseUserRef.current?.emailVerified && firestoreRoomIdsRef.current.has(activeRoom.id)) {
+      void upsertRoomToFirestore({ ...activeRoom, seats: expandedSeatsForSync }).catch((err) =>
+        console.warn(err)
+      );
+    }
 
     // Announce in room chat
     const msg: RoomChatMessage = {
@@ -2585,32 +2817,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!activeRoom) return;
     sound.playMicClick(false);
 
-    setRooms((prev) =>
-      prev.map((r) => {
-        if (r.id === activeRoom.id) {
-          const updated = {
-            ...r,
-            seats: r.seats.map((s) =>
-              s.userId === currentUser.id
-                ? {
-                    ...s,
-                    userId: null,
-                    userName: undefined,
-                    userAvatar: undefined,
-                    vipLevel: undefined,
-                    level: undefined,
-                    isSpeaking: false,
-                    audioLevel: 0,
-                  }
-                : s
-            ),
-          };
-          void persistAuraRoom(updated).catch(() => {});
-          return updated;
-        }
-        return r;
-      })
+    const nextSeats = activeRoom.seats.map((s) =>
+      s.userId === currentUser.id
+        ? {
+            ...s,
+            userId: null,
+            userName: undefined,
+            userAvatar: undefined,
+            vipLevel: undefined,
+            level: undefined,
+            isSpeaking: false,
+            audioLevel: 0,
+          }
+        : s
     );
+
+    setRooms((prev) =>
+      prev.map((r) => (r.id === activeRoom.id ? { ...r, seats: nextSeats } : r))
+    );
+
+    if (firebaseUserRef.current?.emailVerified && firestoreRoomIdsRef.current.has(activeRoom.id)) {
+      void upsertRoomToFirestore({ ...activeRoom, seats: nextSeats }).catch((err) =>
+        console.warn(err)
+      );
+    }
   };
 
   // Toggle Mic (Mute/Unmute self)
@@ -2622,28 +2852,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const nextMuted = !mySeat.isMuted;
     sound.playMicClick(!nextMuted);
 
-    setRooms((prev) =>
-      prev.map((r) => {
-        if (r.id === activeRoom.id) {
-          const updated = {
-            ...r,
-            seats: r.seats.map((s) =>
-              s.userId === currentUser.id
-                ? {
-                    ...s,
-                    isMuted: nextMuted,
-                    isSpeaking: !nextMuted,
-                    audioLevel: nextMuted ? 0 : 70,
-                  }
-                : s
-            ),
-          };
-          void persistAuraRoom(updated).catch(() => {});
-          return updated;
-        }
-        return r;
-      })
+    const nextSeats = activeRoom.seats.map((s) =>
+      s.userId === currentUser.id
+        ? {
+            ...s,
+            isMuted: nextMuted,
+            isSpeaking: !nextMuted,
+            audioLevel: nextMuted ? 0 : 70,
+          }
+        : s
     );
+
+    setRooms((prev) =>
+      prev.map((r) => (r.id === activeRoom.id ? { ...r, seats: nextSeats } : r))
+    );
+
+    if (firebaseUserRef.current?.emailVerified && firestoreRoomIdsRef.current.has(activeRoom.id)) {
+      void upsertRoomToFirestore({ ...activeRoom, seats: nextSeats }).catch((err) =>
+        console.warn(err)
+      );
+    }
   };
 
   const pushRoomSystemNotice = (roomId: string, text: string) => {
@@ -2662,7 +2890,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (activeRoomId === roomId) {
       setActiveRoomMessages((prev) => [...prev, sysMsg]);
     }
-    void persistRoomMessage(sysMsg).catch(() => {});
   };
 
   // Toggle Seat Lock (strictly restricted to room owner or granted moderators)
@@ -2693,7 +2920,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               idx === seatIndex ? { ...s, isLocked: !s.isLocked } : s
             ),
           };
-          void persistAuraRoom(updated).catch(() => {});
           return updated;
         }
         return r;
@@ -2724,7 +2950,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...r,
             seats: expandedSeats.map((s) => ({ ...s, isLocked: anyUnlocked })),
           };
-          void persistAuraRoom(updated).catch(() => {});
           return updated;
         }
         return r;
@@ -2758,7 +2983,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 : s
             ),
           };
-          void persistAuraRoom(updated).catch(() => {});
           return updated;
         }
         return r;
@@ -2804,7 +3028,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 : s
             ),
           };
-          void persistAuraRoom(updated).catch(() => {});
           return updated;
         }
         return r;
@@ -2827,7 +3050,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...r,
             seats: r.seats.map((s, idx) => (idx === seatIndex ? { ...s, heartPoints: 0 } : s)),
           };
-          void persistAuraRoom(updated).catch(() => {});
           return updated;
         }
         return r;
@@ -2866,7 +3088,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((r) => {
         if (r.id === roomId) {
           const updated = { ...r, moderators: nextMods, bannedUserIds: nextBanned };
-          void persistAuraRoom(updated).catch(() => {});
           return updated;
         }
         return r;
@@ -2906,35 +3127,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const targetUser = users.find((u) => u.id === targetUserId);
     const targetName = targetUser?.displayName || 'عضو';
 
-    setRooms((prev) =>
-      prev.map((r) => {
-        if (r.id === roomId) {
-          const updated: VoiceRoom = {
-            ...r,
-            moderators: (r.moderators || []).filter((id) => id !== targetUserId),
-            bannedUserIds: Array.from(new Set([...(r.bannedUserIds || []), targetUserId])),
-            seats: r.seats.map((s) =>
-              s.userId === targetUserId
-                ? {
-                    ...s,
-                    userId: null,
-                    userName: undefined,
-                    userAvatar: undefined,
-                    vipLevel: undefined,
-                    level: undefined,
-                    activeFrameId: undefined,
-                    isSpeaking: false,
-                    audioLevel: 0,
-                  }
-                : s
-            ),
-          };
-          void persistAuraRoom(updated).catch(() => {});
-          return updated;
-        }
-        return r;
-      })
-    );
+    const updatedRoom: VoiceRoom = {
+      ...room,
+      moderators: (room.moderators || []).filter((id) => id !== targetUserId),
+      bannedUserIds: Array.from(new Set([...(room.bannedUserIds || []), targetUserId])),
+      seats: room.seats.map((s) =>
+        s.userId === targetUserId
+          ? {
+              ...s,
+              userId: null,
+              userName: undefined,
+              userAvatar: undefined,
+              vipLevel: undefined,
+              level: undefined,
+              activeFrameId: undefined,
+              isSpeaking: false,
+              audioLevel: 0,
+            }
+          : s
+      ),
+    };
+
+    setRooms((prev) => prev.map((r) => (r.id === roomId ? updatedRoom : r)));
+
+    if (firebaseUserRef.current?.emailVerified && firestoreRoomIdsRef.current.has(roomId)) {
+      void upsertRoomToFirestore(updatedRoom).catch((err) => console.warn(err));
+    }
 
     if (activeRoomId === roomId) {
       pushRoomSystemNotice(roomId, `تم حظر ${targetName} وطرده من الغرفة بواسطة ${currentUser.displayName} 🚫`);
@@ -2948,19 +3166,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const targetUser = users.find((u) => u.id === targetUserId);
     const targetName = targetUser?.displayName || 'عضو';
 
-    setRooms((prev) =>
-      prev.map((r) => {
-        if (r.id === roomId) {
-          const updated: VoiceRoom = {
-            ...r,
-            bannedUserIds: (r.bannedUserIds || []).filter((id) => id !== targetUserId),
-          };
-          void persistAuraRoom(updated).catch(() => {});
-          return updated;
-        }
-        return r;
-      })
-    );
+    const updatedRoom: VoiceRoom = {
+      ...room,
+      bannedUserIds: (room.bannedUserIds || []).filter((id) => id !== targetUserId),
+    };
+
+    setRooms((prev) => prev.map((r) => (r.id === roomId ? updatedRoom : r)));
+
+    if (firebaseUserRef.current?.emailVerified && firestoreRoomIdsRef.current.has(roomId)) {
+      void upsertRoomToFirestore(updatedRoom).catch((err) => console.warn(err));
+    }
 
     if (activeRoomId === roomId) {
       pushRoomSystemNotice(roomId, `تم رفع الحظر عن ${targetName} في الغرفة ✅`);
@@ -2983,44 +3198,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const room = rooms.find((r) => r.id === roomId);
     if (!room || !canManageRoom(room, currentUser.id)) return false;
 
-    setRooms((prev) =>
-      prev.map((r) => {
-        if (r.id === roomId) {
-          const nextType = updates.type ?? r.type;
-          const nextPassword =
-            updates.password !== undefined
-              ? updates.password.trim()
-              : nextType === 'public' || nextType === 'official'
-              ? ''
-              : r.password || '';
-          const nextBgUrl =
-            updates.backgroundUrl !== undefined ? updates.backgroundUrl.trim() : r.backgroundUrl;
-          const nextCover =
-            updates.coverImage !== undefined
-              ? updates.coverImage
-              : updates.backgroundUrl !== undefined && updates.backgroundUrl.trim()
-              ? updates.backgroundUrl.trim()
-              : r.coverImage;
+    const nextType = updates.type ?? room.type;
+    const nextPassword =
+      updates.password !== undefined
+        ? updates.password.trim()
+        : nextType === 'public' || nextType === 'official'
+        ? ''
+        : room.password || '';
+    const nextBgUrl =
+      updates.backgroundUrl !== undefined ? updates.backgroundUrl.trim() : room.backgroundUrl;
+    const nextCover =
+      updates.coverImage !== undefined
+        ? updates.coverImage
+        : updates.backgroundUrl !== undefined && updates.backgroundUrl.trim()
+        ? updates.backgroundUrl.trim()
+        : room.coverImage;
 
-          const updated: VoiceRoom = {
-            ...r,
-            title: updates.title !== undefined ? updates.title.trim() || r.title : r.title,
-            announcement:
-              updates.announcement !== undefined ? updates.announcement.trim() : r.announcement,
-            type: nextType,
-            password: nextPassword,
-            isLocked: updates.isLocked !== undefined ? updates.isLocked : r.isLocked,
-            backgroundId:
-              updates.backgroundId !== undefined ? updates.backgroundId : r.backgroundId,
-            backgroundUrl: nextBgUrl,
-            coverImage: nextCover,
-          };
-          void persistAuraRoom(updated).catch(() => {});
-          return updated;
-        }
-        return r;
-      })
-    );
+    const updatedRoom: VoiceRoom = {
+      ...room,
+      title: updates.title !== undefined ? updates.title.trim() || room.title : room.title,
+      announcement:
+        updates.announcement !== undefined ? updates.announcement.trim() : room.announcement,
+      type: nextType,
+      password: nextPassword,
+      isLocked: updates.isLocked !== undefined ? updates.isLocked : room.isLocked,
+      backgroundId:
+        updates.backgroundId !== undefined ? updates.backgroundId : room.backgroundId,
+      backgroundUrl: nextBgUrl,
+      coverImage: nextCover,
+    };
+
+    setRooms((prev) => prev.map((r) => (r.id === roomId ? updatedRoom : r)));
+
+    if (firebaseUserRef.current?.emailVerified && firestoreRoomIdsRef.current.has(roomId)) {
+      void upsertRoomToFirestore(updatedRoom).catch((err) => console.warn(err));
+    }
 
     return true;
   };
@@ -3052,7 +3264,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setActiveRoomMessages((prev) => [...prev, newMsg]);
-    void persistRoomMessage(newMsg).catch(() => {});
+    const fbUser = firebaseUserRef.current;
+    if (fbUser && fbUser.emailVerified && firestoreRoomIdsRef.current.has(activeRoom.id)) {
+      void sendRoomMessageToFirestore(activeRoom.id, {
+        ...newMsg,
+        senderId: fbUser.uid,
+      }).catch((err) => console.warn(err));
+    }
     selfHostedVoice.broadcastRoomEvent({
       id: newMsg.id,
       kind: 'chat_message',
@@ -3151,7 +3369,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             coins: u.coins - totalCoinsNeeded,
             level: Math.min(100, u.level + Math.floor(totalCoinsNeeded / 20000)),
           };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         // Add diamonds to recipients
@@ -3163,7 +3380,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             diamonds: u.diamonds + diamondsReward,
             level: Math.min(100, u.level + Math.floor(diamondsReward / 10000)),
           };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
@@ -3188,7 +3404,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             totalDiamondsEarned: r.totalDiamondsEarned + diamondsTotal,
             seats: updatedSeats,
           };
-          void persistAuraRoom(updatedRoom).catch(() => {});
           return updatedRoom;
         }
         return r;
@@ -3209,7 +3424,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       referenceId: activeRoom.id,
     };
     setTransactions((prev) => [newTx, ...prev]);
-    void persistAuraTransaction(newTx).catch(() => {});
 
     // Trigger Flying Gift Banner Animation
     triggerFlyingGift(gift, count, targets.map((t) => t.name).join(', '));
@@ -3278,20 +3492,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setActiveRoomMessages((prev) => [...prev, chatGiftMsg]);
-    void persistRoomMessage(chatGiftMsg).catch(() => {});
     if (giftLiveEvent) {
-      selfHostedVoice.broadcastRoomEvent(giftLiveEvent);
+      publishRoomLiveEvent(activeRoom.id, giftLiveEvent);
+    }
+    if (firebaseUserRef.current?.emailVerified && firebaseUserRef.current.uid === currentUser.id) {
+      void syncWalletToFirestore(currentUser.id, {
+        coins: Math.max(0, currentUser.coins - totalCoinsNeeded),
+        level: Math.min(100, currentUser.level + Math.floor(totalCoinsNeeded / 20000)),
+      }).catch((err) => console.warn(err));
+      void recordTransactionToFirestore(newTx).catch((err) => console.warn(err));
     }
     return true;
   };
 
   // Recharge Coins
   const rechargeCoins = (coins: number, paymentMethod: string) => {
+    const nextCoins = Math.max(0, currentUser.coins + coins);
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === currentUser.id) {
-          const updated = { ...u, coins: u.coins + coins };
-          void persistAuraUser(updated).catch(() => {});
+          const updated = { ...u, coins: Math.max(0, u.coins + coins) };
           return updated;
         }
         return u;
@@ -3310,7 +3530,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [newTx, ...prev]);
-    void persistAuraTransaction(newTx).catch(() => {});
+
+    if (firebaseUserRef.current?.emailVerified && firebaseUserRef.current.uid === currentUser.id) {
+      void syncWalletToFirestore(currentUser.id, { coins: nextCoins }).catch((err) =>
+        console.warn(err)
+      );
+      void recordTransactionToFirestore(newTx).catch((err) => console.warn(err));
+    }
   };
 
   // Agent Recharge User
@@ -3345,7 +3571,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             totalOperations: a.totalOperations + 1,
             commissionEarnedCoins: a.commissionEarnedCoins + commissionEarned,
           };
-          void persistAuraAgent(updated).catch(() => {});
           return updated;
         }
         return a;
@@ -3357,7 +3582,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((u) => {
         if (u.id === targetUser.id) {
           const updated = { ...u, coins: u.coins + coinAmount };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
@@ -3391,8 +3615,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setTransactions((prev) => [txUser, txAgent, ...prev]);
-    void persistAuraTransaction(txUser).catch(() => {});
-    void persistAuraTransaction(txAgent).catch(() => {});
 
     sound.playWinChime();
     return {
@@ -3412,6 +3634,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
+    const nextCoins = Math.max(0, currentUser.coins - totalCost);
+    const nextVip = Math.max(currentUser.vipLevel, level);
+
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === currentUser.id) {
@@ -3420,7 +3645,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             coins: u.coins - totalCost,
             vipLevel: Math.max(u.vipLevel, level),
           };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
@@ -3439,7 +3663,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void persistAuraTransaction(tx).catch(() => {});
+
+    if (firebaseUserRef.current?.emailVerified && firebaseUserRef.current.uid === currentUser.id) {
+      void syncWalletToFirestore(currentUser.id, {
+        coins: nextCoins,
+        vipLevel: nextVip,
+      }).catch((err) => console.warn(err));
+      void recordTransactionToFirestore(tx).catch((err) => console.warn(err));
+    }
 
     return true;
   };
@@ -3456,7 +3687,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             s.userId === currentUser.id ? { ...s, activeFrameId: frameId } : s
           ),
         };
-        void persistAuraRoom(updatedRoom).catch(() => {});
         return updatedRoom;
       })
     );
@@ -3577,7 +3807,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...u,
             coins: u.coins - item.priceCoins,
           };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
@@ -3616,7 +3845,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void persistAuraTransaction(tx).catch(() => {});
+
+    if (firebaseUserRef.current?.emailVerified && firebaseUserRef.current.uid === currentUser.id) {
+      void syncWalletToFirestore(currentUser.id, {
+        coins: Math.max(0, currentUser.coins - item.priceCoins),
+      }).catch((err) => console.warn(err));
+      void recordTransactionToFirestore(tx).catch((err) => console.warn(err));
+    }
 
     sound.playWinChime();
     return true;
@@ -3640,7 +3875,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (type === 'entrance') updated = { ...u, activeEntranceId: itemId };
           if (type === 'badge') updated = { ...u, activeBadgeId: itemId };
           if (type === 'bubble') updated = { ...u, activeBubbleId: itemId };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
@@ -3657,6 +3891,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (targetEntrance) triggerEntranceEffect(targetEntrance);
       }
     }
+    if (
+      firebaseUserRef.current?.emailVerified &&
+      firebaseUserRef.current.uid === currentUser.id &&
+      type !== 'vip'
+    ) {
+      const equipPatch =
+        type === 'frame'
+          ? { activeFrameId: itemId }
+          : type === 'entrance'
+          ? { activeEntranceId: itemId }
+          : type === 'badge'
+          ? { activeBadgeId: itemId }
+          : { activeBubbleId: itemId };
+      void syncCosmeticsEquipToFirestore(currentUser.id, equipPatch).catch((err) =>
+        console.warn(err)
+      );
+    }
     sound.playMicClick(Boolean(itemId));
     return true;
   };
@@ -3670,6 +3921,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Exchange rate: 1 Diamond = 2 Coins + 10% bonus
     const coinsReceived = Math.round(diamondsToExchange * 2.1);
 
+    const nextDiamonds = Math.max(0, currentUser.diamonds - diamondsToExchange);
+    const nextCoins = Math.max(0, currentUser.coins + coinsReceived);
+
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === currentUser.id) {
@@ -3678,7 +3932,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             diamonds: u.diamonds - diamondsToExchange,
             coins: u.coins + coinsReceived,
           };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
@@ -3697,7 +3950,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void persistAuraTransaction(tx).catch(() => {});
+
+    if (firebaseUserRef.current?.emailVerified && firebaseUserRef.current.uid === currentUser.id) {
+      void syncWalletToFirestore(currentUser.id, {
+        coins: nextCoins,
+        diamonds: nextDiamonds,
+      }).catch((err) => console.warn(err));
+      void recordTransactionToFirestore(tx).catch((err) => console.warn(err));
+    }
 
     return true;
   };
@@ -3708,12 +3968,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
+    const nextDiamonds = Math.max(0, currentUser.diamonds - diamondsAmount);
+
     // Deduction
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === currentUser.id) {
           const updated = { ...u, diamonds: u.diamonds - diamondsAmount };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
@@ -3735,7 +3996,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'pending',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void persistAuraTransaction(tx).catch(() => {});
+
+    if (firebaseUserRef.current?.emailVerified && firebaseUserRef.current.uid === currentUser.id) {
+      void syncWalletToFirestore(currentUser.id, { diamonds: nextDiamonds }).catch((err) =>
+        console.warn(err)
+      );
+      void recordTransactionToFirestore(tx).catch((err) => console.warn(err));
+    }
 
     return true;
   };
@@ -3790,9 +4057,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setRooms((prev) => [newRoom, ...prev]);
-    void persistAuraRoom(newRoom).catch(() => {});
     if (isAdminAccount) {
       void sendAdminCommand('CREATE_ROOM', { room: newRoom });
+    }
+    if (firebaseUserRef.current?.emailVerified) {
+      const fbRoom: VoiceRoom = { ...newRoom, ownerId: firebaseUserRef.current.uid };
+      firestoreRoomIdsRef.current.add(fbRoom.id);
+      void upsertRoomToFirestore(fbRoom).catch((err) => console.warn(err));
     }
     setActiveRoomId(newRoom.id);
     setActiveRoomMessages([
@@ -3817,12 +4088,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((u) => {
         if (u.id === currentUser.id) {
           const updated = { ...u, ...updates };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
       })
     );
+    if (firebaseUserRef.current?.emailVerified && firebaseUserRef.current.uid === currentUser.id) {
+      void syncOwnProfileToFirestore(currentUser.id, updates).catch((err) => console.warn(err));
+    }
   };
 
   // Admin Actions
@@ -3839,7 +4112,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             coins: Math.max(0, u.coins + coins),
             diamonds: Math.max(0, u.diamonds + diamonds),
           };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
@@ -3858,7 +4130,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void persistAuraTransaction(tx).catch(() => {});
     void sendAdminCommand('ADD_BALANCE', {
       userId,
       ...(nextCoins !== undefined ? { coins: nextCoins } : {}),
@@ -3868,6 +4139,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       note,
       tx,
     });
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current) && targetUser) {
+      void syncAdminUserPatchToFirestore(targetUser, {
+        ...(nextCoins !== undefined ? { coins: nextCoins } : {}),
+        ...(nextDiamonds !== undefined ? { diamonds: nextDiamonds } : {}),
+      }).catch((err) => console.warn(err));
+      void recordTransactionToFirestore(tx).catch((err) => console.warn(err));
+    }
   };
 
   const adminToggleBan = (userId: string) => {
@@ -3877,13 +4155,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((u) => {
         if (u.id === userId) {
           const updated = { ...u, isBanned: !u.isBanned };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
       })
     );
     void sendAdminCommand('TOGGLE_BAN', { userId, isBanned: nextBanned });
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current) && target) {
+      void syncAdminUserPatchToFirestore(target, { isBanned: nextBanned }).catch((err) =>
+        console.warn(err)
+      );
+    }
   };
 
   const adminToggleMute = (userId: string) => {
@@ -3893,27 +4175,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((u) => {
         if (u.id === userId) {
           const updated = { ...u, isMuted: !u.isMuted };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
       })
     );
     void sendAdminCommand('TOGGLE_MUTE', { userId, isMuted: nextMuted });
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current) && target) {
+      void syncAdminUserPatchToFirestore(target, { isMuted: nextMuted }).catch((err) =>
+        console.warn(err)
+      );
+    }
   };
 
   const adminSetVipLevel = (userId: string, level: number) => {
+    const target = users.find((u) => u.id === userId);
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === userId) {
           const updated = { ...u, vipLevel: level };
-          void persistAuraUser(updated).catch(() => {});
           return updated;
         }
         return u;
       })
     );
     void sendAdminCommand('SET_VIP_LEVEL', { userId, vipLevel: level });
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current) && target) {
+      void syncAdminUserPatchToFirestore(target, { vipLevel: level }).catch((err) =>
+        console.warn(err)
+      );
+    }
   };
 
   const adminCloseRoom = (roomId: string) => {
@@ -3921,8 +4212,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       leaveRoom();
     }
     setRooms((prev) => prev.filter((r) => r.id !== roomId));
-    void removeAuraRoom(roomId).catch(() => {});
     void sendAdminCommand('CLOSE_ROOM', { roomId });
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+      firestoreRoomIdsRef.current.delete(roomId);
+      void deleteRoomFromFirestore(roomId).catch((err) => console.warn(err));
+    }
   };
 
   const sendAdminCatalogMutation = React.useCallback(
@@ -3943,7 +4237,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
         const contentType = res.headers.get('content-type') || '';
-        // On serverless/static hosting (e.g. Vercel), /api/admin/catalog/* is not mounted; Firestore handles sync directly
         if (res.status === 404 || !contentType.includes('application/json')) {
           return { ok: false };
         }
@@ -3960,13 +4253,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return { ok: true, data: jsonData };
       } catch {
-        if (!firebaseUser) {
-          setCloudMessage('تعذر الاتصال بالخادم لمزامنة التعديل، يرجى المحاولة مرة أخرى.');
-        }
+        setCloudMessage('تعذر الاتصال بالخادم لمزامنة التعديل، يرجى المحاولة مرة أخرى.');
         return { ok: false };
       }
     },
-    [getAdminAuthHeaders, firebaseUser]
+    [getAdminAuthHeaders]
   );
 
   // When Admin logs in, push any existing local real gifts/storeItems/backgrounds once to Server Catalog
@@ -4007,7 +4298,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setRoomBackgrounds((prev) => [newBg, ...prev]);
     void sendAdminCatalogMutation('/api/admin/catalog/backgrounds', 'POST', newBg);
-    void persistAuraRoomBackground(newBg).catch(() => {});
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+      void publishRoomBackgroundToFirestore(newBg).catch((err) => console.warn(err));
+    }
     return newBg;
   };
 
@@ -4022,7 +4315,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `/api/admin/catalog/backgrounds/${encodeURIComponent(bgId)}`,
       'DELETE'
     );
-    void removeAuraRoomBackground(bgId).catch(() => {});
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+      void deleteRoomBackgroundFromFirestore(bgId).catch((err) => console.warn(err));
+    }
   };
 
   const adminCreateGift = (gift: GiftItem) => {
@@ -4037,16 +4332,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
       ],
     };
+    firestoreCatalogRef.current = {
+      ...firestoreCatalogRef.current,
+      gifts: [
+        stampedGift,
+        ...firestoreCatalogRef.current.gifts.filter(
+          (g) => g.id !== stampedGift.id && !g.isStarterDefault && g.id !== STARTER_DEFAULT_GIFT_ID
+        ),
+      ],
+    };
     setGifts((prev) => [
       stampedGift,
       ...prev.filter((g) => g.id !== stampedGift.id && !g.isStarterDefault && g.id !== STARTER_DEFAULT_GIFT_ID),
     ]);
     void sendAdminCatalogMutation('/api/admin/catalog/gifts', 'POST', stampedGift).then((res) => {
       if (res.ok) {
-        setCloudMessage('تم حفظ الهدية على السيرفر ونشرها لجميع المستخدمين المتصلين فوراً.');
+        setCloudMessage('تم حفظ الهدية على السيرفر ونشرها في صندوق الهدايا لجميع المستخدمين فوراً.');
       }
     });
-    void persistAuraGift(stampedGift).catch(() => {});
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+      void publishGiftToFirestore(stampedGift).catch((err) => {
+        console.warn('Firestore publish gift error:', err);
+      });
+    }
   };
 
   const adminUpdateGift = (giftId: string, updates: Partial<GiftItem>) => {
@@ -4061,14 +4369,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           g.id === giftId ? { ...g, ...stampedUpdates } : g
         ),
       };
+      firestoreCatalogRef.current = {
+        ...firestoreCatalogRef.current,
+        gifts: firestoreCatalogRef.current.gifts.map((g) =>
+          g.id === giftId ? { ...g, ...stampedUpdates } : g
+        ),
+      };
     }
     setGifts((prev) =>
       prev.map((g) => {
         if (g.id === giftId) {
           const updated = { ...g, ...stampedUpdates };
-          if (!updated.isStarterDefault && updated.id !== STARTER_DEFAULT_GIFT_ID) {
-            void persistAuraGift(updated).catch(() => {});
-          }
           return updated;
         }
         return g;
@@ -4080,6 +4391,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         'PUT',
         mergedGift
       );
+      if (isVerifiedFirebaseAdmin(firebaseUserRef.current) && currentGift) {
+        void publishGiftToFirestore(mergedGift as GiftItem).catch((err) => console.warn(err));
+      }
     }
   };
 
@@ -4092,6 +4406,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (g) => g.id !== giftId && !g.isStarterDefault && g.id !== STARTER_DEFAULT_GIFT_ID
       ),
     };
+    firestoreCatalogRef.current = {
+      ...firestoreCatalogRef.current,
+      gifts: firestoreCatalogRef.current.gifts.filter(
+        (g) => g.id !== giftId && !g.isStarterDefault && g.id !== STARTER_DEFAULT_GIFT_ID
+      ),
+    };
     setGifts((prev) => {
       const remaining = prev.filter(
         (g) => g.id !== giftId && !g.isStarterDefault && g.id !== STARTER_DEFAULT_GIFT_ID
@@ -4099,7 +4419,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return remaining.length > 0 ? remaining : [STARTER_DEFAULT_GIFT];
     });
     void sendAdminCatalogMutation(`/api/admin/catalog/gifts/${encodeURIComponent(giftId)}`, 'DELETE');
-    void removeAuraGift(giftId).catch(() => {});
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+      void deleteGiftFromFirestore(giftId).catch((err) => console.warn(err));
+    }
   };
 
   const adminCreateStoreItem = (item: StoreItem) => {
@@ -4112,9 +4434,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...serverCatalogRef.current.storeItems.filter((i) => i.id !== stampedItem.id),
       ],
     };
+    firestoreCatalogRef.current = {
+      ...firestoreCatalogRef.current,
+      storeItems: [
+        stampedItem,
+        ...firestoreCatalogRef.current.storeItems.filter((i) => i.id !== stampedItem.id),
+      ],
+    };
     setStoreItems((prev) => [stampedItem, ...prev.filter((i) => i.id !== stampedItem.id)]);
     void sendAdminCatalogMutation('/api/admin/catalog/store-items', 'POST', stampedItem);
-    void persistAuraStoreItem(stampedItem).catch(() => {});
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+      void publishStoreItemToFirestore(stampedItem).catch((err) => console.warn(err));
+    }
   };
 
   const adminUpdateStoreItem = (itemId: string, updates: Partial<StoreItem>) => {
@@ -4132,7 +4463,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((item) => {
         if (item.id === itemId) {
           const updated = { ...item, ...stampedUpdates };
-          void persistAuraStoreItem(updated).catch(() => {});
           return updated;
         }
         return item;
@@ -4143,6 +4473,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       'PUT',
       mergedItem
     );
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current) && currentItem) {
+      void publishStoreItemToFirestore(mergedItem as StoreItem).catch((err) => console.warn(err));
+    }
   };
 
   const adminDeleteStoreItem = (itemId: string) => {
@@ -4156,7 +4489,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `/api/admin/catalog/store-items/${encodeURIComponent(itemId)}`,
       'DELETE'
     );
-    void removeAuraStoreItem(itemId).catch(() => {});
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+      void deleteStoreItemFromFirestore(itemId).catch((err) => console.warn(err));
+    }
   };
 
   const adminCreateAgent = (agentData: Partial<RechargeAgent>) => {
@@ -4174,8 +4509,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'active',
     };
     setAgents((prev) => [newAgent, ...prev]);
-    void persistAuraAgent(newAgent).catch(() => {});
     void sendAdminCommand('CREATE_AGENT', { agent: newAgent });
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+      void upsertAgentToFirestore(newAgent).catch((err) => console.warn(err));
+    }
   };
 
   const adminTopupAgent = (agentId: string, coins: number) => {
@@ -4188,7 +4525,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((a) => {
         if (a.id === agentId) {
           const updated = { ...a, balanceCoins: a.balanceCoins + coins };
-          void persistAuraAgent(updated).catch(() => {});
           return updated;
         }
         return a;
@@ -4196,21 +4532,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     if (updatedAgent) {
       void sendAdminCommand('TOPUP_AGENT', { agent: updatedAgent });
+      if (isVerifiedFirebaseAdmin(firebaseUserRef.current)) {
+        void upsertAgentToFirestore(updatedAgent).catch((err) => console.warn(err));
+      }
     }
   };
 
   const adminUpdateAgencyStatus = (agencyId: string, status: 'active' | 'pending' | 'suspended') => {
+    const targetAgency = agencies.find((a) => a.id === agencyId);
     setAgencies((prev) =>
       prev.map((a) => {
         if (a.id === agencyId) {
           const updated = { ...a, status };
-          void persistAuraAgency(updated).catch(() => {});
           return updated;
         }
         return a;
       })
     );
     void sendAdminCommand('UPDATE_AGENCY_STATUS', { agencyId, status });
+    if (isVerifiedFirebaseAdmin(firebaseUserRef.current) && targetAgency) {
+      void upsertAgencyToFirestore({ ...targetAgency, status }).catch((err) => console.warn(err));
+    }
   };
 
   // Soundboard Trigger
@@ -4336,25 +4678,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminUpdateAgencyStatus,
         switchUserIdentity,
         triggerSoundboard,
-        firebaseUser,
+        authUser,
         authReady,
         authLoading,
         authError,
         clearAuthError,
-        needsProfileCompletion,
         guestAccessBypass,
         enterAsGuestDemo,
         returnToAuthScreen,
-        firebaseStatus,
-        isCloudSyncing,
         cloudMessage,
-        signInWithGoogleCloud,
         registerWithEmailProfile,
         loginWithEmail,
-        completeGoogleOnboardingProfile,
+        loginWithGoogle,
+        firebaseUser,
+        firebaseStatus,
+        refreshFirebaseConnection,
+        publishRoomLiveEvent,
+        subscribeRoomLiveEvents,
         signOutCloud,
-        testCloudConnection,
-        syncAllDataToCloud,
         purgeMockCatalogs,
       }}
     >

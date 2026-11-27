@@ -49,7 +49,7 @@ export const ProfileScreen: React.FC = () => {
     updateUserProfile,
     rechargeCoins,
     bagGifts,
-    firebaseUser,
+    authUser,
     adminSession,
     signOutCloud,
     returnToAuthScreen,
@@ -210,17 +210,17 @@ export const ProfileScreen: React.FC = () => {
           </button>
           <button
             onClick={() => {
-              if (firebaseUser || adminSession) {
+              if (authUser || adminSession) {
                 void signOutCloud();
               } else {
                 returnToAuthScreen();
               }
             }}
             className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-rose-500/15 border border-rose-400/35 text-rose-300 text-[11px] sm:text-xs font-bold flex items-center gap-1 hover:bg-rose-500/25 transition-colors"
-            title={firebaseUser || adminSession ? 'تسجيل الخروج' : 'تسجيل الدخول'}
+            title={authUser || adminSession ? 'تسجيل الخروج' : 'تسجيل الدخول'}
           >
-            {firebaseUser || adminSession ? <LogOut className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
-            <span>{firebaseUser || adminSession ? 'خروج' : 'دخول'}</span>
+            {authUser || adminSession ? <LogOut className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
+            <span>{authUser || adminSession ? 'خروج' : 'دخول'}</span>
           </button>
         </div>
       </header>
@@ -1230,7 +1230,7 @@ export const ProfileScreen: React.FC = () => {
                 <button
                   onClick={() => {
                     setSubModal('none');
-                    if (firebaseUser || adminSession) {
+                    if (authUser || adminSession) {
                       void signOutCloud();
                     } else {
                       returnToAuthScreen();
@@ -1238,8 +1238,8 @@ export const ProfileScreen: React.FC = () => {
                   }}
                   className="w-full p-3 rounded-2xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center gap-2 text-xs font-black text-rose-200 hover:bg-rose-500/25 transition-colors"
                 >
-                  {firebaseUser || adminSession ? <LogOut className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
-                  <span>{firebaseUser || adminSession ? 'تسجيل الخروج والعودة لصفحة الدخول' : 'الانتقال لصفحة تسجيل الدخول'}</span>
+                  {authUser || adminSession ? <LogOut className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
+                  <span>{authUser || adminSession ? 'تسجيل الخروج والعودة لصفحة الدخول' : 'الانتقال لصفحة تسجيل الدخول'}</span>
                 </button>
               </div>
             )}

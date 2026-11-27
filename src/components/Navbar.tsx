@@ -31,9 +31,8 @@ export const Navbar: React.FC = () => {
     isAdminAccount,
     setActiveModal,
     setViewingProfileUser,
-    firebaseUser,
+    authUser,
     adminSession,
-    firebaseStatus,
     signOutCloud,
     returnToAuthScreen,
   } = useApp();
@@ -344,7 +343,7 @@ export const Navbar: React.FC = () => {
                   </button>
                   <button
                     onClick={() => {
-                      if (firebaseUser || adminSession) {
+                      if (authUser || adminSession) {
                         void signOutCloud();
                       } else {
                         returnToAuthScreen();
@@ -354,14 +353,14 @@ export const Navbar: React.FC = () => {
                     className="w-full text-right px-3 py-1.5 rounded-lg text-xs text-emerald-300 hover:bg-slate-800 flex items-center justify-between gap-2"
                   >
                     <span>
-                      {firebaseUser
-                        ? `تسجيل الخروج (${firebaseUser.email?.split('@')[0] || 'حسابك'})`
+                      {authUser
+                        ? `تسجيل الخروج (${authUser.email.split('@')[0] || 'حسابك'})`
                         : adminSession
                         ? `تسجيل الخروج (${adminSession.email})`
                         : 'صفحة تسجيل الدخول / إنشاء حساب'}
                     </span>
                     <span className="text-[10px] text-slate-400 font-mono">
-                      {firebaseStatus.projectId}
+                      فوكاشات
                     </span>
                   </button>
                 </div>

@@ -67,10 +67,9 @@ const MainLayout: React.FC = () => {
     activeTab,
     activeModal,
     setActiveModal,
-    firebaseUser,
+    authUser,
     adminSession,
     authReady,
-    needsProfileCompletion,
     guestAccessBypass,
   } = useApp();
 
@@ -88,7 +87,7 @@ const MainLayout: React.FC = () => {
     );
   }
 
-  if ((!firebaseUser && !guestAccessBypass && !adminSession) || needsProfileCompletion) {
+  if (!authUser && !guestAccessBypass && !adminSession) {
     return (
       <>
         <Suspense fallback={<ScreenLoader />}>

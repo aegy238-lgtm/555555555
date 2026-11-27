@@ -19,8 +19,18 @@ all_phrases_to_translate.json
 
 # Local storage and caches
 uploads/
+/data/admin-auth.json
+/data/catalog.json
+/data/dashboard-state.json
+.aistudio/
 .vercel
 node_modules
 dist
 build
 .git
+bun.lock
+firestore.rules
+firestore.rules.test.ts
+firebase-blueprint.json
+security_spec.md
+eslint.config.mjs

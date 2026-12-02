@@ -242,9 +242,13 @@ interface ServerDashboardState {
   luckyConfig: Record<string, unknown> | null;
   agoraConfig: Record<string, unknown> | null;
   userOverrides: Record<string, Record<string, unknown>>;
+  deletedUserIds: string[];
+  bettingGames: Record<string, unknown>[];
+  rocketLevels: Record<string, unknown>[];
   closedRoomIds: string[];
   customRooms: Record<string, unknown>[];
   roomModOverrides: Record<string, { moderators: string[]; bannedUserIds?: string[]; updatedAt: string }>;
+  roomLockOverrides: Record<string, { isLocked: boolean; updatedAt: string }>;
   agents: Record<string, unknown>[];
   agencyStatusOverrides: Record<string, { status: string; updatedAt: string }>;
   adminTransactions: Record<string, unknown>[];
@@ -576,6 +580,15 @@ function loadServerDashboardState(): ServerDashboardState {
               parsed.userOverrides && typeof parsed.userOverrides === "object"
                 ? parsed.userOverrides
                 : {},
+            deletedUserIds: Array.isArray(parsed.deletedUserIds)
+              ? parsed.deletedUserIds.map(String).slice(-500)
+              : [],
+            bettingGames: Array.isArray(parsed.bettingGames)
+              ? parsed.bettingGames.slice(-30)
+              : [],
+            rocketLevels: Array.isArray(parsed.rocketLevels)
+              ? parsed.rocketLevels.slice(0, 10)
+              : [],
             closedRoomIds: Array.isArray(parsed.closedRoomIds)
               ? parsed.closedRoomIds.map(String).slice(-300)
               : [],
@@ -583,6 +596,10 @@ function loadServerDashboardState(): ServerDashboardState {
             roomModOverrides:
               parsed.roomModOverrides && typeof parsed.roomModOverrides === "object"
                 ? parsed.roomModOverrides
+                : {},
+            roomLockOverrides:
+              parsed.roomLockOverrides && typeof parsed.roomLockOverrides === "object"
+                ? parsed.roomLockOverrides
                 : {},
             agents: Array.isArray(parsed.agents) ? parsed.agents.slice(-200) : [],
             agencyStatusOverrides:
@@ -608,9 +625,13 @@ function loadServerDashboardState(): ServerDashboardState {
     luckyConfig: null,
     agoraConfig: null,
     userOverrides: {},
+    deletedUserIds: [],
+    bettingGames: [],
+    rocketLevels: [],
     closedRoomIds: [],
     customRooms: [],
     roomModOverrides: {},
+    roomLockOverrides: {},
     agents: [],
     agencyStatusOverrides: {},
     adminTransactions: [],
@@ -2160,6 +2181,46 @@ async function startServer() {
         new Set([...serverCatalog.deletedStoreIds, ...legacyStoreSet])
       ).slice(0, 500);
       persistAndBroadcastCatalog();
+    } else if (cmdType === "ZERO_USER_ACCOUNT") {
+      const userId = sanitizeShortString(payload.userId, 128);
+      if (userId) {
+        const prev = serverDashboardState.userOverrides[userId] || {};
+        serverDashboardState.userOverrides[userId] = {
+          ...prev,
+          coins: 0,
+          diamonds: 0,
+          vipLevel: 0,
+          level: 1,
+          activeFrameId: "",
+          activeEntranceId: "",
+          activeBadgeId: "",
+          activeBubbleId: "",
+          zeroedAt: nowIso,
+          updatedAt: nowIso,
+        };
+      }
+    } else if (cmdType === "DELETE_USER_ACCOUNT") {
+      const userId = sanitizeShortString(payload.userId, 128);
+      if (userId) {
+        if (!serverDashboardState.deletedUserIds.includes(userId)) {
+          serverDashboardState.deletedUserIds = [
+            userId,
+            ...serverDashboardState.deletedUserIds,
+          ].slice(-500);
+        }
+        delete serverDashboardState.userOverrides[userId];
+        serverDashboardState.customRooms = serverDashboardState.customRooms.filter(
+          (r) => String(r.ownerId) !== userId
+        );
+      }
+    } else if (cmdType === "UPDATE_BETTING_GAMES") {
+      if (Array.isArray(payload.games)) {
+        serverDashboardState.bettingGames = (payload.games as Record<string, unknown>[]).slice(0, 30);
+      }
+    } else if (cmdType === "UPDATE_ROCKET_CONFIG") {
+      if (Array.isArray(payload.levels)) {
+        serverDashboardState.rocketLevels = (payload.levels as Record<string, unknown>[]).slice(0, 10);
+      }
     }
 
     const command: ServerDashboardCommand = {
@@ -2171,6 +2232,249 @@ async function startServer() {
     };
     persistDashboardState(command);
     res.json({ ok: true, command, version: serverDashboardState.version });
+  });
+
+  // Room Owner / Admin Lifecycle Endpoint (Create, Lock on Owner Leave, Unlock, Delete Outside)
+  app.post("/api/rooms/lifecycle", async (req, res) => {
+    const body = (req.body || {}) as {
+      action?: unknown;
+      roomId?: unknown;
+      ownerId?: unknown;
+      room?: unknown;
+    };
+    const action = sanitizeShortString(body.action, 24);
+    const roomId = sanitizeRoomKey(body.roomId);
+    const ownerId = sanitizeShortString(body.ownerId, 128);
+    if (!roomId || !["create", "lock", "unlock", "delete"].includes(action)) {
+      res.status(400).json({ ok: false, error: "طلب غير صالح." });
+      return;
+    }
+
+    const existingCustom = serverDashboardState.customRooms.find((r) => String(r.id) === roomId);
+    let isAdminCaller = false;
+    if (req.headers.authorization) {
+      const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+      isAdminCaller = authCheck.ok;
+    }
+
+    if (
+      existingCustom &&
+      typeof existingCustom.ownerId === "string" &&
+      existingCustom.ownerId &&
+      ownerId &&
+      existingCustom.ownerId !== ownerId &&
+      !isAdminCaller
+    ) {
+      res.status(403).json({ ok: false, error: "غير مصرح بتعديل هذه الغرفة." });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const cmdId = `cmd_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+
+    if (action === "create") {
+      const room =
+        body.room && typeof body.room === "object" && !Array.isArray(body.room)
+          ? (body.room as Record<string, unknown>)
+          : null;
+      if (!room || String(room.id || "") !== roomId) {
+        res.status(400).json({ ok: false, error: "بيانات الغرفة غير مكتملة." });
+        return;
+      }
+      serverDashboardState.closedRoomIds = serverDashboardState.closedRoomIds.filter(
+        (id) => id !== roomId
+      );
+      serverDashboardState.customRooms = [
+        room,
+        ...serverDashboardState.customRooms.filter((r) => String(r.id) !== roomId),
+      ].slice(0, 200);
+      const command: ServerDashboardCommand = {
+        id: cmdId,
+        type: "CREATE_ROOM",
+        payload: { room },
+        issuedBy: ownerId || "owner",
+        createdAt: Date.now(),
+      };
+      persistDashboardState(command);
+      res.json({ ok: true, version: serverDashboardState.version });
+      return;
+    }
+
+    if (action === "lock" || action === "unlock") {
+      const nextLocked = action === "lock";
+      serverDashboardState.roomLockOverrides[roomId] = {
+        isLocked: nextLocked,
+        updatedAt: nowIso,
+      };
+      serverDashboardState.customRooms = serverDashboardState.customRooms.map((r) =>
+        String(r.id) === roomId ? { ...r, isLocked: nextLocked } : r
+      );
+      const command: ServerDashboardCommand = {
+        id: cmdId,
+        type: "ROOM_LOCK_STATE",
+        payload: { roomId, isLocked: nextLocked },
+        issuedBy: ownerId || "owner",
+        createdAt: Date.now(),
+      };
+      persistDashboardState(command);
+      res.json({ ok: true, isLocked: nextLocked, version: serverDashboardState.version });
+      return;
+    }
+
+    if (action === "delete") {
+      if (!serverDashboardState.closedRoomIds.includes(roomId)) {
+        serverDashboardState.closedRoomIds = [roomId, ...serverDashboardState.closedRoomIds].slice(
+          0,
+          300
+        );
+      }
+      serverDashboardState.customRooms = serverDashboardState.customRooms.filter(
+        (r) => String(r.id) !== roomId
+      );
+      delete serverDashboardState.roomLockOverrides[roomId];
+      delete serverDashboardState.roomModOverrides[roomId];
+      const command: ServerDashboardCommand = {
+        id: cmdId,
+        type: "CLOSE_ROOM",
+        payload: { roomId },
+        issuedBy: ownerId || "owner",
+        createdAt: Date.now(),
+      };
+      persistDashboardState(command);
+      res.json({ ok: true, deleted: true, version: serverDashboardState.version });
+      return;
+    }
+  });
+
+  // Authoritative Recharge Agency Execution Endpoint (for ID-assigned Recharge Agency Owners & Admin)
+  app.post("/api/agency/recharge", async (req, res) => {
+    const body = (req.body || {}) as {
+      agentId?: unknown;
+      callerUserId?: unknown;
+      callerUserCode?: unknown;
+      targetUserId?: unknown;
+      targetUserCode?: unknown;
+      targetDisplayName?: unknown;
+      targetCurrentCoins?: unknown;
+      coinAmount?: unknown;
+      updatedAgent?: unknown;
+      txUser?: unknown;
+      txAgent?: unknown;
+    };
+
+    const agentId = sanitizeShortString(body.agentId, 128);
+    const callerUserId = sanitizeShortString(body.callerUserId, 128);
+    const callerUserCode = sanitizeShortString(body.callerUserCode, 32);
+    const targetUserId = sanitizeShortString(body.targetUserId, 128);
+    const coinAmount = Math.round(Number(body.coinAmount) || 0);
+
+    if (!agentId || !targetUserId || coinAmount <= 0) {
+      res.status(400).json({ error: "بيانات عملية الشحن غير مكتملة." });
+      return;
+    }
+
+    const existingAgent = serverDashboardState.agents.find((a) => String(a.id) === agentId);
+    const candidateAgent =
+      existingAgent ||
+      (body.updatedAgent && typeof body.updatedAgent === "object"
+        ? (body.updatedAgent as Record<string, unknown>)
+        : null);
+
+    if (!candidateAgent) {
+      res.status(404).json({ error: "وكالة الشحن غير مسجلة على الخادم." });
+      return;
+    }
+
+    const adminAuth = req.headers.authorization
+      ? await verifyAdminAuthToken(req.headers.authorization)
+      : { ok: false };
+    const ownerId = sanitizeShortString(candidateAgent.ownerUserId, 128);
+    const ownerCode = sanitizeShortString(candidateAgent.ownerUserCode, 32);
+    const isAssignedOwner =
+      (ownerId && callerUserId && ownerId === callerUserId) ||
+      (ownerCode && callerUserCode && ownerCode === callerUserCode);
+
+    if (!adminAuth.ok && !isAssignedOwner) {
+      res.status(403).json({ error: "غير مصرح لك باستخدام هذه الوكالة." });
+      return;
+    }
+
+    if (String(candidateAgent.status || "active") !== "active") {
+      res.status(403).json({ error: "وكالة الشحن متوقفة حالياً." });
+      return;
+    }
+
+    const currentBalance = Number(candidateAgent.balanceCoins || 0);
+    if (existingAgent && currentBalance < coinAmount) {
+      res.status(400).json({ error: "رصيد وكالة الشحن لا يكفي." });
+      return;
+    }
+
+    const commissionRate = Number(candidateAgent.commissionRate || 5);
+    const commissionEarned = Math.round(coinAmount * (commissionRate / 100));
+    const nowIso = new Date().toISOString();
+
+    const updatedAgentRecord: Record<string, unknown> = existingAgent
+      ? {
+          ...existingAgent,
+          balanceCoins: Math.max(0, currentBalance - coinAmount),
+          totalRechargedCoins: Number(existingAgent.totalRechargedCoins || 0) + coinAmount,
+          totalOperations: Number(existingAgent.totalOperations || 0) + 1,
+          commissionEarnedCoins: Number(existingAgent.commissionEarnedCoins || 0) + commissionEarned,
+          updatedAt: nowIso,
+        }
+      : {
+          ...(candidateAgent as Record<string, unknown>),
+          updatedAt: nowIso,
+        };
+
+    serverDashboardState.agents = [
+      updatedAgentRecord,
+      ...serverDashboardState.agents.filter((a) => String(a.id) !== agentId),
+    ].slice(0, 200);
+
+    const prevOverride = serverDashboardState.userOverrides[targetUserId] || {};
+    const baseCoins =
+      typeof prevOverride.coins === "number"
+        ? prevOverride.coins
+        : Math.max(0, Number(body.targetCurrentCoins) || 0);
+    const nextTargetCoins = baseCoins + coinAmount;
+
+    serverDashboardState.userOverrides[targetUserId] = {
+      ...prevOverride,
+      coins: nextTargetCoins,
+      updatedAt: nowIso,
+    };
+
+    const incomingTxs = [body.txUser, body.txAgent].filter(
+      (tx): tx is Record<string, unknown> =>
+        Boolean(tx && typeof tx === "object" && !Array.isArray(tx))
+    );
+    if (incomingTxs.length > 0) {
+      serverDashboardState.adminTransactions = [
+        ...incomingTxs,
+        ...serverDashboardState.adminTransactions,
+      ].slice(0, 100);
+    }
+
+    const cmdId = `cmd_ag_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+    const command: ServerDashboardCommand = {
+      id: cmdId,
+      type: "AGENT_RECHARGE_USER",
+      payload: {
+        agent: updatedAgentRecord,
+        targetUserId,
+        targetUserCode: sanitizeShortString(body.targetUserCode, 32),
+        targetCoins: nextTargetCoins,
+        coinAmount,
+        txUser: body.txUser || null,
+        txAgent: body.txAgent || null,
+      },
+      issuedBy: callerUserCode || callerUserId || "agency",
+      createdAt: Date.now(),
+    };
+    persistDashboardState(command);
+    res.json({ ok: true, agent: updatedAgentRecord, targetCoins: nextTargetCoins });
   });
 
   app.get("/api/ip", (req, res) => {

@@ -16,10 +16,12 @@ import { db, handleFirestoreError, OperationType } from './firebase';
 import type {
   Agency,
   AgoraVoiceConfig,
+  BettingGameConfig,
   GiftItem,
   GlobalJackpotBannerState,
   LuckyGiftConfig,
   RechargeAgent,
+  RocketLevelConfig,
   RoomBackground,
   RoomChatMessage,
   RoomLiveEvent,
@@ -318,6 +320,8 @@ export function sanitizeAgentPayload(agent: RechargeAgent): Record<string, unkno
     commissionEarnedCoins: clampNumber(agent.commissionEarnedCoins, 0, 100000000000, 0),
     commissionRate: clampNumber(agent.commissionRate, 0, 100, 5),
     status: clampString(agent.status, 24, 'active'),
+    ownerUserId: agent.ownerUserId ? clampString(agent.ownerUserId, 128, '') : undefined,
+    ownerUserCode: agent.ownerUserCode ? clampString(agent.ownerUserCode, 32, '') : undefined,
     serverUpdatedAt: serverTimestamp(),
   });
 }
@@ -579,6 +583,79 @@ export async function saveLuckyConfigToFirestore(cfg: LuckyGiftConfig): Promise<
         midMultiplierWeight: clampNumber(cfg.midMultiplierWeight, 0, 100, 22),
         highMultiplierWeight: clampNumber(cfg.highMultiplierWeight, 0, 100, 8),
         megaComboThreshold: clampNumber(cfg.megaComboThreshold, 1000, 1000000000, 1000000),
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function deleteUserFromFirestore(userId: string): Promise<boolean> {
+  const id = sanitizeId(userId, 'user');
+  try {
+    await deleteDoc(doc(db, 'users', id, 'private', 'inventory')).catch(() => undefined);
+    await deleteDoc(doc(db, 'users', id));
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.DELETE, `users/${id}`);
+    return false;
+  }
+}
+
+export async function saveBettingGamesToFirestore(games: BettingGameConfig[]): Promise<boolean> {
+  const path = 'appSettings/gamesConfig';
+  try {
+    const cleanGames = (games || []).slice(0, 30).map((g) =>
+      stripUndefined({
+        id: sanitizeId(g.id, 'game'),
+        nameAr: clampString(g.nameAr, 100, 'لعبة رهان'),
+        nameEn: clampString(g.nameEn || '', 100, ''),
+        coverUrl: clampString(g.coverUrl || '', 180000, ''),
+        winRatePercent: clampNumber(g.winRatePercent, 0, 100, 35),
+        enabled: Boolean(g.enabled),
+        engine: 'fruit_wheel_77' as const,
+        createdAt: clampString(g.createdAt || new Date().toISOString().slice(0, 10), 64, ''),
+        updatedAt: clampString(g.updatedAt || new Date().toISOString(), 64, ''),
+      })
+    );
+    await setDoc(
+      doc(db, 'appSettings', 'gamesConfig'),
+      stripUndefined({
+        games: cleanGames,
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function saveRocketLevelsToFirestore(levels: RocketLevelConfig[]): Promise<boolean> {
+  const path = 'appSettings/rocketConfig';
+  try {
+    const cleanLevels = (levels || []).slice(0, 10).map((lvl, idx) =>
+      stripUndefined({
+        level: clampNumber(lvl.level, 1, 10, idx + 1),
+        nameAr: clampString(lvl.nameAr, 60, `المستوى ${idx + 1}`),
+        icon: clampString(lvl.icon, 16, '🚀'),
+        targetCoins: clampNumber(lvl.targetCoins, 100, 1000000000, 10000),
+        rewardCoins: clampNumber(lvl.rewardCoins, 0, 1000000000, 5000),
+        accent: clampString(lvl.accent, 64, 'from-sky-400 to-indigo-500'),
+      })
+    );
+    await setDoc(
+      doc(db, 'appSettings', 'rocketConfig'),
+      stripUndefined({
+        levels: cleanLevels,
         updatedAt: new Date().toISOString(),
         serverUpdatedAt: serverTimestamp(),
       }),
@@ -1040,6 +1117,8 @@ export function subscribeAppSettings(handlers: {
   onLuckyConfig: (cfg: Partial<LuckyGiftConfig>) => void;
   onAgoraConfig: (cfg: Partial<AgoraVoiceConfig>) => void;
   onJackpot: (banner: GlobalJackpotBannerState) => void;
+  onGamesConfig?: (games: BettingGameConfig[]) => void;
+  onRocketLevels?: (levels: RocketLevelConfig[]) => void;
 }): Unsubscribe {
   const unsubLucky = onSnapshot(
     doc(db, 'appSettings', 'luckyConfig'),
@@ -1074,10 +1153,38 @@ export function subscribeAppSettings(handlers: {
     (error) => logAndSwallow(error, OperationType.GET, 'appSettings/jackpot')
   );
 
+  const unsubGames = onSnapshot(
+    doc(db, 'appSettings', 'gamesConfig'),
+    (snap) => {
+      if (snap.exists() && handlers.onGamesConfig) {
+        const d = snap.data() as { games?: BettingGameConfig[] };
+        if (Array.isArray(d?.games)) {
+          handlers.onGamesConfig(d.games);
+        }
+      }
+    },
+    (error) => logAndSwallow(error, OperationType.GET, 'appSettings/gamesConfig')
+  );
+
+  const unsubRocket = onSnapshot(
+    doc(db, 'appSettings', 'rocketConfig'),
+    (snap) => {
+      if (snap.exists() && handlers.onRocketLevels) {
+        const d = snap.data() as { levels?: RocketLevelConfig[] };
+        if (Array.isArray(d?.levels) && d.levels.length > 0) {
+          handlers.onRocketLevels(d.levels);
+        }
+      }
+    },
+    (error) => logAndSwallow(error, OperationType.GET, 'appSettings/rocketConfig')
+  );
+
   return () => {
     unsubLucky();
     unsubAgora();
     unsubJackpot();
+    unsubGames();
+    unsubRocket();
   };
 }
 

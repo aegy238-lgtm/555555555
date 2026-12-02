@@ -19,6 +19,8 @@ import {
   GlobalJackpotBannerState,
   AgoraVoiceConfig,
   RoomLiveEvent,
+  BettingGameConfig,
+  RocketLevelConfig,
 } from '../types';
 import { translations, Translations } from '../utils/i18n';
 import {
@@ -29,6 +31,7 @@ import {
   INITIAL_AGENTS,
   INITIAL_STAFF,
   INITIAL_TRANSACTIONS,
+  DEFAULT_ROCKET_LEVELS,
   STARTER_DEFAULT_GIFT,
   STARTER_DEFAULT_GIFT_ID,
   LEGACY_MOCK_GIFT_IDS,
@@ -68,6 +71,7 @@ import {
   saveRoomBackgroundToFirestore,
   deleteRoomBackgroundFromFirestore,
   saveUserToFirestore,
+  deleteUserFromFirestore,
   saveUserInventoryToFirestore,
   saveRoomToFirestore,
   deleteRoomFromFirestore,
@@ -77,6 +81,8 @@ import {
   saveAgencyToFirestore,
   saveAgentToFirestore,
   saveLuckyConfigToFirestore,
+  saveBettingGamesToFirestore,
+  saveRocketLevelsToFirestore,
   saveAgoraConfigToFirestore,
   saveGlobalJackpotToFirestore,
   seedAllAppDataToFirestore,
@@ -184,6 +190,8 @@ interface AppContextType {
   entranceBanner: EntranceBannerState | null;
   luckyConfig: LuckyGiftConfig;
   updateLuckyConfig: (updates: Partial<LuckyGiftConfig>) => void;
+  rocketLevels: RocketLevelConfig[];
+  updateRocketLevels: (levels: RocketLevelConfig[]) => void;
   agoraConfig: AgoraVoiceConfig;
   updateAgoraConfig: (updates: Partial<AgoraVoiceConfig>, resetToDefault?: boolean) => AgoraVoiceConfig;
   bagGifts: Record<string, number>;
@@ -217,7 +225,8 @@ interface AppContextType {
     reason?: 'banned' | 'password_required' | 'wrong_password' | 'vip_only' | 'locked' | 'not_found';
     message?: string;
   };
-  leaveRoom: () => void;
+  leaveRoom: (options?: { keepOpen?: boolean }) => void;
+  deleteVoiceRoom: (roomId: string) => void;
   takeSeat: (seatIndex: number) => void;
   leaveSeat: () => void;
   toggleMic: () => void;
@@ -297,6 +306,13 @@ interface AppContextType {
   adminCreateAgent: (agent: Partial<RechargeAgent>) => void;
   adminTopupAgent: (agentId: string, coins: number) => void;
   adminUpdateAgencyStatus: (agencyId: string, status: 'active' | 'pending' | 'suspended') => void;
+  adminZeroUserAccount: (userId: string) => void;
+  adminDeleteUserAccount: (userId: string) => void;
+  bettingGames: BettingGameConfig[];
+  adminCreateBettingGame: (game: { nameAr: string; nameEn?: string; coverUrl?: string; winRatePercent: number; enabled?: boolean }) => BettingGameConfig;
+  adminUpdateBettingGame: (gameId: string, updates: Partial<BettingGameConfig>) => void;
+  adminDeleteBettingGame: (gameId: string) => void;
+  applyGameRoundResult: (params: { betCoins: number; winCoins: number; gameName: string }) => { coins: number };
   switchUserIdentity: (userId: string) => void;
   triggerSoundboard: (type: 'applause' | 'oud' | 'fanfare' | 'roar' | 'magic') => void;
 
@@ -470,6 +486,37 @@ const ADMIN_EMAILS = new Set([
   'dbehswvxdsbsn@gmail.com',
 ]);
 
+const GUEST_FALLBACK_USER: User = {
+  id: 'guest_fallback',
+  userCode: '0000000',
+  username: 'guest',
+  displayName: 'زائر',
+  avatar: '/logo.png',
+  coverImage: '',
+  bio: '',
+  age: 20,
+  gender: 'male',
+  level: 1,
+  vipLevel: 0,
+  coins: 0,
+  diamonds: 0,
+  country: 'مصر',
+  countryFlag: '🇪🇬',
+  followersCount: 0,
+  followingCount: 0,
+  friendsCount: 0,
+  likesCount: 0,
+  visitorsCount: 0,
+  activeFrameId: '',
+  activeEntranceId: '',
+  activeBadgeId: '',
+  activeBubbleId: '',
+  isMuted: false,
+  isBanned: false,
+  online: false,
+  createdAt: '2026-01-01',
+};
+
 const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -495,28 +542,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [currentUserId, setCurrentUserId] = useState<string>('user_current');
 
+  const closedRoomIdsRef = React.useRef<Set<string>>(
+    (() => {
+      try {
+        const raw = localStorage.getItem('auravoice_closed_rooms_v1');
+        const arr = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(arr) ? arr.map(String) : []);
+      } catch {
+        return new Set<string>();
+      }
+    })()
+  );
+
+  const autoLockedRoomIdsRef = React.useRef<Set<string>>(
+    (() => {
+      try {
+        const raw = localStorage.getItem('auravoice_autolocked_rooms_v1');
+        const arr = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(arr) ? arr.map(String) : []);
+      } catch {
+        return new Set<string>();
+      }
+    })()
+  );
+
+  const persistClosedRoomIds = React.useCallback((ids: Set<string>) => {
+    try {
+      localStorage.setItem(
+        'auravoice_closed_rooms_v1',
+        JSON.stringify(Array.from(ids).slice(-300))
+      );
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const persistAutoLockedRoomIds = React.useCallback((ids: Set<string>) => {
+    try {
+      localStorage.setItem(
+        'auravoice_autolocked_rooms_v1',
+        JSON.stringify(Array.from(ids).slice(-200))
+      );
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const [rooms, setRooms] = useState<VoiceRoom[]>(() => {
     const saved = localStorage.getItem('auravoice_rooms_8mic_v4');
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.some((r: VoiceRoom) => r.roomNo === '2026091' && r.seats.length === 8)) {
-          return parsed.map((r: VoiceRoom) => ({
-            ...r,
-            seats: Array.isArray(r.seats)
-              ? r.seats.map((s) =>
-                  s.activeFrameId && LEGACY_STORE_ID_SET.has(s.activeFrameId)
-                    ? { ...s, activeFrameId: '' }
-                    : s
-                )
-              : r.seats,
-          }));
+        if (
+          Array.isArray(parsed) &&
+          parsed.every((r: VoiceRoom) => Array.isArray(r?.seats) && r.seats.length === 8)
+        ) {
+          return parsed
+            .filter((r: VoiceRoom) => r?.id && !closedRoomIdsRef.current.has(r.id))
+            .map((r: VoiceRoom) => ({
+              ...r,
+              seats: Array.isArray(r.seats)
+                ? r.seats.map((s) =>
+                    s.activeFrameId && LEGACY_STORE_ID_SET.has(s.activeFrameId)
+                      ? { ...s, activeFrameId: '' }
+                      : s
+                  )
+                : r.seats,
+            }));
         }
-      } catch (e) {
+      } catch {
         // ignore
       }
     }
-    return INITIAL_ROOMS;
+    return INITIAL_ROOMS.filter((r) => !closedRoomIdsRef.current.has(r.id));
   });
 
   const [roomBackgrounds, setRoomBackgrounds] = useState<RoomBackground[]>(() => {
@@ -611,7 +709,112 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   });
 
+  const normalizeRocketLevels = React.useCallback((raw: unknown): RocketLevelConfig[] => {
+    const incoming = Array.isArray(raw) ? raw : [];
+    return DEFAULT_ROCKET_LEVELS.map((def) => {
+      const match = incoming.find(
+        (item) => item && typeof item === 'object' && Number((item as { level?: unknown }).level) === def.level
+      ) as Partial<RocketLevelConfig> | undefined;
+      if (!match) return def;
+      const targetNum = Number(match.targetCoins);
+      const rewardNum = Number(match.rewardCoins);
+      return {
+        ...def,
+        nameAr:
+          typeof match.nameAr === 'string' && match.nameAr.trim()
+            ? match.nameAr.trim().slice(0, 60)
+            : def.nameAr,
+        icon:
+          typeof match.icon === 'string' && match.icon.trim()
+            ? match.icon.trim().slice(0, 16)
+            : def.icon,
+        targetCoins:
+          Number.isFinite(targetNum) && targetNum >= 100
+            ? Math.round(targetNum)
+            : def.targetCoins,
+        rewardCoins:
+          Number.isFinite(rewardNum) && rewardNum >= 0
+            ? Math.round(rewardNum)
+            : def.rewardCoins,
+      };
+    });
+  }, []);
+
+  const [rocketLevels, setRocketLevels] = useState<RocketLevelConfig[]>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_rocket_levels_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return DEFAULT_ROCKET_LEVELS.map((def) => {
+            const match = parsed.find(
+              (item: Partial<RocketLevelConfig>) => Number(item?.level) === def.level
+            ) as Partial<RocketLevelConfig> | undefined;
+            if (!match) return def;
+            const targetNum = Number(match.targetCoins);
+            const rewardNum = Number(match.rewardCoins);
+            return {
+              ...def,
+              targetCoins:
+                Number.isFinite(targetNum) && targetNum >= 100
+                  ? Math.round(targetNum)
+                  : def.targetCoins,
+              rewardCoins:
+                Number.isFinite(rewardNum) && rewardNum >= 0
+                  ? Math.round(rewardNum)
+                  : def.rewardCoins,
+            };
+          });
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_ROCKET_LEVELS;
+  });
+
   const [agoraConfig, setAgoraConfig] = useState<AgoraVoiceConfig>(() => getAgoraConfig());
+
+  const DEFAULT_BETTING_GAMES: BettingGameConfig[] = [
+    {
+      id: 'game_fruit_wheel_77',
+      nameAr: 'عجلة الفواكه 77',
+      nameEn: 'Fruit Wheel 77',
+      coverUrl: '',
+      winRatePercent: 35,
+      enabled: true,
+      engine: 'fruit_wheel_77',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+  ];
+
+  const [bettingGames, setBettingGames] = useState<BettingGameConfig[]>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_betting_games_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed as BettingGameConfig[];
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_BETTING_GAMES;
+  });
+
+  const deletedUserIdsRef = React.useRef<Set<string>>(
+    (() => {
+      try {
+        const raw = localStorage.getItem('auravoice_deleted_users_v1');
+        const arr = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(arr) ? arr.map(String) : []);
+      } catch {
+        return new Set<string>();
+      }
+    })()
+  );
 
   // Persistent Backpack Lucky/Bag Gifts (no mock pre-filled items)
   const [bagGifts, setBagGifts] = useState<Record<string, number>>(() => {
@@ -806,7 +1009,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  const currentUser = users.find((u) => u.id === currentUserId) || users[0];
+  const currentUser: User =
+    users.find((u) => u.id === currentUserId) || users[0] || GUEST_FALLBACK_USER;
   const rawActiveRoom = rooms.find((r) => r.id === activeRoomId) || null;
   const activeRoom: VoiceRoom | null = rawActiveRoom
     ? {
@@ -859,6 +1063,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('auravoice_lucky_config_v1', JSON.stringify(luckyConfig));
   }, [luckyConfig]);
   useEffect(() => {
+    localStorage.setItem('auravoice_rocket_levels_v1', JSON.stringify(rocketLevels));
+  }, [rocketLevels]);
+  useEffect(() => {
     localStorage.setItem('auravoice_bag_gifts_v1', JSON.stringify(bagGifts));
   }, [bagGifts]);
   useEffect(() => {
@@ -867,6 +1074,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     localStorage.setItem('auravoice_room_backgrounds_v1', JSON.stringify(roomBackgrounds));
   }, [roomBackgrounds]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_betting_games_v1', JSON.stringify(bettingGames));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [bettingGames]);
 
   // Restore saved local auth user profile + attach Firebase Auth observer
   useEffect(() => {
@@ -1131,9 +1345,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (fbRooms.length === 0) return;
       markConnected();
       setRooms((prev) => {
+        const closedSet = closedRoomIdsRef.current;
         const byId = new Map<string, VoiceRoom>();
-        prev.forEach((r) => byId.set(r.id, r));
-        fbRooms.forEach((r) => byId.set(r.id, r));
+        prev.forEach((r) => {
+          if (!closedSet.has(r.id)) byId.set(r.id, r);
+        });
+        fbRooms.forEach((r) => {
+          if (!closedSet.has(r.id)) byId.set(r.id, r);
+        });
         return Array.from(byId.values());
       });
     }, handleSubError);
@@ -1143,8 +1362,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       markConnected();
       setUsers((prev) => {
         const byId = new Map<string, User>();
-        prev.forEach((u) => byId.set(u.id, u));
-        fbUsers.forEach((u) => byId.set(u.id, stripLegacyMockCosmetics(u)));
+        prev.forEach((u) => {
+          if (!deletedUserIdsRef.current.has(u.id)) byId.set(u.id, u);
+        });
+        fbUsers.forEach((u) => {
+          if (!deletedUserIdsRef.current.has(u.id)) {
+            byId.set(u.id, stripLegacyMockCosmetics(u));
+          }
+        });
         return Array.from(byId.values());
       });
     }, handleSubError);
@@ -1202,6 +1427,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               jackpotTimerRef.current = null;
             }, 3000);
           }
+        }
+      },
+      onGamesConfig: (games) => {
+        if (Array.isArray(games) && games.length > 0) {
+          setBettingGames(games);
+        }
+      },
+      onRocketLevels: (levels) => {
+        if (Array.isArray(levels) && levels.length > 0) {
+          setRocketLevels(normalizeRocketLevels(levels));
         }
       },
     });
@@ -1355,6 +1590,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAgoraConfig(applied);
     }
 
+    if (Array.isArray(state.deletedUserIds) && state.deletedUserIds.length > 0) {
+      let addedDeleted = false;
+      const incomingDeleted = state.deletedUserIds.map(String);
+      incomingDeleted.forEach((id) => {
+        if (!deletedUserIdsRef.current.has(id)) {
+          deletedUserIdsRef.current.add(id);
+          addedDeleted = true;
+        }
+      });
+      if (addedDeleted) {
+        try {
+          localStorage.setItem(
+            'auravoice_deleted_users_v1',
+            JSON.stringify(Array.from(deletedUserIdsRef.current).slice(-500))
+          );
+        } catch {
+          // ignore
+        }
+      }
+      const delSet = deletedUserIdsRef.current;
+      setUsers((prev) => prev.filter((u) => !delSet.has(u.id)));
+      if (delSet.has(currentUserId)) {
+        try {
+          localStorage.removeItem(LOCAL_SESSION_KEY);
+        } catch {
+          // ignore
+        }
+        setAuthUser(null);
+        setActiveRoomId(null);
+        setGuestAccessBypass(false);
+      }
+    }
+
+    if (Array.isArray(state.bettingGames) && state.bettingGames.length > 0) {
+      setBettingGames(state.bettingGames as BettingGameConfig[]);
+    }
+
+    if (Array.isArray(state.rocketLevels) && state.rocketLevels.length > 0) {
+      setRocketLevels(normalizeRocketLevels(state.rocketLevels));
+    }
+
     if (state.userOverrides && typeof state.userOverrides === 'object' && !Array.isArray(state.userOverrides)) {
       const overrides = state.userOverrides as Record<string, Record<string, unknown>>;
       const entries = Object.entries(overrides);
@@ -1372,6 +1648,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ...(typeof patch.isBanned === 'boolean' ? { isBanned: patch.isBanned } : {}),
               ...(typeof patch.isMuted === 'boolean' ? { isMuted: patch.isMuted } : {}),
               ...(typeof patch.vipLevel === 'number' ? { vipLevel: patch.vipLevel } : {}),
+              ...(typeof patch.level === 'number' ? { level: patch.level } : {}),
+              ...(typeof patch.activeFrameId === 'string' ? { activeFrameId: patch.activeFrameId } : {}),
+              ...(typeof patch.activeEntranceId === 'string'
+                ? { activeEntranceId: patch.activeEntranceId }
+                : {}),
+              ...(typeof patch.activeBadgeId === 'string' ? { activeBadgeId: patch.activeBadgeId } : {}),
+              ...(typeof patch.activeBubbleId === 'string'
+                ? { activeBubbleId: patch.activeBubbleId }
+                : {}),
             };
           })
         );
@@ -1381,7 +1666,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const closedRoomIds = Array.isArray(state.closedRoomIds)
       ? state.closedRoomIds.map(String)
       : [];
-    const closedSet = new Set(closedRoomIds);
+    let addedClosedRoom = false;
+    closedRoomIds.forEach((id) => {
+      if (!closedRoomIdsRef.current.has(id)) {
+        closedRoomIdsRef.current.add(id);
+        addedClosedRoom = true;
+      }
+    });
+    if (addedClosedRoom) {
+      persistClosedRoomIds(closedRoomIdsRef.current);
+    }
+    const closedSet = closedRoomIdsRef.current;
     if (activeRoomIdRef.current && closedSet.has(activeRoomIdRef.current)) {
       setActiveRoomId(null);
       setActiveRoomMessages([]);
@@ -1399,8 +1694,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             { moderators?: string[]; bannedUserIds?: string[] }
           >)
         : {};
+    const roomLockOverrides =
+      state.roomLockOverrides && typeof state.roomLockOverrides === 'object'
+        ? (state.roomLockOverrides as Record<string, { isLocked?: boolean }>)
+        : {};
 
-    if (closedSet.size > 0 || customRooms.length > 0 || Object.keys(roomModOverrides).length > 0) {
+    if (
+      closedSet.size > 0 ||
+      customRooms.length > 0 ||
+      Object.keys(roomModOverrides).length > 0 ||
+      Object.keys(roomLockOverrides).length > 0
+    ) {
       setRooms((prev) => {
         const byId = new Map<string, VoiceRoom>();
         for (const r of prev) {
@@ -1415,12 +1719,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         return Array.from(byId.values()).map((r) => {
           const modPatch = roomModOverrides[r.id];
-          if (!modPatch) return r;
+          const lockPatch = roomLockOverrides[r.id];
+          if (!modPatch && !lockPatch) return r;
           return {
             ...r,
-            ...(Array.isArray(modPatch.moderators) ? { moderators: modPatch.moderators } : {}),
-            ...(Array.isArray(modPatch.bannedUserIds)
+            ...(modPatch && Array.isArray(modPatch.moderators)
+              ? { moderators: modPatch.moderators }
+              : {}),
+            ...(modPatch && Array.isArray(modPatch.bannedUserIds)
               ? { bannedUserIds: modPatch.bannedUserIds }
+              : {}),
+            ...(lockPatch && typeof lockPatch.isLocked === 'boolean'
+              ? { isLocked: lockPatch.isLocked }
               : {}),
           };
         });
@@ -1538,6 +1848,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (cmdType === 'CLOSE_ROOM') {
       const roomId = typeof payload.roomId === 'string' ? payload.roomId : '';
       if (roomId) {
+        closedRoomIdsRef.current.add(roomId);
+        persistClosedRoomIds(closedRoomIdsRef.current);
         if (activeRoomIdRef.current === roomId) {
           setActiveRoomId(null);
           setActiveRoomMessages([]);
@@ -1546,12 +1858,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         setRooms((prev) => prev.filter((r) => r.id !== roomId));
       }
+    } else if (cmdType === 'ROOM_LOCK_STATE') {
+      const roomId = typeof payload.roomId === 'string' ? payload.roomId : '';
+      const isLocked = typeof payload.isLocked === 'boolean' ? payload.isLocked : undefined;
+      if (roomId && isLocked !== undefined) {
+        setRooms((prev) =>
+          prev.map((r) => (r.id === roomId ? { ...r, isLocked } : r))
+        );
+      }
     } else if (cmdType === 'CREATE_ROOM') {
       const room =
         payload.room && typeof payload.room === 'object' && !Array.isArray(payload.room)
           ? (payload.room as VoiceRoom)
           : null;
       if (room?.id) {
+        closedRoomIdsRef.current.delete(room.id);
+        persistClosedRoomIds(closedRoomIdsRef.current);
         setRooms((prev) => [room, ...prev.filter((r) => r.id !== room.id)]);
       }
     } else if (cmdType === 'TOGGLE_ROOM_MODERATOR') {
@@ -1580,6 +1902,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...(payload.luckyConfig as Partial<LuckyGiftConfig>),
         }));
       }
+    } else if (cmdType === 'UPDATE_ROCKET_CONFIG') {
+      if (Array.isArray(payload.levels) && payload.levels.length > 0) {
+        setRocketLevels(normalizeRocketLevels(payload.levels));
+      }
     } else if (cmdType === 'UPDATE_AGORA_CONFIG') {
       if (payload.agoraConfig && typeof payload.agoraConfig === 'object') {
         const applied = agoraVoice.setConfig(payload.agoraConfig as Partial<AgoraVoiceConfig>, true);
@@ -1607,8 +1933,121 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setStoreItems((prev) => sanitizeRealStoreItems(prev));
       setBagGifts((prev) => sanitizeBagGiftsRecord(prev));
       setUsers((prev) => prev.map((u) => stripLegacyMockCosmetics(u)));
+    } else if (cmdType === 'ZERO_USER_ACCOUNT') {
+      const userId = typeof payload.userId === 'string' ? payload.userId : '';
+      if (userId) {
+        setUsers((prev) =>
+          prev.map((u) =>
+            u.id === userId
+              ? {
+                  ...u,
+                  coins: 0,
+                  diamonds: 0,
+                  vipLevel: 0,
+                  level: 1,
+                  activeFrameId: '',
+                  activeEntranceId: '',
+                  activeBadgeId: '',
+                  activeBubbleId: '',
+                }
+              : u
+          )
+        );
+        setRooms((prev) =>
+          prev.map((r) => ({
+            ...r,
+            seats: r.seats.map((s) =>
+              s.userId === userId ? { ...s, vipLevel: 0, level: 1, activeFrameId: '' } : s
+            ),
+          }))
+        );
+        setOwnedStoreInventory((prev) => {
+          const next = { ...prev };
+          delete next[userId];
+          return next;
+        });
+        if (userId === currentUserId) {
+          setBagGifts({});
+        }
+      }
+    } else if (cmdType === 'DELETE_USER_ACCOUNT') {
+      const userId = typeof payload.userId === 'string' ? payload.userId : '';
+      if (userId) {
+        deletedUserIdsRef.current.add(userId);
+        try {
+          localStorage.setItem(
+            'auravoice_deleted_users_v1',
+            JSON.stringify(Array.from(deletedUserIdsRef.current).slice(-500))
+          );
+        } catch {
+          // ignore
+        }
+        setUsers((prev) => prev.filter((u) => u.id !== userId));
+        setRooms((prev) =>
+          prev
+            .filter((r) => r.ownerId !== userId)
+            .map((r) => ({
+              ...r,
+              moderators: r.moderators.filter((id) => id !== userId),
+              bannedUserIds: r.bannedUserIds.filter((id) => id !== userId),
+              seats: r.seats.map((s) =>
+                s.userId === userId
+                  ? {
+                      index: s.index,
+                      userId: null,
+                      heartPoints: 0,
+                      isMuted: false,
+                      isLocked: s.isLocked,
+                      isReserved: false,
+                      isSpeaking: false,
+                      audioLevel: 0,
+                    }
+                  : s
+              ),
+            }))
+        );
+        if (userId === currentUserId) {
+          try {
+            localStorage.removeItem(LOCAL_SESSION_KEY);
+          } catch {
+            // ignore
+          }
+          setAuthUser(null);
+          setActiveRoomId(null);
+          setGuestAccessBypass(false);
+        }
+      }
+    } else if (cmdType === 'UPDATE_BETTING_GAMES') {
+      if (Array.isArray(payload.games)) {
+        setBettingGames(payload.games as BettingGameConfig[]);
+      }
+    } else if (cmdType === 'AGENT_RECHARGE_USER') {
+      const agent =
+        payload.agent && typeof payload.agent === 'object' && !Array.isArray(payload.agent)
+          ? (payload.agent as RechargeAgent)
+          : null;
+      if (agent?.id) {
+        setAgents((prev) => [agent, ...prev.filter((a) => a.id !== agent.id)]);
+      }
+      const targetUserId = typeof payload.targetUserId === 'string' ? payload.targetUserId : '';
+      const targetCoins = typeof payload.targetCoins === 'number' ? payload.targetCoins : undefined;
+      if (targetUserId && targetCoins !== undefined) {
+        setUsers((prev) =>
+          prev.map((u) => (u.id === targetUserId ? { ...u, coins: Math.max(0, targetCoins) } : u))
+        );
+      }
+      const txU = payload.txUser as Transaction | undefined;
+      const txA = payload.txAgent as Transaction | undefined;
+      const incoming = [txU, txA].filter((x): x is Transaction => Boolean(x?.id));
+      if (incoming.length > 0) {
+        setTransactions((prev) => {
+          const seen = new Set(prev.map((t) => t.id));
+          const add = incoming.filter((t) => !seen.has(t.id));
+          return add.length > 0 ? [...add, ...prev] : prev;
+        });
+      }
     }
-  }, []);
+  }, [currentUserId]);
 
   // Real-Time Multi-User Server Catalog & Command Sync (Initial Fetch + SSE + WebSocket + 5s Version Heartbeat)
   useEffect(() => {
@@ -2514,11 +2953,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return msg;
   };
 
+  const sendRoomLifecycleUpdate = React.useCallback(
+    async (payload: {
+      action: 'create' | 'lock' | 'unlock' | 'delete';
+      roomId: string;
+      ownerId: string;
+      room?: VoiceRoom;
+    }) => {
+      try {
+        const headers = (await getAdminAuthHeaders()) || { 'Content-Type': 'application/json' };
+        const res = await fetch('/api/rooms/lifecycle', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) return;
+        const jsonData = (await res.json().catch(() => ({}))) as { version?: number };
+        if (typeof jsonData.version === 'number') {
+          lastServerVersionsRef.current.dashboard = jsonData.version;
+        }
+      } catch {
+        // ignore in offline/serverless mode
+      }
+    },
+    [getAdminAuthHeaders]
+  );
+
   const updateLuckyConfig = (updates: Partial<LuckyGiftConfig>) => {
     const next = { ...luckyConfig, ...updates };
     setLuckyConfig(next);
     void sendAdminCommand('UPDATE_LUCKY_CONFIG', { luckyConfig: next });
     void saveLuckyConfigToFirestore(next);
+  };
+
+  const updateRocketLevels = (levels: RocketLevelConfig[]) => {
+    const next = normalizeRocketLevels(levels);
+    setRocketLevels(next);
+    void sendAdminCommand('UPDATE_ROCKET_CONFIG', { levels: next });
+    void saveRocketLevelsToFirestore(next);
   };
 
   const updateAgoraConfig = (
@@ -2715,6 +3187,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const isManager = canManageRoom(room, currentUser.id);
     if (!isManager) {
+      if (room.isLocked) {
+        return {
+          success: false,
+          reason: 'locked',
+          message: 'هذه الغرفة مغلقة حالياً من قِبل صاحب الغرفة.',
+        };
+      }
       const cleanPass = room.password?.trim() || '';
       if (room.type === 'password' && cleanPass) {
         if (!enteredPassword || !enteredPassword.trim()) {
@@ -2731,29 +3210,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             message: 'رمز المرور غير صحيح، يرجى المحاولة مرة أخرى.',
           };
         }
-      } else if (room.isLocked) {
-        if (cleanPass) {
-          if (!enteredPassword || !enteredPassword.trim()) {
-            return {
-              success: false,
-              reason: 'password_required',
-              message: 'الغرفة مقفلة برمز مرور.',
-            };
-          }
-          if (enteredPassword.trim() !== cleanPass) {
-            return {
-              success: false,
-              reason: 'wrong_password',
-              message: 'رمز المرور غير صحيح.',
-            };
-          }
-        } else {
-          return {
-            success: false,
-            reason: 'locked',
-            message: 'هذه الغرفة مقفلة حالياً بواسطة المالك أو المشرف.',
-          };
-        }
       }
 
       if (room.type === 'vip' && currentUser.vipLevel < 1) {
@@ -2765,13 +3221,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
+    const shouldReopenOnOwnerReturn =
+      isRoomOwner(room, currentUser.id) &&
+      Boolean(room.isLocked) &&
+      autoLockedRoomIdsRef.current.has(roomId);
+
+    if (shouldReopenOnOwnerReturn) {
+      autoLockedRoomIdsRef.current.delete(roomId);
+      persistAutoLockedRoomIds(autoLockedRoomIdsRef.current);
+    }
+
     setActiveRoomId(roomId);
     
-    // Increment viewer count
+    // Increment viewer count (and auto-reopen if auto-locked when owner left)
     setRooms((prev) =>
       prev.map((r) => {
         if (r.id === roomId) {
-          const updated = { ...r, onlineViewersCount: r.onlineViewersCount + 1 };
+          const updated: VoiceRoom = {
+            ...r,
+            onlineViewersCount: r.onlineViewersCount + 1,
+            ...(shouldReopenOnOwnerReturn ? { isLocked: false } : {}),
+          };
+          if (shouldReopenOnOwnerReturn) {
+            void saveRoomToFirestore(updated);
+            void sendRoomLifecycleUpdate({
+              action: 'unlock',
+              roomId: updated.id,
+              ownerId: currentUser.id,
+            });
+          }
           return updated;
         }
         return r;
@@ -2845,16 +3323,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true };
   };
 
-  // Leave Room
-  const leaveRoom = () => {
+  // Leave Room (when the owner leaves without keepOpen, close/lock the room from the outside)
+  const leaveRoom = (options?: { keepOpen?: boolean }) => {
     if (activeRoomId) {
-      // Free up any seat held by currentUser
+      const targetRoomId = activeRoomId;
+      const targetRoom = rooms.find((r) => r.id === targetRoomId);
+      const shouldLockForOwner =
+        !options?.keepOpen && Boolean(targetRoom && isRoomOwner(targetRoom, currentUser.id));
+
+      if (shouldLockForOwner && targetRoom && !targetRoom.isLocked) {
+        autoLockedRoomIdsRef.current.add(targetRoomId);
+        persistAutoLockedRoomIds(autoLockedRoomIdsRef.current);
+      }
+
+      // Free up any seat held by currentUser and close room outside if owner left
       setRooms((prev) =>
         prev.map((r) => {
-          if (r.id === activeRoomId) {
-            const updated = {
+          if (r.id === targetRoomId) {
+            const updated: VoiceRoom = {
               ...r,
               onlineViewersCount: Math.max(1, r.onlineViewersCount - 1),
+              isLocked: shouldLockForOwner ? true : r.isLocked,
               seats: r.seats.map((s) =>
                 s.userId === currentUser.id
                   ? {
@@ -2870,6 +3359,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   : s
               ),
             };
+            if (shouldLockForOwner) {
+              void saveRoomToFirestore(updated);
+              void sendRoomLifecycleUpdate({
+                action: 'lock',
+                roomId: targetRoomId,
+                ownerId: currentUser.id,
+              });
+            }
             return updated;
           }
           return r;
@@ -3380,6 +3877,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setRooms((prev) => prev.map((r) => (r.id === roomId ? updatedRoom : r)));
     void saveRoomToFirestore(updatedRoom);
+    if (updates.isLocked !== undefined) {
+      autoLockedRoomIdsRef.current.delete(roomId);
+      persistAutoLockedRoomIds(autoLockedRoomIdsRef.current);
+      void sendRoomLifecycleUpdate({
+        action: updates.isLocked ? 'lock' : 'unlock',
+        roomId,
+        ownerId: currentUser.id,
+      });
+    }
 
     return true;
   };
@@ -3686,34 +4192,48 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     targetUserCode: string,
     coinAmount: number
   ): { success: boolean; message: string } => {
+    const cleanCode = targetUserCode.trim();
     const agent = agents.find((a) => a.id === agentId);
     if (!agent) {
       return { success: false, message: 'وكيل الشحن غير مسجل' };
     }
+    if (agent.status !== 'active') {
+      return { success: false, message: 'وكالة الشحن متوقفة حالياً' };
+    }
+    const isOwner =
+      isAdminAccount ||
+      (agent.ownerUserId && agent.ownerUserId === currentUser.id) ||
+      (agent.ownerUserCode && agent.ownerUserCode === currentUser.userCode);
+    if (!isOwner) {
+      return { success: false, message: 'هذه الوكالة غير مخصصة لحسابك' };
+    }
+    if (!Number.isFinite(coinAmount) || coinAmount <= 0) {
+      return { success: false, message: 'يرجى إدخال كمية كوينز صحيحة' };
+    }
     if (agent.balanceCoins < coinAmount) {
-      return { success: false, message: 'رصيد الوكيل لا يكفي لإتمام هذه العملية' };
+      return { success: false, message: 'رصيد وكالة الشحن لا يكفي لإتمام هذه العملية' };
     }
 
-    const targetUser = users.find((u) => u.userCode === targetUserCode);
+    const targetUser = users.find((u) => u.userCode.trim() === cleanCode || u.id === cleanCode);
     if (!targetUser) {
-      return { success: false, message: 'لم يتم العثور على مستخدم بهذا الرمز ID' };
+      return { success: false, message: 'لم يتم العثور على مستخدم بهذا الـ ID داخل التطبيق' };
     }
 
     const commissionEarned = Math.round(coinAmount * (agent.commissionRate / 100));
+    const updatedAgent: RechargeAgent = {
+      ...agent,
+      balanceCoins: agent.balanceCoins - coinAmount,
+      totalRechargedCoins: agent.totalRechargedCoins + coinAmount,
+      totalOperations: agent.totalOperations + 1,
+      commissionEarnedCoins: agent.commissionEarnedCoins + commissionEarned,
+    };
 
     // Deduct coins from agent, add commission
     setAgents((prev) =>
       prev.map((a) => {
         if (a.id === agentId) {
-          const updated = {
-            ...a,
-            balanceCoins: a.balanceCoins - coinAmount,
-            totalRechargedCoins: a.totalRechargedCoins + coinAmount,
-            totalOperations: a.totalOperations + 1,
-            commissionEarnedCoins: a.commissionEarnedCoins + commissionEarned,
-          };
-          void saveAgentToFirestore(updated);
-          return updated;
+          void saveAgentToFirestore(updatedAgent);
+          return updatedAgent;
         }
         return a;
       })
@@ -3731,29 +4251,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
 
+    const nowTs = Date.now();
     // Add transactions
     const txUser: Transaction = {
-      id: `tx_${Date.now()}_u`,
+      id: `tx_${nowTs}_u`,
       userId: targetUser.id,
       userName: targetUser.displayName,
       type: 'recharge',
       coinsDelta: coinAmount,
       diamondsDelta: 0,
-      details: `شحن رصيد ${coinAmount.toLocaleString()} عملة من الوكيل المعتمد (${agent.name})`,
-      timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
+      details: `شحن رصيد ${coinAmount.toLocaleString()} كوينز من وكالة (${agent.name})`,
+      timestamp: new Date(nowTs).toISOString().replace('T', ' ').slice(0, 16),
       status: 'completed',
       referenceId: agent.agentCode,
     };
 
     const txAgent: Transaction = {
-      id: `tx_${Date.now()}_a`,
-      userId: agent.id,
+      id: `tx_${nowTs}_a`,
+      userId: agent.ownerUserId || agent.id,
       userName: agent.name,
       type: 'agent_recharge_payout',
       coinsDelta: -coinAmount,
       diamondsDelta: 0,
-      details: `تنفيذ عملية شحن للمستخدم ${targetUser.displayName} (ID: ${targetUser.userCode}) وعمولة +${commissionEarned.toLocaleString()}`,
-      timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
+      details: `شحن للمستخدم ${targetUser.displayName} (ID: ${targetUser.userCode}) — عمولة +${commissionEarned.toLocaleString()}`,
+      timestamp: new Date(nowTs).toISOString().replace('T', ' ').slice(0, 16),
       status: 'completed',
     };
 
@@ -3761,10 +4282,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void saveTransactionToFirestore(txUser);
     void saveTransactionToFirestore(txAgent);
 
+    // Sync agency recharge to server so recipient & all online devices receive updated balance
+    void (async () => {
+      try {
+        const headers = (await getAdminAuthHeaders()) || { 'Content-Type': 'application/json' };
+        await fetch('/api/agency/recharge', {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            agentId: agent.id,
+            callerUserId: currentUser.id,
+            callerUserCode: currentUser.userCode,
+            targetUserId: targetUser.id,
+            targetUserCode: targetUser.userCode,
+            targetDisplayName: targetUser.displayName,
+            targetCurrentCoins: targetUser.coins,
+            coinAmount,
+            updatedAgent,
+            txUser,
+            txAgent,
+          }),
+        });
+      } catch {
+        // best effort offline fallback
+      }
+    })();
+
     sound.playWinChime();
     return {
       success: true,
-      message: `تم شحن ${coinAmount.toLocaleString()} عملة بنجاح للمستخدم ${targetUser.displayName}!`,
+      message: `تم شحن ${coinAmount.toLocaleString()} كوينز بنجاح للمستخدم ${targetUser.displayName} (ID: ${targetUser.userCode})!`,
     };
   };
 
@@ -3878,7 +4425,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Compute active owned store items for currentUser (including already-equipped legacy items)
   const ownedStoreItems: Record<string, OwnedStoreItemRecord> = React.useMemo(() => {
-    const userOwned = ownedStoreInventory[currentUser.id] || {};
+    const activeUid = currentUser?.id || GUEST_FALLBACK_USER.id;
+    const userOwned = ownedStoreInventory[activeUid] || {};
     const now = Date.now();
     const result: Record<string, OwnedStoreItemRecord> = {};
 
@@ -3890,10 +4438,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Backwards compatibility: ensure currently equipped store items remain visible in Backpack
     const equippedIds = [
-      currentUser.activeFrameId,
-      currentUser.activeEntranceId,
-      currentUser.activeBadgeId,
-      currentUser.activeBubbleId,
+      currentUser?.activeFrameId,
+      currentUser?.activeEntranceId,
+      currentUser?.activeBadgeId,
+      currentUser?.activeBubbleId,
     ].filter((id): id is string => Boolean(id && id.trim().length > 0));
 
     for (const eqId of equippedIds) {
@@ -3911,11 +4459,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return result;
   }, [
     ownedStoreInventory,
-    currentUser.id,
-    currentUser.activeFrameId,
-    currentUser.activeEntranceId,
-    currentUser.activeBadgeId,
-    currentUser.activeBubbleId,
+    currentUser?.id,
+    currentUser?.activeFrameId,
+    currentUser?.activeEntranceId,
+    currentUser?.activeBadgeId,
+    currentUser?.activeBubbleId,
     storeItems,
   ]);
 
@@ -4156,8 +4704,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       tags: ['غرفة جديدة', 'ترحيب'],
     };
 
+    closedRoomIdsRef.current.delete(newRoom.id);
+    persistClosedRoomIds(closedRoomIdsRef.current);
     setRooms((prev) => [newRoom, ...prev]);
     void saveRoomToFirestore(newRoom);
+    void sendRoomLifecycleUpdate({
+      action: 'create',
+      roomId: newRoom.id,
+      ownerId: currentUser.id,
+      room: newRoom,
+    });
     if (isAdminAccount) {
       void sendAdminCommand('CREATE_ROOM', { room: newRoom });
     }
@@ -4283,12 +4839,53 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void sendAdminCommand('SET_VIP_LEVEL', { userId, vipLevel: level });
   };
 
-  const adminCloseRoom = (roomId: string) => {
+  const deleteVoiceRoom = (roomId: string) => {
+    const room = rooms.find((r) => r.id === roomId);
+    if (!isAdminAccount && (!room || !isRoomOwner(room, currentUser.id))) return;
+
+    closedRoomIdsRef.current.add(roomId);
+    persistClosedRoomIds(closedRoomIdsRef.current);
+    autoLockedRoomIdsRef.current.delete(roomId);
+    persistAutoLockedRoomIds(autoLockedRoomIdsRef.current);
+
     if (activeRoomId === roomId) {
-      leaveRoom();
+      setActiveRoomId(null);
+      setActiveRoomMessages([]);
+      setFlyingGift(null);
+      setEntranceBanner(null);
+    }
+
+    setRooms((prev) => prev.filter((r) => r.id !== roomId));
+    void deleteRoomFromFirestore(roomId);
+    void sendRoomLifecycleUpdate({
+      action: 'delete',
+      roomId,
+      ownerId: currentUser.id,
+    });
+    if (isAdminAccount) {
+      void sendAdminCommand('CLOSE_ROOM', { roomId });
+    }
+  };
+
+  const adminCloseRoom = (roomId: string) => {
+    closedRoomIdsRef.current.add(roomId);
+    persistClosedRoomIds(closedRoomIdsRef.current);
+    autoLockedRoomIdsRef.current.delete(roomId);
+    persistAutoLockedRoomIds(autoLockedRoomIdsRef.current);
+
+    if (activeRoomId === roomId) {
+      setActiveRoomId(null);
+      setActiveRoomMessages([]);
+      setFlyingGift(null);
+      setEntranceBanner(null);
     }
     setRooms((prev) => prev.filter((r) => r.id !== roomId));
     void deleteRoomFromFirestore(roomId);
+    void sendRoomLifecycleUpdate({
+      action: 'delete',
+      roomId,
+      ownerId: currentUser.id,
+    });
     void sendAdminCommand('CLOSE_ROOM', { roomId });
   };
 
@@ -4559,18 +5156,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const adminCreateAgent = (agentData: Partial<RechargeAgent>) => {
+    const ownerUser: User | undefined = agentData.ownerUserId
+      ? users.find((u) => u.id === agentData.ownerUserId)
+      : agentData.ownerUserCode
+      ? users.find((u) => u.userCode === agentData.ownerUserCode)
+      : undefined;
     const newAgent: RechargeAgent = {
       id: `agent_${Date.now()}`,
       agentCode: `AGENT-${Math.floor(100 + Math.random() * 900)}`,
-      name: agentData.name || 'وكيل جديد',
-      phone: agentData.phone || '+966 50 000 0000',
-      avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=200&q=80',
-      balanceCoins: agentData.balanceCoins || 1000000,
+      name: agentData.name?.trim() || (ownerUser ? `وكالة ${ownerUser.displayName}` : 'وكالة شحن جديدة'),
+      phone: agentData.phone || (ownerUser ? `ID: ${ownerUser.userCode}` : ''),
+      avatar: ownerUser?.avatar || agentData.avatar || '/logo.png',
+      balanceCoins: Math.max(0, Number(agentData.balanceCoins) || 0),
       totalRechargedCoins: 0,
       totalOperations: 0,
       commissionEarnedCoins: 0,
-      commissionRate: agentData.commissionRate || 5,
+      commissionRate: agentData.commissionRate ?? 5,
       status: 'active',
+      ownerUserId: ownerUser?.id || agentData.ownerUserId || undefined,
+      ownerUserCode: ownerUser?.userCode || agentData.ownerUserCode || undefined,
     };
     setAgents((prev) => [newAgent, ...prev]);
     void saveAgentToFirestore(newAgent);
@@ -4611,6 +5215,284 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     void sendAdminCommand('UPDATE_AGENCY_STATUS', { agencyId, status });
   };
+
+  const adminZeroUserAccount = (userId: string) => {
+    setUsers((prev) =>
+      prev.map((u) => {
+        if (u.id !== userId) return u;
+        const zeroed: User = {
+          ...u,
+          coins: 0,
+          diamonds: 0,
+          vipLevel: 0,
+          level: 1,
+          activeFrameId: '',
+          activeEntranceId: '',
+          activeBadgeId: '',
+          activeBubbleId: '',
+        };
+        void saveUserToFirestore(zeroed);
+        return zeroed;
+      })
+    );
+    setRooms((prev) =>
+      prev.map((r) => ({
+        ...r,
+        seats: r.seats.map((s) =>
+          s.userId === userId ? { ...s, vipLevel: 0, level: 1, activeFrameId: '' } : s
+        ),
+      }))
+    );
+    setOwnedStoreInventory((prev) => {
+      const next = { ...prev };
+      delete next[userId];
+      return next;
+    });
+    if (userId === currentUser.id) {
+      setBagGifts({});
+    }
+    void saveUserInventoryToFirestore(userId, { bagGifts: {}, ownedStoreItems: {} });
+    void sendAdminCommand('ZERO_USER_ACCOUNT', { userId });
+    setCloudMessage('تم تصفير رصيد وحقيبة ومستوى الحساب بنجاح.');
+  };
+
+  const adminDeleteUserAccount = (userId: string) => {
+    deletedUserIdsRef.current.add(userId);
+    try {
+      localStorage.setItem(
+        'auravoice_deleted_users_v1',
+        JSON.stringify(Array.from(deletedUserIdsRef.current).slice(-500))
+      );
+      const localAccounts = readLocalAccounts().filter((acc) => acc.uid !== userId);
+      writeLocalAccounts(localAccounts);
+    } catch {
+      // ignore
+    }
+
+    const remainingUsers = users.filter((u) => u.id !== userId);
+    setUsers((prev) => prev.filter((u) => u.id !== userId));
+    setRooms((prev) =>
+      prev
+        .filter((r) => r.ownerId !== userId)
+        .map((r) => ({
+          ...r,
+          moderators: r.moderators.filter((id) => id !== userId),
+          bannedUserIds: r.bannedUserIds.filter((id) => id !== userId),
+          seats: r.seats.map((s) =>
+            s.userId === userId
+              ? {
+                  index: s.index,
+                  userId: null,
+                  heartPoints: 0,
+                  isMuted: false,
+                  isLocked: s.isLocked,
+                  isReserved: false,
+                  isSpeaking: false,
+                  audioLevel: 0,
+                }
+              : s
+          ),
+        }))
+    );
+    setOwnedStoreInventory((prev) => {
+      const next = { ...prev };
+      delete next[userId];
+      return next;
+    });
+    if (userId === currentUserId) {
+      setCurrentUserId(remainingUsers[0]?.id || GUEST_FALLBACK_USER.id);
+    }
+    if (authUser?.uid === userId && !adminSessionRef.current) {
+      void signOutCloud();
+    }
+    void deleteUserFromFirestore(userId);
+    void sendAdminCommand('DELETE_USER_ACCOUNT', { userId });
+    setCloudMessage('تم حذف الحساب نهائياً من النظام.');
+  };
+
+  const adminCreateBettingGame = (gameData: {
+    nameAr: string;
+    nameEn?: string;
+    coverUrl?: string;
+    winRatePercent: number;
+    enabled?: boolean;
+  }): BettingGameConfig => {
+    const nowIso = new Date().toISOString();
+    const newGame: BettingGameConfig = {
+      id: `game_${Date.now()}`,
+      nameAr: gameData.nameAr.trim() || 'عجلة الفواكه 77',
+      nameEn: gameData.nameEn?.trim() || 'Fruit Wheel 77',
+      coverUrl: gameData.coverUrl?.trim() || '',
+      winRatePercent: Math.min(100, Math.max(0, Math.round(gameData.winRatePercent))),
+      enabled: gameData.enabled !== false,
+      engine: 'fruit_wheel_77',
+      createdAt: nowIso.slice(0, 10),
+      updatedAt: nowIso,
+    };
+    setBettingGames((prev) => {
+      const next = [newGame, ...prev];
+      void saveBettingGamesToFirestore(next);
+      void sendAdminCommand('UPDATE_BETTING_GAMES', { games: next });
+      return next;
+    });
+    return newGame;
+  };
+
+  const adminUpdateBettingGame = (gameId: string, updates: Partial<BettingGameConfig>) => {
+    const nowIso = new Date().toISOString();
+    setBettingGames((prev) => {
+      const next = prev.map((g) =>
+        g.id === gameId
+          ? {
+              ...g,
+              ...updates,
+              ...(typeof updates.winRatePercent === 'number'
+                ? { winRatePercent: Math.min(100, Math.max(0, Math.round(updates.winRatePercent))) }
+                : {}),
+              updatedAt: nowIso,
+            }
+          : g
+      );
+      void saveBettingGamesToFirestore(next);
+      void sendAdminCommand('UPDATE_BETTING_GAMES', { games: next });
+      return next;
+    });
+  };
+
+  const adminDeleteBettingGame = (gameId: string) => {
+    setBettingGames((prev) => {
+      const next = prev.filter((g) => g.id !== gameId);
+      void saveBettingGamesToFirestore(next);
+      void sendAdminCommand('UPDATE_BETTING_GAMES', { games: next });
+      return next;
+    });
+  };
+
+  const applyGameRoundResult = (params: {
+    betCoins: number;
+    winCoins: number;
+    gameName: string;
+  }): { coins: number } => {
+    const betCoins = Math.max(0, Math.round(params.betCoins));
+    const winCoins = Math.max(0, Math.round(params.winCoins));
+    const delta = winCoins - betCoins;
+    let resultingCoins = Math.max(0, currentUser.coins + delta);
+
+    setUsers((prev) =>
+      prev.map((u) => {
+        if (u.id === currentUser.id) {
+          resultingCoins = Math.max(0, u.coins + delta);
+          const updated = { ...u, coins: resultingCoins };
+          void saveUserToFirestore(updated);
+          return updated;
+        }
+        return u;
+      })
+    );
+
+    const now = Date.now();
+    const txs: Transaction[] = [];
+    if (betCoins > 0) {
+      txs.push({
+        id: `tx_gbet_${now}`,
+        userId: currentUser.id,
+        userName: currentUser.displayName,
+        type: 'game_bet',
+        coinsDelta: -betCoins,
+        diamondsDelta: 0,
+        details: `مشاركة رهان في (${params.gameName})`,
+        timestamp: new Date(now).toISOString().replace('T', ' ').slice(0, 16),
+        status: 'completed',
+      });
+    }
+    if (winCoins > 0) {
+      txs.push({
+        id: `tx_gwin_${now + 1}`,
+        userId: currentUser.id,
+        userName: currentUser.displayName,
+        type: 'game_win',
+        coinsDelta: winCoins,
+        diamondsDelta: 0,
+        details: `فوز في (${params.gameName}) +${winCoins.toLocaleString()} كوينز`,
+        timestamp: new Date(now).toISOString().replace('T', ' ').slice(0, 16),
+        status: 'completed',
+      });
+    }
+    if (txs.length > 0) {
+      setTransactions((prev) => [...txs, ...prev]);
+      txs.forEach((tx) => void saveTransactionToFirestore(tx));
+    }
+    return { coins: resultingCoins };
+  };
+
+  // Phone / Hardware Back Button History API Navigation Layer
+  const activeModalRef = React.useRef(activeModal);
+  activeModalRef.current = activeModal;
+  const currentViewRef = React.useRef(currentView);
+  currentViewRef.current = currentView;
+  const activeTabRef = React.useRef(activeTab);
+  activeTabRef.current = activeTab;
+  const historySentinelRef = React.useRef(false);
+
+  const ensureBackSentinel = React.useCallback(() => {
+    if (typeof window === 'undefined' || historySentinelRef.current) return;
+    try {
+      window.history.pushState({ auraNav: true }, '');
+      historySentinelRef.current = true;
+    } catch {
+      // ignore in restricted environments
+    }
+  }, []);
+
+  useEffect(() => {
+    const hasLayer =
+      activeModal !== 'none' ||
+      activeRoomId !== null ||
+      currentView !== 'user_app' ||
+      activeTab !== 'room';
+    if (hasLayer) {
+      ensureBackSentinel();
+    }
+  }, [activeModal, activeRoomId, currentView, activeTab, ensureBackSentinel]);
+
+  const leaveRoomRef = React.useRef(leaveRoom);
+  leaveRoomRef.current = leaveRoom;
+
+  useEffect(() => {
+    const onLayerOpened = () => {
+      ensureBackSentinel();
+    };
+    const onPopState = () => {
+      historySentinelRef.current = false;
+      const backEvent = new CustomEvent('auravoice:back', { cancelable: true });
+      window.dispatchEvent(backEvent);
+      if (backEvent.defaultPrevented) {
+        return;
+      }
+      if (activeModalRef.current !== 'none') {
+        setActiveModal('none');
+        return;
+      }
+      if (activeRoomIdRef.current !== null) {
+        leaveRoomRef.current();
+        return;
+      }
+      if (currentViewRef.current !== 'user_app') {
+        setCurrentViewRaw('user_app');
+        return;
+      }
+      if (activeTabRef.current !== 'room') {
+        setActiveTab('room');
+        return;
+      }
+    };
+    window.addEventListener('auravoice:layer-opened', onLayerOpened);
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('auravoice:layer-opened', onLayerOpened);
+      window.removeEventListener('popstate', onPopState);
+    };
+  }, [ensureBackSentinel]);
 
   // Soundboard Trigger
   const triggerSoundboard = (type: 'applause' | 'oud' | 'fanfare' | 'roar' | 'magic') => {
@@ -4670,6 +5552,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         entranceBanner,
         luckyConfig,
         updateLuckyConfig,
+        rocketLevels,
+        updateRocketLevels,
         agoraConfig,
         updateAgoraConfig,
         bagGifts,
@@ -4687,6 +5571,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         canManageRoom,
         joinRoom,
         leaveRoom,
+        deleteVoiceRoom,
         takeSeat,
         leaveSeat,
         toggleMic,
@@ -4733,6 +5618,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminCreateAgent,
         adminTopupAgent,
         adminUpdateAgencyStatus,
+        adminZeroUserAccount,
+        adminDeleteUserAccount,
+        bettingGames,
+        adminCreateBettingGame,
+        adminUpdateBettingGame,
+        adminDeleteBettingGame,
+        applyGameRoundResult,
         switchUserIdentity,
         triggerSoundboard,
         authUser,

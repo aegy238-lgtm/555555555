@@ -198,13 +198,15 @@
         "name": { "type": "string", "maxLength": 120 },
         "balanceCoins": { "type": "number" },
         "commissionRate": { "type": "number" },
-        "status": { "type": "string", "enum": ["active", "paused"] }
+        "status": { "type": "string", "enum": ["active", "paused"] },
+        "ownerUserId": { "type": "string", "maxLength": 128 },
+        "ownerUserCode": { "type": "string", "maxLength": 32 }
       },
       "required": ["id", "agentCode", "name", "balanceCoins", "status"]
     },
     "AppSetting": {
       "title": "AppSetting",
-      "description": "Global lucky gift odds, voice config, and jackpot ticker settings.",
+      "description": "Global lucky gift odds, voice config, jackpot ticker, betting games config, and rocket level thresholds.",
       "type": "object",
       "properties": {
         "updatedAt": { "type": "string", "maxLength": 64 }

@@ -2,20 +2,15 @@ import React, { useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   X,
-  Coins,
-  Gem,
-  ArrowRightLeft,
-  CreditCard,
-  CheckCircle2,
   Sparkles,
   Shield,
   Copy,
   Check,
-  Gift,
   Wallet,
-  Crown,
+  Send,
+  UserCheck,
+  Store,
 } from 'lucide-react';
-import { RECHARGE_PACKAGES } from '../data/appDefaults';
 
 interface WalletModalProps {
   isOpen: boolean;
@@ -25,23 +20,37 @@ interface WalletModalProps {
 export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => {
   const {
     currentUser,
+    users,
+    agents,
     transactions,
-    rechargeCoins,
+    agentRechargeUser,
     convertDiamondsToCoins,
     requestWithdrawal,
     setCurrentView,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<'recharge' | 'exchange' | 'withdraw' | 'history'>('recharge');
-  const [selectedPackage, setSelectedPackage] = useState(RECHARGE_PACKAGES[2]);
-  const [customCoinsAmount, setCustomCoinsAmount] = useState<string>('');
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState('Apple Pay / Mada');
-  const [promoCode, setPromoCode] = useState('');
   const [copiedId, setCopiedId] = useState(false);
   const [statusBanner, setStatusBanner] = useState<{
     type: 'success' | 'error';
     text: string;
   } | null>(null);
+
+  // User-assigned Recharge Agency state
+  const myAgencies = React.useMemo(
+    () =>
+      agents.filter(
+        (a) =>
+          a.status === 'active' &&
+          ((a.ownerUserId && a.ownerUserId === currentUser.id) ||
+            (a.ownerUserCode && a.ownerUserCode === currentUser.userCode))
+      ),
+    [agents, currentUser.id, currentUser.userCode]
+  );
+
+  const [selectedAgencyId, setSelectedAgencyId] = useState<string>('');
+  const [targetUserCode, setTargetUserCode] = useState('');
+  const [agencyChargeAmount, setAgencyChargeAmount] = useState<number>(10000);
 
   // Exchange state
   const [exchangeAmount, setExchangeAmount] = useState<number>(1000);
@@ -51,6 +60,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
   const [bankInfo, setBankInfo] = useState('');
 
   if (!isOpen) return null;
+
+  const activeAgency =
+    myAgencies.find((a) => a.id === selectedAgencyId) || myAgencies[0] || null;
+  const matchedTargetUser = targetUserCode.trim()
+    ? users.find((u) => u.userCode.trim() === targetUserCode.trim() || u.id === targetUserCode.trim())
+    : undefined;
 
   const showToast = (type: 'success' | 'error', text: string) => {
     setStatusBanner({ type, text });
@@ -65,27 +80,24 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
     setTimeout(() => setCopiedId(false), 2000);
   };
 
-  const handleRecharge = () => {
-    const customNum = Number(customCoinsAmount);
-    const baseCoins = customNum > 0 ? customNum : selectedPackage.coins;
-    const bonusCoins = customNum > 0 ? Math.round(customNum * 0.15) : selectedPackage.bonus;
-    const totalToCredit = baseCoins + bonusCoins;
-
-    rechargeCoins(totalToCredit, selectedPaymentMethod);
-    showToast(
-      'success',
-      `تم شحن ${totalToCredit.toLocaleString()} كوينز بنجاح عبر ${selectedPaymentMethod}`
-    );
-    setCustomCoinsAmount('');
-  };
-
-  const handleRedeemCode = (e: React.FormEvent) => {
+  const handleAgencyRecharge = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!promoCode.trim()) return;
-    const reward = 25000;
-    rechargeCoins(reward, `كود شحن (${promoCode.trim().toUpperCase()})`);
-    showToast('success', `تم تفعيل الكود بنجاح وإضافة ${reward.toLocaleString()} كوينز إلى محفظتك`);
-    setPromoCode('');
+    if (!activeAgency) return;
+    if (!matchedTargetUser) {
+      showToast('error', 'لم يتم العثور على مستخدم بهذا الـ ID داخل التطبيق');
+      return;
+    }
+    if (!Number.isFinite(agencyChargeAmount) || agencyChargeAmount <= 0) {
+      showToast('error', 'يرجى إدخال كمية كوينز صحيحة');
+      return;
+    }
+    const res = agentRechargeUser(activeAgency.id, matchedTargetUser.userCode, agencyChargeAmount);
+    if (res.success) {
+      showToast('success', res.message);
+      setTargetUserCode('');
+    } else {
+      showToast('error', res.message);
+    }
   };
 
   const handleExchange = (e: React.FormEvent) => {
@@ -123,16 +135,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
     }
   };
 
-  const customNumVal = Number(customCoinsAmount);
-  const effectiveCoins =
-    customNumVal > 0 ? customNumVal + Math.round(customNumVal * 0.15) : selectedPackage.coins + selectedPackage.bonus;
-  const effectivePriceUSD =
-    customNumVal > 0 ? (customNumVal / 750).toFixed(2) : selectedPackage.priceUSD;
-
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
       <div className="w-full max-w-md sm:max-w-2xl bg-[#110d1b] border-t-2 sm:border-2 border-amber-400/50 rounded-t-[32px] sm:rounded-3xl shadow-[0_0_50px_rgba(245,158,11,0.25)] overflow-hidden flex flex-col max-h-[94vh] text-white">
-        
+
         {/* Top Luxury Header */}
         <div className="p-4 bg-gradient-to-r from-[#1f1535] via-[#2a1b4e] to-[#1f1535] border-b border-white/10 flex items-center justify-between">
           <button
@@ -145,7 +151,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
           <div className="flex items-center gap-2">
             <div className="text-right">
               <h2 className="text-base font-black text-amber-300 flex items-center justify-end gap-1.5">
-                <span>المحفظة الملكية والشحن الفوري</span>
+                <span>المحفظة الملكية</span>
                 <Wallet className="w-4 h-4 text-amber-400" />
               </h2>
               <div className="flex items-center justify-end gap-1.5 text-[11px] text-stone-300">
@@ -183,7 +189,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
           </div>
         )}
 
-        {/* Dual 3D Balance Cards (Matching Screenshot Style: Gold Coins + Purple Diamonds) */}
+        {/* Dual 3D Balance Cards: Gold Coins + Purple Diamonds */}
         <div className="p-3.5 grid grid-cols-2 gap-3 bg-[#161024] border-b border-white/10">
           {/* Gold Coins Card */}
           <div
@@ -194,14 +200,14 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
           >
             <div className="flex items-center justify-between">
               <span className="text-2xl">🪙</span>
-              <span className="text-xs font-black text-amber-200">الكونزة (الكوينز)</span>
+              <span className="text-xs font-black text-amber-200">قيمة الكوينزات</span>
             </div>
             <div className="text-xl sm:text-2xl font-mono font-black text-white text-right mt-1">
               {currentUser.coins.toLocaleString()}
             </div>
             <div className="mt-1.5 flex items-center justify-end">
-              <span className="px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 font-black text-[10px]">
-                شحن فوري +
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200 font-black text-[10px]">
+                {activeAgency ? 'وكالة شحن مفعلة ⭐' : 'الرصيد المتاح'}
               </span>
             </div>
           </div>
@@ -239,7 +245,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
             { id: 'history', label: 'السجل 📋' },
             { id: 'withdraw', label: 'سحب نقدي 💵' },
             { id: 'exchange', label: 'استبدال الماس 🔄' },
-            { id: 'recharge', label: 'شراء كوينزات 🪙' },
+            { id: 'recharge', label: activeAgency ? 'وكالة الشحن ⭐' : 'الكوينزات 🪙' },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -257,166 +263,181 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
 
         {/* Tab Body */}
         <div className="p-4 overflow-y-auto flex-1 space-y-4">
-          
+
           {/* =============================================================== */}
-          {/* TAB 1: RECHARGE COINS                                           */}
+          {/* TAB 1: COINS VALUE & ASSIGNED RECHARGE AGENCY                   */}
           {/* =============================================================== */}
           {activeTab === 'recharge' && (
             <div className="space-y-4">
-              
-              {/* Payment Methods Grid */}
-              <div>
-                <div className="text-xs font-black text-amber-200 text-right mb-2">
-                  1. اختر وسيلة الدفع المفضلة:
+              {/* Coin Value Summary + User ID Card */}
+              <div className="p-4 rounded-2xl bg-gradient-to-br from-amber-500/15 via-[#1a132b] to-[#120d1f] border border-amber-400/35 text-right space-y-2">
+                <div className="flex items-center justify-between">
+                  <button
+                    onClick={handleCopyUserCode}
+                    className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-amber-400/15 border border-amber-400/40 text-amber-200 text-xs font-mono font-bold"
+                  >
+                    {copiedId ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                    <span>ID: {currentUser.userCode}</span>
+                  </button>
+                  <div className="text-xs font-black text-amber-200">رصيد الكوينزات الحالي في حسابك</div>
                 </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {[
-                    { id: 'Apple Pay / Mada', label: 'Apple Pay / مدى', icon: '' },
-                    { id: 'Visa / MasterCard', label: 'بطاقة بنكية Visa', icon: '💳' },
-                    { id: 'Vodafone / STC Pay', label: 'فودافون / STC Pay', icon: '📱' },
-                    { id: 'USDT / Binance', label: 'عملات رقمية USDT', icon: '🪙' },
-                    { id: 'Google Play', label: 'رصيد Google Play', icon: '▶️' },
-                    { id: 'Official Agent', label: 'وكيل شحن معتمد', icon: '⭐' },
-                  ].map((method) => (
+                <div className="text-3xl font-mono font-black text-amber-300">
+                  {currentUser.coins.toLocaleString()} <span className="text-xl">🪙</span>
+                </div>
+                <p className="text-[11px] text-slate-300 leading-relaxed">
+                  يتم شحن الكوينزات مباشرة لحسابك عن طريق وكالات الشحن المعتمدة عبر رقم الـ ID الخاص بك.
+                </p>
+              </div>
+
+              {/* Assigned Recharge Agency Terminal (Only appears if Admin opened an agency on this account ID) */}
+              {activeAgency ? (
+                <div className="p-4 rounded-2xl bg-gradient-to-br from-teal-950/60 via-[#101c28] to-[#0c141d] border-2 border-teal-400/50 space-y-4 text-right shadow-lg">
+                  <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-3">
                     <button
-                      key={method.id}
+                      type="button"
                       onClick={() => {
-                        setSelectedPaymentMethod(method.id);
-                        if (method.id === 'Official Agent') {
-                          onClose();
-                          setCurrentView('agent_portal');
-                        }
+                        onClose();
+                        setCurrentView('agent_portal');
                       }}
-                      className={`p-2 rounded-2xl border text-center flex flex-col items-center justify-center gap-0.5 transition-all ${
-                        selectedPaymentMethod === method.id
-                          ? 'bg-amber-500/20 border-amber-400 text-amber-200 scale-[1.02] shadow-md'
-                          : 'bg-white/5 border-white/10 text-stone-300 hover:bg-white/10'
-                      }`}
+                      className="px-3 py-1.5 rounded-xl bg-teal-500/20 hover:bg-teal-500/30 border border-teal-400/40 text-teal-200 text-[11px] font-black transition-colors"
                     >
-                      <span className="text-lg">{method.icon}</span>
-                      <span className="text-[10px] font-black leading-tight">{method.label}</span>
+                      بوابة الوكالة الكاملة
                     </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Recharge Packages Grid */}
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <span className="text-[10px] text-emerald-400 font-black">
-                    ⚡ تسليم فوري + نقاط VIP مجانية
-                  </span>
-                  <span className="text-xs font-black text-amber-200">
-                    2. اختر باقة شحن الكوينزات:
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {RECHARGE_PACKAGES.map((pkg, idx) => {
-                    const isSelected = customNumVal === 0 && selectedPackage.coins === pkg.coins;
-                    return (
-                      <button
-                        key={idx}
-                        onClick={() => {
-                          setSelectedPackage(pkg);
-                          setCustomCoinsAmount('');
-                        }}
-                        className={`relative p-3 rounded-2xl border text-center flex flex-col items-center justify-between transition-all ${
-                          isSelected
-                            ? 'bg-gradient-to-b from-amber-500/25 to-amber-900/30 border-2 border-amber-400 scale-[1.02] shadow-lg'
-                            : 'bg-white/5 border-white/10 hover:border-amber-400/40'
-                        }`}
-                      >
-                        {pkg.popular && (
-                          <span className="absolute -top-2 inset-x-0 mx-auto w-fit px-2 py-0.2 rounded-full bg-gradient-to-r from-rose-500 to-amber-500 text-white font-black text-[9px] shadow">
-                            الأكثر مبيعاً 🔥
-                          </span>
-                        )}
-
-                        <div className="flex items-center gap-1 mt-1">
-                          <span className="text-lg">🪙</span>
-                          <span className="text-base font-mono font-black text-amber-300">
-                            {pkg.coins.toLocaleString()}
-                          </span>
+                    <div className="flex items-center gap-2">
+                      <div>
+                        <div className="text-sm font-black text-teal-200 flex items-center justify-end gap-1.5">
+                          <span>{activeAgency.name}</span>
+                          <Store className="w-4 h-4 text-teal-400" />
                         </div>
-
-                        {pkg.bonus > 0 ? (
-                          <span className="text-[10px] font-black text-emerald-400 bg-emerald-500/10 px-2 py-0.2 rounded-full mt-1">
-                            +{pkg.bonus.toLocaleString()} مجاناً
-                          </span>
-                        ) : (
-                          <span className="text-[10px] text-stone-400 mt-1">باقة أساسية</span>
-                        )}
-
-                        <div className="w-full mt-2 pt-1.5 border-t border-white/10 font-mono font-black text-xs text-white">
-                          ${pkg.priceUSD} USD
+                        <div className="text-[11px] font-mono text-slate-400">
+                          {activeAgency.agentCode} · عمولة {activeAgency.commissionRate}%
                         </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
+                      </div>
+                    </div>
+                  </div>
 
-              {/* Custom Coin Amount Input + Promo Code Row */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {/* Custom Coins Input */}
-                <div className="p-2.5 rounded-2xl bg-white/5 border border-white/10 text-right">
-                  <label className="block text-[10px] font-bold text-amber-200 mb-1">
-                    أو أدخل كمية كوينز مخصصة (+15% بونص إضافي):
-                  </label>
-                  <input
-                    type="number"
-                    min="100"
-                    step="500"
-                    value={customCoinsAmount}
-                    onChange={(e) => setCustomCoinsAmount(e.target.value)}
-                    placeholder="مثال: 50000 كوينز..."
-                    className="w-full bg-black/50 border border-amber-400/40 rounded-xl px-3 py-1.5 text-xs font-mono text-white text-right focus:outline-none focus:border-amber-400"
-                  />
-                </div>
+                  {myAgencies.length > 1 && (
+                    <select
+                      value={activeAgency.id}
+                      onChange={(e) => setSelectedAgencyId(e.target.value)}
+                      className="w-full bg-black/50 border border-teal-400/40 rounded-xl px-3 py-2 text-xs text-white focus:outline-none"
+                    >
+                      {myAgencies.map((ag) => (
+                        <option key={ag.id} value={ag.id}>
+                          {ag.name} ({ag.balanceCoins.toLocaleString()} كوينز)
+                        </option>
+                      ))}
+                    </select>
+                  )}
 
-                {/* Instant Promo / Gift Code */}
-                <form
-                  onSubmit={handleRedeemCode}
-                  className="p-2.5 rounded-2xl bg-white/5 border border-white/10 text-right"
-                >
-                  <label className="block text-[10px] font-bold text-teal-300 mb-1">
-                    لديك كود هدية أو قسيمة شحن؟ (جرب VIP2026):
-                  </label>
-                  <div className="flex items-center gap-1.5">
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="p-3 rounded-xl bg-black/40 border border-white/10">
+                      <div className="text-[10px] text-slate-400">رصيد وكالة الشحن المتاح</div>
+                      <div className="text-lg font-mono font-black text-teal-300 mt-0.5">
+                        {activeAgency.balanceCoins.toLocaleString()} 🪙
+                      </div>
+                    </div>
+                    <div className="p-3 rounded-xl bg-black/40 border border-white/10">
+                      <div className="text-[10px] text-slate-400">إجمالي ما تم شحنه</div>
+                      <div className="text-lg font-mono font-black text-amber-300 mt-0.5">
+                        {activeAgency.totalRechargedCoins.toLocaleString()} 🪙
+                      </div>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleAgencyRecharge} className="space-y-3">
+                    <div>
+                      <label className="block text-xs font-bold text-slate-200 mb-1">
+                        رقم ID المستخدم المستلم للشحن:
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={targetUserCode}
+                        onChange={(e) => setTargetUserCode(e.target.value)}
+                        placeholder="أدخل ID المستخدم داخل التطبيق..."
+                        className="w-full bg-black/50 border border-teal-400/40 rounded-xl px-3.5 py-2.5 text-sm font-mono text-white text-right focus:outline-none focus:border-teal-300"
+                      />
+                      {matchedTargetUser ? (
+                        <div className="mt-2 p-2.5 rounded-xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-mono text-emerald-300 font-bold">
+                            الرصيد الحالي: {matchedTargetUser.coins.toLocaleString()} 🪙
+                          </span>
+                          <div className="flex items-center gap-2">
+                            <div className="text-right">
+                              <div className="text-xs font-black text-white flex items-center justify-end gap-1">
+                                <span>{matchedTargetUser.displayName}</span>
+                                <UserCheck className="w-3.5 h-3.5 text-emerald-400" />
+                              </div>
+                              <div className="text-[10px] font-mono text-amber-300">
+                                ID: {matchedTargetUser.userCode}
+                              </div>
+                            </div>
+                            <img
+                              src={matchedTargetUser.avatar}
+                              alt={matchedTargetUser.displayName}
+                              className="w-9 h-9 rounded-full object-cover ring-2 ring-emerald-400/60"
+                            />
+                          </div>
+                        </div>
+                      ) : targetUserCode.trim().length > 0 ? (
+                        <div className="mt-1 text-[11px] text-rose-400 font-bold">
+                          لا يوجد مستخدم مسجل بهذا الـ ID
+                        </div>
+                      ) : null}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-slate-200 mb-1">
+                        كمية الكوينز المراد شحنها:
+                      </label>
+                      <div className="grid grid-cols-4 gap-1.5 mb-2">
+                        {[10000, 50000, 100000, 500000].map((amt) => (
+                          <button
+                            key={amt}
+                            type="button"
+                            onClick={() => setAgencyChargeAmount(amt)}
+                            className={`py-1.5 rounded-xl text-[11px] font-mono font-black border transition-all ${
+                              agencyChargeAmount === amt
+                                ? 'bg-teal-400 text-slate-950 border-teal-300'
+                                : 'bg-white/5 text-slate-200 border-white/10'
+                            }`}
+                          >
+                            {amt >= 1000 ? `${amt / 1000}K` : amt}
+                          </button>
+                        ))}
+                      </div>
+                      <input
+                        type="number"
+                        min={1}
+                        max={activeAgency.balanceCoins}
+                        value={agencyChargeAmount}
+                        onChange={(e) => setAgencyChargeAmount(Math.max(0, Number(e.target.value)))}
+                        className="w-full bg-black/50 border border-teal-400/40 rounded-xl px-3.5 py-2.5 text-sm font-mono font-black text-amber-300 text-right focus:outline-none"
+                      />
+                    </div>
+
                     <button
                       type="submit"
-                      className="px-3 py-1.5 rounded-xl bg-teal-500 text-slate-950 font-black text-xs shrink-0"
+                      disabled={!matchedTargetUser || agencyChargeAmount <= 0 || activeAgency.balanceCoins < agencyChargeAmount}
+                      className="w-full py-3 rounded-2xl bg-gradient-to-r from-teal-400 to-emerald-500 disabled:opacity-40 text-slate-950 font-black text-sm shadow-lg flex items-center justify-center gap-2 active:scale-95 transition-transform"
                     >
-                      تفعيل
+                      <Send className="w-4 h-4" />
+                      <span>شحن {agencyChargeAmount.toLocaleString()} كوينز للمستخدم الآن</span>
                     </button>
-                    <input
-                      type="text"
-                      value={promoCode}
-                      onChange={(e) => setPromoCode(e.target.value)}
-                      placeholder="أدخل الكود هنا..."
-                      className="w-full bg-black/50 border border-teal-400/40 rounded-xl px-3 py-1.5 text-xs text-white text-right focus:outline-none"
-                    />
-                  </div>
-                </form>
-              </div>
-
-              {/* Sticky Checkout Confirmation Bar */}
-              <div className="p-3.5 rounded-2xl bg-gradient-to-r from-amber-950/90 via-stone-900 to-amber-950/90 border-2 border-amber-400/80 flex items-center justify-between gap-3 shadow-xl">
-                <button
-                  onClick={handleRecharge}
-                  className="px-5 py-3 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-400 to-orange-500 text-slate-950 font-black text-xs sm:text-sm shadow-[0_0_20px_rgba(251,191,36,0.5)] active:scale-95 transition-transform shrink-0"
-                >
-                  شراء وتأكيد الشحن (${effectivePriceUSD})
-                </button>
-
-                <div className="text-right">
-                  <div className="text-[10px] text-stone-300">إجمالي ما ستحصل عليه فوراً:</div>
-                  <div className="text-base sm:text-lg font-mono font-black text-amber-300">
-                    {effectiveCoins.toLocaleString()} 🪙
-                  </div>
+                  </form>
                 </div>
-              </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-white/[0.03] border border-white/10 text-center space-y-2">
+                  <div className="text-2xl">🏦</div>
+                  <div className="text-xs font-bold text-slate-200">
+                    لا توجد وكالة شحن مفعّلة على حسابك حالياً
+                  </div>
+                  <p className="text-[11px] text-slate-400 leading-relaxed">
+                    يمكن لإدارة التطبيق فتح وكالة شحن مرتبطة برقم الـ ID الخاص بك ({currentUser.userCode})، وعند تفعيلها ستظهر لك لوحة الشحن هنا مباشرة.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 
@@ -432,7 +453,6 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
                 <Sparkles className="w-5 h-5 text-fuchsia-400 shrink-0" />
               </div>
 
-              {/* Quick Exchange Presets */}
               <div className="grid grid-cols-4 gap-2">
                 {[500, 1000, 5000, 25000].map((preset) => (
                   <button
@@ -498,7 +518,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
             <div className="space-y-4 text-right">
               <div className="p-3.5 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-xs text-emerald-200 flex items-center justify-end gap-2">
                 <span>
-                  سحب أرباح المضيفين والوكالات نقداً بالدولار عبر التحويل البنكي أو USDT أو المحافظ الإلكترونية.
+                  سحب أرباح المضيفين والوكالات نقداً عبر التحويل البنكي أو المحافظ المعتمدة.
                 </span>
                 <Shield className="w-5 h-5 text-emerald-400 shrink-0" />
               </div>
@@ -523,13 +543,13 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
 
                 <div>
                   <label className="block text-xs font-bold text-stone-300 mb-1">
-                    بيانات الاستلام (رقم IBAN البنكي / رقم فودافون كاش / عنوان محفظة USDT TRC20):
+                    بيانات الاستلام:
                   </label>
                   <textarea
                     rows={2}
                     value={bankInfo}
                     onChange={(e) => setBankInfo(e.target.value)}
-                    placeholder="اكتب تفاصيل حسابك البنكي أو رقم المحفظة والاسم بالكامل..."
+                    placeholder="اكتب تفاصيل الحساب أو المحفظة والاسم بالكامل..."
                     className="w-full bg-black/50 border border-white/15 rounded-2xl p-3 text-xs text-white text-right focus:outline-none focus:border-emerald-400"
                   />
                 </div>

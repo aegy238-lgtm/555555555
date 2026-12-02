@@ -325,13 +325,15 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'id', 'agentCode', 'name', 'phone', 'avatar', 'balanceCoins',
           'totalRechargedCoins', 'totalOperations', 'commissionEarnedCoins',
-          'commissionRate', 'status', 'serverUpdatedAt'
+          'commissionRate', 'status', 'ownerUserId', 'ownerUserCode', 'serverUpdatedAt'
         ])
         && isValidId(data.id)
         && isStringMax(data.agentCode, 32)
         && isStringMax(data.name, 120)
         && isOptionalStringMax(data, 'phone', 40)
         && isOptionalStringMax(data, 'avatar', 2048)
+        && isOptionalStringMax(data, 'ownerUserId', 128)
+        && isOptionalStringMax(data, 'ownerUserCode', 32)
         && data.balanceCoins is number && data.balanceCoins >= 0
         && data.status in ['active', 'paused']
         && data.serverUpdatedAt == request.time;
@@ -371,6 +373,23 @@ service cloud.firestore {
           && isOptionalStringMax(data, 'giftImageUrl', 180000)
           && data.amountWon is number && data.amountWon >= 0
           && data.createdAt is number
+        ) || (
+          settingId == 'gamesConfig'
+          && data.keys().hasAll(['games', 'serverUpdatedAt'])
+          && data.keys().hasOnly(['games', 'updatedAt', 'serverUpdatedAt'])
+          && data.games is list
+          && data.games.size() <= 30
+          && (data.games.size() == 0 || data.games[0] is map)
+          && isOptionalStringMax(data, 'updatedAt', 64)
+        ) || (
+          settingId == 'rocketConfig'
+          && data.keys().hasAll(['levels', 'serverUpdatedAt'])
+          && data.keys().hasOnly(['levels', 'updatedAt', 'serverUpdatedAt'])
+          && data.levels is list
+          && data.levels.size() >= 1
+          && data.levels.size() <= 10
+          && data.levels[0] is map
+          && isOptionalStringMax(data, 'updatedAt', 64)
         )
       );
     }
@@ -554,22 +573,34 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(agencyId) && isAdmin();
     }
 
-    // 8. Recharge Agents (Read for signed-in; Write for Verified Admin)
+    // 8. Recharge Agents (Read for signed-in; Write for Verified Admin or Assigned Owner Deduction)
     match /agents/{agentId} {
       allow get: if isSignedIn() && isValidId(agentId);
       allow list: if isSignedIn() && resource.data.status in ['active', 'paused'];
       allow create: if isSignedIn() && isValidId(agentId) && isValidAgent(incoming()) && isAdmin();
-      allow update: if isSignedIn() && isValidId(agentId) && isValidAgent(incoming()) && isAdmin()
-        && incoming().id == existing().id;
+      allow update: if isSignedIn() && isValidId(agentId) && isValidAgent(incoming())
+        && incoming().id == existing().id
+        && (
+          isAdmin()
+          || (
+            isVerifiedUser()
+            && 'ownerUserId' in existing()
+            && existing().ownerUserId == request.auth.uid
+            && incoming().ownerUserId == existing().ownerUserId
+            && incoming().agentCode == existing().agentCode
+            && incoming().status == existing().status
+            && incoming().balanceCoins <= existing().balanceCoins
+          )
+        );
       allow delete: if isSignedIn() && isValidId(agentId) && isAdmin();
     }
 
-    // 9. Global App Settings (Lucky Gift Odds, Voice Config, Jackpot Ticker)
+    // 9. Global App Settings (Lucky Gift Odds, Voice Config, Jackpot Ticker, Betting Games Config, Rocket Config)
     match /appSettings/{settingId} {
-      allow get: if isValidId(settingId) && settingId in ['luckyConfig', 'agoraConfig', 'jackpot'];
+      allow get: if isValidId(settingId) && settingId in ['luckyConfig', 'agoraConfig', 'jackpot', 'gamesConfig', 'rocketConfig'];
       allow list: if false;
       allow create, update: if isVerifiedUser() && isValidId(settingId)
-        && settingId in ['luckyConfig', 'agoraConfig', 'jackpot']
+        && settingId in ['luckyConfig', 'agoraConfig', 'jackpot', 'gamesConfig', 'rocketConfig']
         && isValidAppSetting(settingId, incoming())
         && (isAdmin() || settingId == 'jackpot');
       allow delete: if isSignedIn() && isValidId(settingId) && isAdmin();

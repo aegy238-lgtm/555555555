@@ -2,6 +2,7 @@ import {
   Agency,
   GiftItem,
   RechargeAgent,
+  RocketLevelConfig,
   RoomBackground,
   RoomSeat,
   StaffMember,
@@ -306,3 +307,46 @@ export const INITIAL_AGENCIES: Agency[] = [];
 export const INITIAL_AGENTS: RechargeAgent[] = [];
 export const INITIAL_STAFF: StaffMember[] = [];
 export const INITIAL_TRANSACTIONS: Transaction[] = [];
+
+export const DEFAULT_ROCKET_LEVELS: RocketLevelConfig[] = [
+  {
+    level: 1,
+    nameAr: 'صاروخ الفضة',
+    icon: '🚀',
+    targetCoins: 10000,
+    rewardCoins: 5000,
+    accent: 'from-sky-400 to-indigo-500',
+  },
+  {
+    level: 2,
+    nameAr: 'صاروخ الذهب',
+    icon: '🛸',
+    targetCoins: 25000,
+    rewardCoins: 15000,
+    accent: 'from-amber-400 to-orange-500',
+  },
+  {
+    level: 3,
+    nameAr: 'صاروخ الألماس',
+    icon: '☄️',
+    targetCoins: 50000,
+    rewardCoins: 35000,
+    accent: 'from-violet-400 to-indigo-600',
+  },
+  {
+    level: 4,
+    nameAr: 'صاروخ المجرة',
+    icon: '🌌',
+    targetCoins: 100000,
+    rewardCoins: 75000,
+    accent: 'from-rose-400 to-purple-600',
+  },
+  {
+    level: 5,
+    nameAr: 'الصاروخ الإمبراطوري',
+    icon: '👑',
+    targetCoins: 250000,
+    rewardCoins: 200000,
+    accent: 'from-amber-300 to-red-600',
+  },
+];

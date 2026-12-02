@@ -144,6 +144,15 @@ export interface LuckyGiftConfig {
   megaComboThreshold: number; // Default 1,000,000 coins
 }
 
+export interface RocketLevelConfig {
+  level: number; // 1..5
+  nameAr: string;
+  icon: string;
+  targetCoins: number;
+  rewardCoins: number;
+  accent: string;
+}
+
 export interface GlobalJackpotBannerState {
   id: string;
   winnerName: string;
@@ -215,7 +224,9 @@ export interface Transaction {
     | 'withdrawal'
     | 'agent_recharge_payout'
     | 'agency_commission'
-    | 'admin_adjustment';
+    | 'admin_adjustment'
+    | 'game_bet'
+    | 'game_win';
   coinsDelta: number;
   diamondsDelta: number;
   details: string;
@@ -253,6 +264,20 @@ export interface RechargeAgent {
   commissionEarnedCoins: number;
   commissionRate: number; // e.g. 5 (%)
   status: 'active' | 'paused';
+  ownerUserId?: string;
+  ownerUserCode?: string;
+}
+
+export interface BettingGameConfig {
+  id: string;
+  nameAr: string;
+  nameEn?: string;
+  coverUrl?: string;
+  winRatePercent: number; // 0-100 single slider controlled by admin
+  enabled: boolean;
+  engine: 'fruit_wheel_77';
+  createdAt?: string;
+  updatedAt?: string;
 }
 
 export interface RoomChatMessage {

@@ -174,13 +174,13 @@ export const GameCenterScreen: React.FC = () => {
           <div className="rounded-3xl p-4 sm:p-5 bg-gradient-to-l from-[#12182b] to-[#0e1320] border border-amber-400/20 flex items-center justify-between gap-4 shadow-xl">
             <div className="text-right space-y-1">
               <h2 className="text-base sm:text-lg font-black text-amber-300">
-                مركز الألعاب التفاعلية الملكي
+                ألعاب الرهان التفاعلية الملكية
               </h2>
               <p className="text-xs sm:text-sm text-slate-300">
-                6 أنظمة لعب متكاملة: صاروخ الانفجار، الأسد الجشع، ركلات الترجيح، التنين والنمر، صيد القروش، وبرق زيوس.
+                عجلة الفواكه 77 المباشرة مع مضاعفات فورية ومكافآت عملات حقيقية داخل الغرف.
               </p>
             </div>
-            <span className="text-4xl shrink-0">🎮</span>
+            <span className="text-4xl shrink-0">🎰</span>
           </div>
 
           <InteractiveGamesHub

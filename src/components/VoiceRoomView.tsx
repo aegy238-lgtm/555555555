@@ -96,6 +96,7 @@ interface SubtleGiftGlide {
   seatIndex: number;
   giftIcon: string;
   giftImageUrl?: string;
+  isLucky?: boolean;
   targetX: number;
   targetY: number;
   phase: 'start' | 'flying';
@@ -263,6 +264,8 @@ export const VoiceRoomView: React.FC = () => {
     activeRoom,
     currentUser,
     leaveRoom,
+    deleteVoiceRoom,
+    rocketLevels,
     takeSeat,
     leaveSeat,
     toggleMic,
@@ -330,6 +333,7 @@ export const VoiceRoomView: React.FC = () => {
   const [isLockedDraft, setIsLockedDraft] = useState<boolean>(Boolean(activeRoom?.isLocked));
   const [modSearchQuery, setModSearchQuery] = useState<string>('');
   const [settingsFeedback, setSettingsFeedback] = useState<string | null>(null);
+  const [confirmDeleteRoom, setConfirmDeleteRoom] = useState(false);
   const [isRoomSoundMuted, setIsRoomSoundMuted] = useState(false);
   const [agoraVolumes, setAgoraVolumes] = useState<Record<string, number>>({});
   const [agoraLiveMicActive, setAgoraLiveMicActive] = useState(false);
@@ -360,9 +364,9 @@ export const VoiceRoomView: React.FC = () => {
   // =========================================================================
   const [giftComboTrack, setGiftComboTrack] = useState<GiftComboTrackItem[]>([]);
   const [subtleGlides, setSubtleGlides] = useState<SubtleGiftGlide[]>([]);
-  const [seatPulseMap, setSeatPulseMap] = useState<Record<number, { icon: string; count: number }>>(
-    {}
-  );
+  const [seatPulseMap, setSeatPulseMap] = useState<
+    Record<number, { icon: string; giftImageUrl?: string; count: number; isLucky?: boolean }>
+  >({});
   const [luxuryNotice, setLuxuryNotice] = useState<LuxuryTopNotice | null>(null);
 
   // 2-Second Quick Combo Button
@@ -494,12 +498,39 @@ export const VoiceRoomView: React.FC = () => {
     return () => clearInterval(timer);
   }, [giftComboTrack.length]);
 
+  // Support Phone Hardware Back Button inside room bottom drawers
+  useEffect(() => {
+    if (activeBottomDrawer !== 'none') {
+      window.dispatchEvent(new CustomEvent('auravoice:layer-opened'));
+    } else {
+      setConfirmDeleteRoom(false);
+    }
+  }, [activeBottomDrawer]);
+
+  useEffect(() => {
+    const onBack = (e: Event) => {
+      if (activeBottomDrawer !== 'none') {
+        e.preventDefault();
+        setActiveBottomDrawer('none');
+      }
+    };
+    window.addEventListener('auravoice:back', onBack);
+    return () => window.removeEventListener('auravoice:back', onBack);
+  }, [activeBottomDrawer]);
+
   // Sync external gift throws (e.g. GiftModal / BackpackModal) to full-room stage overlay
   useEffect(() => {
     if (!flyingGift || flyingGift.id === lastHandledFlyingIdRef.current) return;
     lastHandledFlyingIdRef.current = flyingGift.id;
     // Skip if executeGiftThrow just triggered this exact gift locally (< 300ms ago)
     if (Date.now() - lastLocalGiftThrowTsRef.current < 300) return;
+
+    const isExternalLucky = Boolean(
+      flyingGift.gift.isLucky ||
+        flyingGift.gift.category === 'lucky' ||
+        flyingGift.gift.animationType === 'lollipop_matrix'
+    );
+    if (isExternalLucky) return;
 
     const stageMedia = resolveGiftStageMedia(flyingGift.gift);
     if (!stageMedia.mediaUrl) return;
@@ -838,10 +869,23 @@ export const VoiceRoomView: React.FC = () => {
     ).padStart(2, '0')}`;
   };
 
+  const dynamicRocketTiers: RocketTierConfig[] = ROCKET_TIERS.map((base) => {
+    const configured = rocketLevels.find((l) => l.level === base.level);
+    return configured
+      ? {
+          ...base,
+          nameAr: configured.nameAr || base.nameAr,
+          icon: configured.icon || base.icon,
+          targetCoins: Math.max(100, configured.targetCoins),
+          rewardCoins: Math.max(0, configured.rewardCoins),
+        }
+      : base;
+  });
+
   const currentRocketTier =
-    ROCKET_TIERS.find((t) => t.level === rocketLevel) || ROCKET_TIERS[0];
+    dynamicRocketTiers.find((t) => t.level === rocketLevel) || dynamicRocketTiers[0];
   const previewRocketTier =
-    ROCKET_TIERS.find((t) => t.level === previewRocketLevel) || currentRocketTier;
+    dynamicRocketTiers.find((t) => t.level === previewRocketLevel) || currentRocketTier;
   const rocketProgressPercent = isRocketLocked24h
     ? 100
     : Math.min(100, Math.round((rocketCurrentSupport / currentRocketTier.targetCoins) * 100));
@@ -1099,7 +1143,12 @@ export const VoiceRoomView: React.FC = () => {
   // =========================================================================
   // SUBTLE GIFT GLIDE TO TARGET MIC (Clean & Realistic, Zero Screen Clutter)
   // =========================================================================
-  const triggerSubtleGiftGlide = (gift: GiftItem, targetSeats: number[], count: number) => {
+  const triggerSubtleGiftGlide = (
+    gift: GiftItem,
+    targetSeats: number[],
+    count: number,
+    isLuckyGift = false
+  ) => {
     const batchId = `glide_${Date.now()}_${Math.random()}`;
     const items: SubtleGiftGlide[] = targetSeats.map((seatIdx) => {
       const { targetX, targetY } = getSeatCoords(seatIdx);
@@ -1108,6 +1157,7 @@ export const VoiceRoomView: React.FC = () => {
         seatIndex: seatIdx,
         giftIcon: gift.icon,
         giftImageUrl: gift.imageUrl,
+        isLucky: isLuckyGift,
         targetX,
         targetY,
         phase: 'start',
@@ -1127,11 +1177,16 @@ export const VoiceRoomView: React.FC = () => {
     setTimeout(() => {
       setSubtleGlides((prev) => prev.filter((p) => !p.id.startsWith(batchId)));
 
-      // Soft golden halo pulse on target seat(s)
+      // Soft golden halo pulse on target seat(s) (edge-free for lucky gifts)
       setSeatPulseMap((prev) => {
         const next = { ...prev };
         targetSeats.forEach((sIdx) => {
-          next[sIdx] = { icon: gift.icon, count };
+          next[sIdx] = {
+            icon: gift.icon,
+            giftImageUrl: gift.imageUrl,
+            count,
+            isLucky: isLuckyGift,
+          };
         });
         return next;
       });
@@ -1203,18 +1258,25 @@ export const VoiceRoomView: React.FC = () => {
       now,
     } = params;
 
-    // 1. Subtle single gift glide to target mic(s)
+    const isGiftLucky = Boolean(
+      isLucky ||
+        gift.isLucky ||
+        gift.category === 'lucky' ||
+        gift.animationType === 'lollipop_matrix'
+    );
+
+    // 1. Subtle single gift glide directly onto target mic(s)
     if (targetSeats.length > 0) {
-      triggerSubtleGiftGlide(gift, targetSeats, count);
+      triggerSubtleGiftGlide(gift, targetSeats, count, isGiftLucky);
     }
 
-    // 1b. Play full-room transparent stage gift overlay (VAP / MP4 / WebM / APNG / GIF / WebP / PNG)
+    // 1b. Play full-room transparent stage gift overlay ONLY for non-lucky gifts
     const pulseKey = ++stagePulseCounterRef.current;
     if (gift.soundUrl) {
       sound.preloadAudioUrl(gift.soundUrl);
     }
     const stageMedia = resolveGiftStageMedia(gift);
-    if (stageMedia.mediaUrl) {
+    if (!isGiftLucky && stageMedia.mediaUrl) {
       const mediaUrl = stageMedia.mediaUrl;
       setActiveStageGift((prev) => {
         if (prev && prev.mediaUrl === mediaUrl) {
@@ -1260,7 +1322,7 @@ export const VoiceRoomView: React.FC = () => {
         giftImageUrl: gift.imageUrl,
         countPerHit: count,
         comboHits: existingIdx >= 0 ? prev[existingIdx].comboHits + 1 : comboHits,
-        isLucky,
+        isLucky: isGiftLucky,
         luckyMultiplier,
         luckyWinCoins,
         updatedAt: now,
@@ -1273,8 +1335,8 @@ export const VoiceRoomView: React.FC = () => {
       return [...prev.slice(-1), updatedItem];
     });
 
-    // 3. Only ultra-luxury gifts (>= 50,000 coins) get a sleek top marquee strip
-    if (gift.coinPrice >= 50000) {
+    // 3. Only ultra-luxury non-lucky gifts (>= 50,000 coins) get a top marquee strip
+    if (!isGiftLucky && gift.coinPrice >= 50000) {
       setLuxuryNotice({
         id: `lux_${now}`,
         senderName,
@@ -1872,22 +1934,29 @@ export const VoiceRoomView: React.FC = () => {
                 position: 'absolute',
                 left: glide.phase === 'start' ? '14%' : `${glide.targetX}%`,
                 top: glide.phase === 'start' ? '92%' : `${glide.targetY}%`,
-                transform:
-                  glide.phase === 'start'
-                    ? 'translate(-50%, -50%) scale(0.75)'
-                    : 'translate(-50%, -50%) scale(1.1)',
-                opacity: glide.phase === 'start' ? 0.95 : 0.85,
+                transform: glide.isLucky
+                  ? glide.phase === 'start'
+                    ? 'translate(-50%, -50%) scale(0.7)'
+                    : 'translate(-50%, -50%) scale(0.95)'
+                  : glide.phase === 'start'
+                  ? 'translate(-50%, -50%) scale(0.75)'
+                  : 'translate(-50%, -50%) scale(1.1)',
+                opacity: glide.phase === 'start' ? 0.95 : 0.9,
                 transition:
                   'left 440ms cubic-bezier(0.16, 1, 0.3, 1), top 440ms cubic-bezier(0.16, 1, 0.3, 1), transform 440ms ease-out',
               }}
-              className="w-10 h-10 rounded-full bg-slate-950/70 backdrop-blur-sm border border-amber-400/50 flex items-center justify-center text-xl shadow-lg overflow-hidden"
+              className={
+                glide.isLucky
+                  ? 'w-7 h-7 bg-transparent border-0 shadow-none flex items-center justify-center text-lg'
+                  : 'w-10 h-10 rounded-full bg-slate-950/70 backdrop-blur-sm border border-amber-400/50 flex items-center justify-center text-xl shadow-lg overflow-hidden'
+              }
             >
               {glide.giftImageUrl ? (
                 <img
                   src={glide.giftImageUrl}
                   alt=""
                   referrerPolicy="no-referrer"
-                  className="w-7 h-7 object-contain"
+                  className={glide.isLucky ? 'w-7 h-7 object-contain' : 'w-7 h-7 object-contain'}
                 />
               ) : (
                 glide.giftIcon
@@ -2133,7 +2202,7 @@ export const VoiceRoomView: React.FC = () => {
               </button>
 
               <button
-                onClick={leaveRoom}
+                onClick={() => leaveRoom({ keepOpen: true })}
                 className="w-9 h-9 rounded-xl bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-slate-200 hover:bg-white/10 transition-colors"
                 title="تصغير الغرفة"
               >
@@ -2141,7 +2210,7 @@ export const VoiceRoomView: React.FC = () => {
               </button>
 
               <button
-                onClick={leaveRoom}
+                onClick={() => leaveRoom()}
                 className="w-9 h-9 rounded-xl bg-black/35 backdrop-blur-md border border-white/10 flex items-center justify-center text-slate-200 hover:bg-rose-600/80 hover:border-rose-500/50 transition-colors"
                 title="خروج من الغرفة"
               >
@@ -2310,11 +2379,27 @@ export const VoiceRoomView: React.FC = () => {
                     </div>
                   )}
 
-                  {/* Subtle Gift Arrival Pulse (No explosion clutter) */}
+                  {/* Subtle Gift Arrival Pulse (Small & edge-free for lucky gifts) */}
                   {seatPulse && (
-                    <div className="absolute -top-3 z-30 px-2 py-0.5 rounded-lg bg-slate-950/90 border border-amber-400/60 text-xs font-mono tabular-nums text-amber-300 shadow-lg animate-combo-pop pointer-events-none">
-                      {seatPulse.icon} +{seatPulse.count}
-                    </div>
+                    seatPulse.isLucky ? (
+                      <div className="absolute -top-3 z-30 flex items-center gap-0.5 text-[11px] font-mono tabular-nums font-black text-amber-300 animate-combo-pop pointer-events-none">
+                        {seatPulse.giftImageUrl ? (
+                          <img
+                            src={seatPulse.giftImageUrl}
+                            alt=""
+                            referrerPolicy="no-referrer"
+                            className="w-5 h-5 object-contain"
+                          />
+                        ) : (
+                          <span className="text-sm leading-none">{seatPulse.icon}</span>
+                        )}
+                        <span>+{seatPulse.count}</span>
+                      </div>
+                    ) : (
+                      <div className="absolute -top-3 z-30 px-2 py-0.5 rounded-lg bg-slate-950/90 border border-amber-400/60 text-xs font-mono tabular-nums text-amber-300 shadow-lg animate-combo-pop pointer-events-none">
+                        {seatPulse.icon} +{seatPulse.count}
+                      </div>
+                    )
                   )}
 
                   {/* Circular Seat Pod — Large clean stage when wearing frame, no mic/rim peeking behind */}
@@ -2330,8 +2415,8 @@ export const VoiceRoomView: React.FC = () => {
                       </>
                     )}
 
-                    {/* Subtle Gift Receive Ring */}
-                    {seatPulse && (
+                    {/* Subtle Gift Receive Ring (Skipped for lucky gifts so mic stays borderless) */}
+                    {seatPulse && !seatPulse.isLucky && (
                       <span className="absolute inset-0 rounded-full border-2 border-amber-400/80 transition-opacity pointer-events-none z-10" />
                     )}
 
@@ -3034,7 +3119,7 @@ export const VoiceRoomView: React.FC = () => {
                             url={g.imageUrl || g.videoUrl}
                             preferVideo={!g.imageUrl && Boolean(g.videoUrl)}
                             alt={g.nameAr}
-                            className="w-10 h-10 object-contain my-1 rounded-lg"
+                            className={isLucky ? 'w-10 h-10 object-contain my-1' : 'w-10 h-10 object-contain my-1 rounded-lg'}
                             fallback={<div className="text-3xl my-1">{g.icon}</div>}
                           />
                         ) : (
@@ -3535,6 +3620,43 @@ export const VoiceRoomView: React.FC = () => {
                       </button>
                     </div>
                   )}
+
+                  {isOwner && (
+                    <div className="pt-2 border-t border-white/10">
+                      {!confirmDeleteRoom ? (
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeleteRoom(true)}
+                          className="w-full h-10 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>حذف الغرفة نهائياً من الواجهة</span>
+                        </button>
+                      ) : (
+                        <div className="p-3 rounded-2xl bg-rose-950/60 border border-rose-500/50 space-y-2">
+                          <p className="text-[11px] font-bold text-rose-200">
+                            هل أنت متأكد من حذف الغرفة؟ سيتم إغلاقها وإزالتها نهائياً من الواجهة الخارجية.
+                          </p>
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteRoom(false)}
+                              className="h-9 px-3 rounded-xl bg-white/10 text-slate-200 text-xs font-bold"
+                            >
+                              إلغاء
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => deleteVoiceRoom(activeRoom.id)}
+                              className="flex-1 h-9 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-black transition-colors"
+                            >
+                              تأكيد حذف الغرفة
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -3958,7 +4080,7 @@ export const VoiceRoomView: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-5 gap-1.5">
-                {ROCKET_TIERS.map((t) => {
+                {dynamicRocketTiers.map((t) => {
                   const isCompleted = isRocketLocked24h || t.level < rocketLevel;
                   const isCurrentActive = !isRocketLocked24h && t.level === rocketLevel;
                   const isPreviewed = previewRocketLevel === t.level;
@@ -4140,7 +4262,7 @@ export const VoiceRoomView: React.FC = () => {
             onClick={() => setActiveBottomDrawer('none')}
           >
             <div
-              className="w-full bg-[#111522] border-t border-white/12 rounded-t-3xl p-4 text-white shadow-2xl"
+              className="w-full max-h-[90dvh] overflow-y-auto bg-[#111522] border-t border-white/12 rounded-t-3xl p-3 sm:p-4 text-white shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-3" />

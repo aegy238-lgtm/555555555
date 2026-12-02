@@ -199,7 +199,11 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
                     url={gift.imageUrl || gift.videoUrl}
                     preferVideo={!gift.imageUrl && Boolean(gift.videoUrl)}
                     alt={gift.nameAr}
-                    className="w-12 h-12 rounded-xl object-contain my-1"
+                    className={
+                      gift.isLucky || gift.category === 'lucky'
+                        ? 'w-11 h-11 object-contain my-1'
+                        : 'w-12 h-12 rounded-xl object-contain my-1'
+                    }
                     fallback={<div className="text-3xl sm:text-4xl my-1">{gift.icon}</div>}
                   />
                 ) : (

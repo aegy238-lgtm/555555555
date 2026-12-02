@@ -27,10 +27,10 @@ export const GameCenterModal: React.FC<GameCenterModalProps> = ({ isOpen, onClos
           <div className="flex items-center gap-2">
             <div className="text-right">
               <h2 className="text-sm sm:text-base font-black text-amber-300">
-                مركز الألعاب المتنوعة GAME CENTER
+                ألعاب الرهان المباشرة
               </h2>
               <p className="text-[11px] text-amber-100/80">
-                6 ألعاب مختلفة كلياً مع ربح فوري للكوينزات
+                عجلة الفواكه 77 مع ربح فوري للكوينزات
               </p>
             </div>
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-600 text-slate-950 flex items-center justify-center shadow-lg">

@@ -18,22 +18,59 @@ export const RechargeAgentPortal: React.FC = () => {
   const {
     agents,
     users,
+    currentUser,
+    isAdminAccount,
     agentRechargeUser,
     setCurrentView,
     transactions,
   } = useApp();
 
-  const [selectedAgentId, setSelectedAgentId] = useState<string>(agents[0]?.id || 'agent_1');
+  const availableAgents = React.useMemo(
+    () =>
+      isAdminAccount
+        ? agents
+        : agents.filter(
+            (a) =>
+              (a.ownerUserId && a.ownerUserId === currentUser.id) ||
+              (a.ownerUserCode && a.ownerUserCode === currentUser.userCode)
+          ),
+    [agents, isAdminAccount, currentUser.id, currentUser.userCode]
+  );
+
+  const [selectedAgentId, setSelectedAgentId] = useState<string>(availableAgents[0]?.id || '');
   const [targetUserCode, setTargetUserCode] = useState('');
   const [coinAmount, setCoinAmount] = useState<number>(100000);
   const [pinCode, setPinCode] = useState('');
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [statusFeedback, setStatusFeedback] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-  const currentAgent = agents.find((a) => a.id === selectedAgentId) || agents[0];
+  const currentAgent =
+    availableAgents.find((a) => a.id === selectedAgentId) || availableAgents[0];
+
+  if (!currentAgent) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-4">
+        <div className="p-8 rounded-3xl bg-slate-900 border border-slate-800 space-y-3 shadow-xl">
+          <div className="text-4xl">🏪</div>
+          <h2 className="text-lg font-black text-white">لا توجد وكالة شحن مفعّلة على حسابك</h2>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            يمكن للإدارة تنزيل وكالة شحن برصيد محدد على رقم ID حسابك ({currentUser.userCode}) لتتمكن من شحن الكوينزات لأي مستخدم داخل التطبيق.
+          </p>
+          <button
+            onClick={() => setCurrentView('user_app')}
+            className="px-5 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs"
+          >
+            العودة للتطبيق
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // Auto lookup target user
-  const foundUser = users.find((u) => u.userCode.trim() === targetUserCode.trim());
+  const foundUser = users.find(
+    (u) => u.userCode.trim() === targetUserCode.trim() || u.id === targetUserCode.trim()
+  );
 
   // Commission calculation
   const estimatedCommission = Math.round(coinAmount * (currentAgent.commissionRate / 100));
@@ -104,11 +141,11 @@ export const RechargeAgentPortal: React.FC = () => {
         <div className="flex items-center gap-2">
           <span className="text-xs text-slate-400">تبديل حساب الوكيل:</span>
           <select
-            value={selectedAgentId}
+            value={currentAgent.id}
             onChange={(e) => setSelectedAgentId(e.target.value)}
             className="bg-slate-900 border border-slate-800 text-slate-200 text-xs rounded-xl px-3 py-1.5 focus:outline-none focus:border-teal-500"
           >
-            {agents.map((ag) => (
+            {availableAgents.map((ag) => (
               <option key={ag.id} value={ag.id}>
                 {ag.name} ({ag.agentCode})
               </option>

@@ -37,8 +37,11 @@ import {
   Mail,
   Lock,
   Upload,
+  Gamepad2,
+  Rocket,
 } from 'lucide-react';
-import { GiftCategory, GiftItem, SoundEffectType, StoreItem } from '../types';
+import { BettingGameConfig, GiftCategory, GiftItem, RocketLevelConfig, SoundEffectType, StoreItem } from '../types';
+import { DEFAULT_ROCKET_LEVELS } from '../data/appDefaults';
 import { processGiftImageFile } from '../utils/giftImageUpload';
 import { SmartMediaView } from './SmartMediaView';
 import {
@@ -97,6 +100,8 @@ export const AdminDashboard: React.FC = () => {
     storeItems,
     luckyConfig,
     updateLuckyConfig,
+    rocketLevels,
+    updateRocketLevels,
     agoraConfig,
     updateAgoraConfig,
     triggerGlobalJackpotBanner,
@@ -120,6 +125,12 @@ export const AdminDashboard: React.FC = () => {
     adminCreateAgent,
     adminTopupAgent,
     adminUpdateAgencyStatus,
+    adminZeroUserAccount,
+    adminDeleteUserAccount,
+    bettingGames,
+    adminCreateBettingGame,
+    adminUpdateBettingGame,
+    adminDeleteBettingGame,
     setCurrentView,
     adminSession,
     adminEmail,
@@ -137,7 +148,7 @@ export const AdminDashboard: React.FC = () => {
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<
-    'kpi' | 'users' | 'rooms' | 'gifts' | 'store' | 'agents' | 'agencies' | 'staff' | 'ledger' | 'agora' | 'server'
+    'kpi' | 'users' | 'rooms' | 'gifts' | 'store' | 'games' | 'agents' | 'agencies' | 'staff' | 'ledger' | 'agora' | 'server'
   >('kpi');
 
   // Full Store Management State (Frames, Entrances, Badges, Bubbles)
@@ -233,11 +244,63 @@ export const AdminDashboard: React.FC = () => {
   const [editPriceInput, setEditPriceInput] = useState('0');
   const [editIsLucky, setEditIsLucky] = useState(false);
 
-  // New Agent Form
+  // New Agent Form (ID-based Recharge Agency Assignment)
+  const [newAgentUserCode, setNewAgentUserCode] = useState('');
   const [newAgentName, setNewAgentName] = useState('');
   const [newAgentBalance, setNewAgentBalance] = useState(2000000);
   const [newAgentRate, setNewAgentRate] = useState(5);
   const [adminNotice, setAdminNotice] = useState<string | null>(null);
+
+  // Per-Level Rocket Explosion Threshold Drafts
+  const [rocketDrafts, setRocketDrafts] = useState<
+    Record<number, { targetCoins: string; rewardCoins: string }>
+  >({});
+
+  useEffect(() => {
+    const nextDrafts: Record<number, { targetCoins: string; rewardCoins: string }> = {};
+    rocketLevels.forEach((lvl) => {
+      nextDrafts[lvl.level] = {
+        targetCoins: String(lvl.targetCoins),
+        rewardCoins: String(lvl.rewardCoins),
+      };
+    });
+    setRocketDrafts(nextDrafts);
+  }, [rocketLevels]);
+
+  const handleSaveRocketLevels = (e: React.FormEvent) => {
+    e.preventDefault();
+    const updated: RocketLevelConfig[] = rocketLevels.map((lvl) => {
+      const d = rocketDrafts[lvl.level];
+      const parsedTarget = parseFreeNonNegativeNumber(d?.targetCoins ?? String(lvl.targetCoins));
+      const parsedReward = parseFreeNonNegativeNumber(d?.rewardCoins ?? String(lvl.rewardCoins));
+      return {
+        ...lvl,
+        targetCoins: Math.max(100, parsedTarget),
+        rewardCoins: Math.max(0, parsedReward),
+      };
+    });
+    updateRocketLevels(updated);
+    showAdminNotice('تم حفظ حدود انفجار كل مستويات الصاروخ وتطبيقها في الغرف.');
+  };
+
+  // User Zero / Permanent Delete Confirmation Modal State
+  const [pendingUserAction, setPendingUserAction] = useState<{
+    type: 'zero' | 'delete';
+    userId: string;
+    displayName: string;
+    userCode: string;
+  } | null>(null);
+
+  // Betting Games Management State (Single 0-100% Win-Rate Slider + Cover Upload)
+  const [newGameNameAr, setNewGameNameAr] = useState('');
+  const [newGameCoverUrl, setNewGameCoverUrl] = useState('');
+  const [newGameWinRate, setNewGameWinRate] = useState(35);
+  const [uploadingGameCoverTarget, setUploadingGameCoverTarget] = useState<'new' | string | null>(null);
+  const [gameCoverFeedback, setGameCoverFeedback] = useState<{
+    target: 'new' | string;
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   // Room Backgrounds URL Uploader & Room Moderator Controls
   const [newBgName, setNewBgName] = useState('');
@@ -527,18 +590,88 @@ export const AdminDashboard: React.FC = () => {
     setEditingGift(null);
   };
 
+  const matchedAgentOwnerUser = newAgentUserCode.trim()
+    ? users.find(
+        (u) =>
+          u.userCode.trim() === newAgentUserCode.trim() ||
+          u.id.trim() === newAgentUserCode.trim()
+      ) || null
+    : null;
+
   const handleCreateAgent = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newAgentName.trim()) return;
+    if (!matchedAgentOwnerUser) {
+      showAdminNotice('يرجى إدخال ID مستخدم صحيح موجود داخل التطبيق لفتح وكالة الشحن على حسابه.');
+      return;
+    }
 
+    const cleanBalance = Math.max(0, Number(newAgentBalance) || 0);
     adminCreateAgent({
-      name: newAgentName,
-      balanceCoins: newAgentBalance,
-      commissionRate: newAgentRate,
+      name: newAgentName.trim() || `وكالة ${matchedAgentOwnerUser.displayName}`,
+      ownerUserId: matchedAgentOwnerUser.id,
+      ownerUserCode: matchedAgentOwnerUser.userCode,
+      avatar: matchedAgentOwnerUser.avatar,
+      balanceCoins: cleanBalance,
+      commissionRate: Math.max(0, Number(newAgentRate) || 0),
     });
 
-    showAdminNotice('تم إنشاء حساب وكيل الشحن وتخصيص رصيده بنجاح.');
+    showAdminNotice(
+      `تم تنزيل وكالة شحن برصيد ${cleanBalance.toLocaleString('en-US')} عملة على حساب ${matchedAgentOwnerUser.displayName} (ID: ${matchedAgentOwnerUser.userCode}).`
+    );
+    setNewAgentUserCode('');
     setNewAgentName('');
+  };
+
+  const handleGameCoverFileSelect = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'new' | string
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingGameCoverTarget(target);
+    setGameCoverFeedback(null);
+    try {
+      const result = await processGiftImageFile(file);
+      if (result.ok && result.dataUrl) {
+        if (target === 'new') {
+          setNewGameCoverUrl(result.dataUrl);
+        } else {
+          adminUpdateBettingGame(target, { coverUrl: result.dataUrl });
+        }
+        setGameCoverFeedback({
+          target,
+          ok: true,
+          text: 'تم رفع غلاف اللعبة بنجاح ومزامنته مع مركز الألعاب.',
+        });
+      } else {
+        setGameCoverFeedback({
+          target,
+          ok: false,
+          text: result.error || 'تعذر قراءة صورة الغلاف.',
+        });
+      }
+    } finally {
+      setUploadingGameCoverTarget(null);
+    }
+  };
+
+  const handleCreateBettingGame = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newGameNameAr.trim()) return;
+    const created = adminCreateBettingGame({
+      nameAr: newGameNameAr.trim(),
+      coverUrl: newGameCoverUrl.trim(),
+      winRatePercent: newGameWinRate,
+      enabled: true,
+    });
+    showAdminNotice(
+      `تمت إضافة لعبة (${created.nameAr}) بنسبة ربح ${created.winRatePercent}% إلى قسم الألعاب.`
+    );
+    setNewGameNameAr('');
+    setNewGameCoverUrl('');
+    setNewGameWinRate(35);
+    setGameCoverFeedback(null);
   };
 
   const handleCreateStoreItem = (e: React.FormEvent) => {
@@ -600,6 +733,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'kpi', label: 'الإحصائيات والحظ', icon: <Sliders className="w-4 h-4" /> },
     { id: 'gifts', label: 'الهدايا و MP4', icon: <Gift className="w-4 h-4" /> },
     { id: 'store', label: 'المتجر والدخوليات والإطارات', icon: <ShoppingBag className="w-4 h-4" /> },
+    { id: 'games', label: 'ألعاب الرهان', icon: <Gamepad2 className="w-4 h-4" /> },
     { id: 'users', label: 'المستخدمون', icon: <Users className="w-4 h-4" /> },
     { id: 'rooms', label: 'الغرف والخلفيات', icon: <Radio className="w-4 h-4" /> },
     { id: 'agents', label: 'وكلاء الشحن', icon: <CreditCard className="w-4 h-4" /> },
@@ -858,6 +992,124 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
           </div>
+
+          {/* Per-Level Rocket Explosion Targets Control */}
+          <form
+            onSubmit={handleSaveRocketLevels}
+            className="p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-sky-950/35 via-[#101524] to-amber-950/25 border border-sky-400/25 space-y-4"
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-black text-sm text-white flex items-center gap-2">
+                  <Rocket className="w-4 h-4 text-amber-400" />
+                  <span>التحكم في مستويات الصاروخ (كل مستوى ينفجر على كام)</span>
+                </h3>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  حدد عدد الكوينز المطلوب لانفجار كل مستوى صاروخ داخل الغرف الصوتية (من المستوى 1 إلى 5).
+                </p>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateRocketLevels(DEFAULT_ROCKET_LEVELS);
+                    showAdminNotice('تمت استعادة القيم الافتراضية لمستويات الصاروخ.');
+                  }}
+                  className="px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/15 text-slate-300 text-xs font-bold transition-colors"
+                >
+                  استعادة الافتراضي
+                </button>
+                <button
+                  type="submit"
+                  className="px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition-colors"
+                >
+                  حفظ إعدادات الصاروخ
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              {rocketLevels.map((lvl) => {
+                const draft = rocketDrafts[lvl.level] || {
+                  targetCoins: String(lvl.targetCoins),
+                  rewardCoins: String(lvl.rewardCoins),
+                };
+                return (
+                  <div
+                    key={lvl.level}
+                    className="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-2.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div className="flex items-center gap-1.5">
+                        <span className="text-lg">{lvl.icon}</span>
+                        <div>
+                          <div className="text-xs font-black text-white">Lv.{lvl.level}</div>
+                          <div className="text-[10px] text-slate-400">{lvl.nameAr}</div>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-mono font-bold text-amber-300 bg-amber-400/10 px-2 py-0.5 rounded-lg">
+                        {lvl.targetCoins.toLocaleString()}
+                      </span>
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-slate-300 mb-1 font-semibold">
+                        ينفجر على (كوينز):
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        value={draft.targetCoins}
+                        onChange={(e) => {
+                          const clean = sanitizeDigitsOnly(e.target.value);
+                          setRocketDrafts((prev) => ({
+                            ...prev,
+                            [lvl.level]: {
+                              ...(prev[lvl.level] || {
+                                targetCoins: String(lvl.targetCoins),
+                                rewardCoins: String(lvl.rewardCoins),
+                              }),
+                              targetCoins: clean,
+                            },
+                          }));
+                        }}
+                        className="w-full min-h-[38px] rounded-xl bg-slate-950 border border-white/15 px-2.5 text-xs font-mono tabular-nums font-bold text-amber-300 text-left focus:outline-none focus:border-amber-400"
+                        placeholder="10000"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-[10px] text-slate-400 mb-1">
+                        مكافأة الانفجار (كوينز):
+                      </label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        value={draft.rewardCoins}
+                        onChange={(e) => {
+                          const clean = sanitizeDigitsOnly(e.target.value);
+                          setRocketDrafts((prev) => ({
+                            ...prev,
+                            [lvl.level]: {
+                              ...(prev[lvl.level] || {
+                                targetCoins: String(lvl.targetCoins),
+                                rewardCoins: String(lvl.rewardCoins),
+                              }),
+                              rewardCoins: clean,
+                            },
+                          }));
+                        }}
+                        className="w-full min-h-[36px] rounded-xl bg-slate-950 border border-white/10 px-2.5 text-xs font-mono tabular-nums text-emerald-300 text-left focus:outline-none focus:border-emerald-400"
+                        placeholder="5000"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </form>
 
           {/* Quick Shortcuts Grid */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -2052,7 +2304,7 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <button
                       onClick={() => adminToggleMute(selectedUser.id)}
                       className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
@@ -2073,6 +2325,37 @@ export const AdminDashboard: React.FC = () => {
                       }`}
                     >
                       {selectedUser.isBanned ? 'فك الحظر' : 'حظر'}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingUserAction({
+                          type: 'zero',
+                          userId: selectedUser.id,
+                          displayName: selectedUser.displayName,
+                          userCode: selectedUser.userCode,
+                        })
+                      }
+                      className="flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold bg-amber-500/18 hover:bg-amber-500/30 border border-amber-400/35 text-amber-300 transition-colors"
+                    >
+                      تصفير الحساب
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPendingUserAction({
+                          type: 'delete',
+                          userId: selectedUser.id,
+                          displayName: selectedUser.displayName,
+                          userCode: selectedUser.userCode,
+                        })
+                      }
+                      className="flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600/20 hover:bg-rose-600/35 border border-rose-500/40 text-rose-300 transition-colors flex items-center justify-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>حذف الحساب نهائياً</span>
                     </button>
                   </div>
                 </div>
@@ -2421,11 +2704,12 @@ export const AdminDashboard: React.FC = () => {
                     <button
                       onClick={() => {
                         adminCloseRoom(room.id);
-                        showAdminNotice(`تم إغلاق الغرفة (${room.title}).`);
+                        showAdminNotice(`تم حذف الغرفة (${room.title}) وإزالتها نهائياً من الواجهة.`);
                       }}
-                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 text-xs font-bold"
+                      className="min-h-[38px] px-3 py-1.5 rounded-xl bg-rose-500/20 text-rose-300 hover:bg-rose-500/30 text-xs font-bold flex items-center gap-1"
                     >
-                      إغلاق الغرفة
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>حذف الغرفة نهائياً</span>
                     </button>
                   </div>
                 </div>
@@ -2435,45 +2719,106 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 5: RECHARGE AGENTS MANAGEMENT */}
+      {/* TAB 5: RECHARGE AGENTS MANAGEMENT (ID-Based Assignment) */}
       {activeTab === 'agents' && (
         <div className="space-y-5">
-          <div className="p-4 sm:p-5 rounded-3xl bg-[#101524] border border-white/10">
-            <h3 className="font-bold text-sm text-white mb-3">
-              تأسيس وكيل شحن جديد وتخصيص رصيده:
-            </h3>
-            <form onSubmit={handleCreateAgent} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-              <input
-                type="text"
-                required
-                value={newAgentName}
-                onChange={(e) => setNewAgentName(e.target.value)}
-                placeholder="اسم الوكيل / المكتب"
-                className="min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-xs text-white focus:outline-none focus:border-teal-400"
-              />
-              <input
-                type="number"
-                step="500000"
-                value={newAgentBalance}
-                onChange={(e) => setNewAgentBalance(Number(e.target.value))}
-                placeholder="الرصيد المبدئي"
-                className="min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-xs text-amber-300 font-mono focus:outline-none focus:border-teal-400"
-              />
-              <input
-                type="number"
-                step="0.5"
-                value={newAgentRate}
-                onChange={(e) => setNewAgentRate(Number(e.target.value))}
-                placeholder="نسبة العمولة %"
-                className="min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-xs text-emerald-300 font-mono focus:outline-none focus:border-teal-400"
-              />
-              <button
-                type="submit"
-                className="min-h-[42px] py-2 px-4 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 font-black text-xs shadow-md transition-colors"
-              >
-                إنشاء واعتماد الوكيل
-              </button>
+          <div className="p-4 sm:p-5 rounded-3xl bg-[#101524] border border-white/10 space-y-4">
+            <div>
+              <h3 className="font-bold text-sm text-white">
+                تنزيل وكالة شحن على حساب مستخدم برقم الـ ID:
+              </h3>
+              <p className="text-[11px] text-slate-400 mt-0.5">
+                أدخل ID المستخدم داخل التطبيق وحدد مبلغ وكالة الشحن ليظهر له قسم وكالة الشحن فوراً داخل محفظته.
+              </p>
+            </div>
+
+            <form onSubmit={handleCreateAgent} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">ID المستخدم (مطلوب):</label>
+                <input
+                  type="text"
+                  required
+                  dir="ltr"
+                  value={newAgentUserCode}
+                  onChange={(e) => setNewAgentUserCode(e.target.value)}
+                  placeholder="مثال: 700100"
+                  className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-xs text-teal-300 font-mono text-left focus:outline-none focus:border-teal-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">مبلغ وكالة الشحن (كوينز):</label>
+                <input
+                  type="number"
+                  min={0}
+                  step="10000"
+                  required
+                  value={newAgentBalance}
+                  onChange={(e) => setNewAgentBalance(Math.max(0, Number(e.target.value)))}
+                  placeholder="مبلغ وكالة الشحن"
+                  className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-xs text-amber-300 font-mono focus:outline-none focus:border-teal-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">اسم الوكالة (اختياري):</label>
+                <input
+                  type="text"
+                  value={newAgentName}
+                  onChange={(e) => setNewAgentName(e.target.value)}
+                  placeholder="يُملأ تلقائياً باسم المستخدم"
+                  className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-xs text-white focus:outline-none focus:border-teal-400"
+                />
+              </div>
+
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">نسبة العمولة %:</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  step="0.5"
+                  value={newAgentRate}
+                  onChange={(e) => setNewAgentRate(Math.max(0, Number(e.target.value)))}
+                  placeholder="نسبة العمولة %"
+                  className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-xs text-emerald-300 font-mono focus:outline-none focus:border-teal-400"
+                />
+              </div>
+
+              <div className="flex items-end">
+                <button
+                  type="submit"
+                  disabled={!matchedAgentOwnerUser}
+                  className="w-full min-h-[42px] py-2 px-4 rounded-xl bg-teal-400 hover:bg-teal-300 disabled:opacity-45 disabled:cursor-not-allowed text-slate-950 font-black text-xs shadow-md transition-colors"
+                >
+                  تنزيل وكالة الشحن
+                </button>
+              </div>
             </form>
+
+            {newAgentUserCode.trim() && (
+              <div className="pt-1">
+                {matchedAgentOwnerUser ? (
+                  <div className="inline-flex items-center gap-2.5 px-3 py-2 rounded-2xl bg-emerald-500/12 border border-emerald-400/30 text-xs">
+                    <img
+                      src={matchedAgentOwnerUser.avatar}
+                      alt={matchedAgentOwnerUser.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-7 h-7 rounded-full object-cover border border-emerald-400"
+                    />
+                    <span className="font-bold text-white">{matchedAgentOwnerUser.displayName}</span>
+                    <span className="font-mono text-[11px] text-emerald-300">
+                      ID: {matchedAgentOwnerUser.userCode}
+                    </span>
+                    <span className="text-[10px] text-emerald-200">✓ جاهز لتنزيل الوكالة</span>
+                  </div>
+                ) : (
+                  <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-rose-500/12 border border-rose-400/30 text-xs text-rose-300 font-semibold">
+                    لم يتم العثور على مستخدم بهذا الـ ID داخل التطبيق
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -2484,7 +2829,14 @@ export const AdminDashboard: React.FC = () => {
               >
                 <div>
                   <div className="flex items-center justify-between gap-2">
-                    <span className="font-bold text-sm text-white truncate">{ag.name}</span>
+                    <div className="min-w-0">
+                      <span className="font-bold text-sm text-white truncate block">{ag.name}</span>
+                      {ag.ownerUserCode && (
+                        <span className="inline-flex items-center gap-1 mt-1 px-2 py-0.5 rounded-lg bg-teal-500/15 border border-teal-400/25 text-[10px] font-mono text-teal-300">
+                          مالك الوكالة: ID {ag.ownerUserCode}
+                        </span>
+                      )}
+                    </div>
                     <span className="text-xs font-mono text-teal-400 shrink-0">{ag.agentCode}</span>
                   </div>
                   <div className="grid grid-cols-3 gap-2 my-3 text-center text-xs">
@@ -2518,6 +2870,247 @@ export const AdminDashboard: React.FC = () => {
                 >
                   + شحن 1,000,000 عملة إضافية للوكيل
                 </button>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* TAB: BETTING GAMES MANAGEMENT (Single 0-100% Win-Rate Slider + Cover Image Upload) */}
+      {activeTab === 'games' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Add New Betting Game Form */}
+          <form
+            onSubmit={handleCreateBettingGame}
+            className="lg:col-span-5 p-4 sm:p-5 rounded-3xl bg-[#101524] border border-purple-400/25 space-y-4 shadow-xl h-fit"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-black text-sm sm:text-base text-purple-300 flex items-center gap-2">
+                <Gamepad2 className="w-5 h-5 text-amber-400" />
+                <span>إضافة لعبة رهان جديدة</span>
+              </h3>
+              <span className="text-[11px] font-mono text-amber-300">
+                نسبة الربح: {newGameWinRate}%
+              </span>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div>
+                <label className="block text-slate-300 mb-1 font-semibold">اسم اللعبة:</label>
+                <input
+                  type="text"
+                  required
+                  value={newGameNameAr}
+                  onChange={(e) => setNewGameNameAr(e.target.value)}
+                  placeholder="مثال: عجلة الفواكه 77 الملكية"
+                  className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white focus:outline-none focus:border-purple-400"
+                />
+              </div>
+
+              {/* Single 0-100% Win-Rate Slider */}
+              <div className="p-3.5 rounded-2xl bg-slate-950 border border-white/10 space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-200">نسبة الربح في اللعبة:</span>
+                  <span className="font-mono font-black text-sm text-amber-300 tabular-nums">
+                    {newGameWinRate}%
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  step={1}
+                  value={newGameWinRate}
+                  onChange={(e) => setNewGameWinRate(Number(e.target.value))}
+                  className="w-full accent-amber-400 cursor-pointer"
+                />
+                <div className="flex items-center justify-between text-[10px] font-mono text-slate-400">
+                  <span>0%</span>
+                  <span>50%</span>
+                  <span>100%</span>
+                </div>
+              </div>
+
+              {/* Cover Upload + Optional URL */}
+              <div className="space-y-2">
+                <label className="block text-slate-300 font-semibold">غلاف شكل اللعبة:</label>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="flex-1 min-h-[42px] px-3 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/35 text-purple-200 font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors">
+                    <Upload className="w-4 h-4" />
+                    <span>
+                      {uploadingGameCoverTarget === 'new'
+                        ? 'جاري رفع الغلاف...'
+                        : 'رفع صورة غلاف من الجهاز'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => void handleGameCoverFileSelect(e, 'new')}
+                    />
+                  </label>
+                </div>
+
+                <input
+                  type="url"
+                  dir="ltr"
+                  value={newGameCoverUrl}
+                  onChange={(e) => setNewGameCoverUrl(e.target.value)}
+                  placeholder="أو ضع رابط غلاف اللعبة (اختياري)"
+                  className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left focus:outline-none focus:border-purple-400"
+                />
+
+                {gameCoverFeedback?.target === 'new' && (
+                  <p
+                    className={`text-[11px] font-semibold ${
+                      gameCoverFeedback.ok ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
+                  >
+                    {gameCoverFeedback.text}
+                  </p>
+                )}
+
+                {newGameCoverUrl.trim() && (
+                  <div className="relative h-32 rounded-2xl overflow-hidden border border-amber-400/30 bg-slate-950">
+                    <img
+                      src={newGameCoverUrl.trim()}
+                      alt={newGameNameAr || 'معاينة غلاف اللعبة'}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                )}
+              </div>
+
+              <button
+                type="submit"
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 font-black text-xs shadow-lg flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" />
+                <span>إضافة اللعبة لمركز الألعاب</span>
+              </button>
+            </div>
+          </form>
+
+          {/* Existing Betting Games List */}
+          <div className="lg:col-span-7 space-y-3">
+            <div className="p-4 rounded-3xl bg-[#101524] border border-white/10 flex items-center justify-between">
+              <h3 className="font-bold text-sm text-white">
+                ألعاب الرهان المفعلة ({bettingGames.length})
+              </h3>
+              <span className="text-[11px] text-slate-400">
+                كل لعبة لها شريط تحكم واحد في نسبة الربح (0% - 100%) وغلاف مخصص
+              </span>
+            </div>
+
+            {bettingGames.map((game: BettingGameConfig) => (
+              <div
+                key={game.id}
+                className="p-4 rounded-3xl bg-[#101524] border border-white/10 space-y-3.5 shadow-lg"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-16 h-16 rounded-2xl overflow-hidden border border-amber-400/40 bg-gradient-to-br from-purple-900 via-indigo-950 to-slate-950 flex items-center justify-center shrink-0">
+                      {game.coverUrl ? (
+                        <img
+                          src={game.coverUrl}
+                          alt={game.nameAr}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <span className="text-2xl">🎰</span>
+                      )}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-black text-sm text-white truncate">{game.nameAr}</div>
+                      <div className="text-[11px] font-mono text-amber-300 mt-0.5">
+                        نسبة الربح الحالية: {game.winRatePercent}%
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
+                    <label className="min-h-[36px] px-3 rounded-xl bg-purple-500/20 hover:bg-purple-500/30 border border-purple-400/30 text-purple-200 text-xs font-bold flex items-center gap-1.5 cursor-pointer">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingGameCoverTarget === game.id ? 'جاري الرفع...' : 'رفع غلاف'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={(e) => void handleGameCoverFileSelect(e, game.id)}
+                      />
+                    </label>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        adminUpdateBettingGame(game.id, { enabled: !game.enabled })
+                      }
+                      className={`min-h-[36px] px-3 rounded-xl text-xs font-bold transition-colors ${
+                        game.enabled
+                          ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                          : 'bg-white/8 text-slate-400 border border-white/10'
+                      }`}
+                    >
+                      {game.enabled ? 'مفعلة' : 'معطلة'}
+                    </button>
+
+                    {bettingGames.length > 1 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          adminDeleteBettingGame(game.id);
+                          showAdminNotice(`تم حذف اللعبة (${game.nameAr}).`);
+                        }}
+                        className="min-h-[36px] px-2.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-300 text-xs font-bold flex items-center justify-center"
+                        title="حذف اللعبة"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {gameCoverFeedback?.target === game.id && (
+                  <p
+                    className={`text-[11px] font-semibold ${
+                      gameCoverFeedback.ok ? 'text-emerald-300' : 'text-rose-300'
+                    }`}
+                  >
+                    {gameCoverFeedback.text}
+                  </p>
+                )}
+
+                {/* Single 0-100% Win-Rate Slider */}
+                <div className="p-3 rounded-2xl bg-slate-950 border border-white/8 space-y-1.5">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="text-slate-300 font-semibold">شريط التحكم في نسبة الربح:</span>
+                    <span className="font-mono font-black text-amber-300 tabular-nums">
+                      {game.winRatePercent}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={1}
+                    value={game.winRatePercent}
+                    onChange={(e) =>
+                      adminUpdateBettingGame(game.id, {
+                        winRatePercent: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-amber-400 cursor-pointer"
+                  />
+                  <div className="flex items-center justify-between text-[10px] font-mono text-slate-500">
+                    <span>0% (أصعب ربح)</span>
+                    <span>50%</span>
+                    <span>100% (ربح دائم)</span>
+                  </div>
+                </div>
               </div>
             ))}
           </div>
@@ -3724,6 +4317,66 @@ export const AdminDashboard: React.FC = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Zero or Permanent Delete User Account Modal */}
+      {pendingUserAction && (
+        <div
+          className="fixed inset-0 z-[130] bg-black/80 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPendingUserAction(null)}
+        >
+          <div
+            className="w-full max-w-sm rounded-3xl bg-[#101524] border border-white/15 p-5 shadow-2xl space-y-4 text-right"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h3
+              className={`text-sm font-black ${
+                pendingUserAction.type === 'delete' ? 'text-rose-300' : 'text-amber-300'
+              }`}
+            >
+              {pendingUserAction.type === 'delete'
+                ? 'تأكيد الحذف النهائي للحساب'
+                : 'تأكيد تصفير الحساب بالكامل'}
+            </h3>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {pendingUserAction.type === 'delete'
+                ? `هل تريد حذف حساب (${pendingUserAction.displayName} - ID: ${pendingUserAction.userCode}) نهائياً من النظام؟ لن يتمكن المستخدم من استرجاع هذا الحساب.`
+                : `هل تريد تصفير حساب (${pendingUserAction.displayName} - ID: ${pendingUserAction.userCode})؟ سيتم مسح جميع الكوينزات والألماس والرتبة والحقيبة فوراً.`}
+            </p>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingUserAction(null)}
+                className="flex-1 min-h-[40px] rounded-xl bg-white/8 hover:bg-white/12 text-slate-300 font-bold text-xs"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const target = pendingUserAction;
+                  setPendingUserAction(null);
+                  if (target.type === 'zero') {
+                    adminZeroUserAccount(target.userId);
+                    showAdminNotice(`تم تصفير حساب (${target.displayName}) بنجاح.`);
+                  } else {
+                    adminDeleteUserAccount(target.userId);
+                    showAdminNotice(`تم حذف حساب (${target.displayName}) نهائياً.`);
+                  }
+                }}
+                className={`flex-1 min-h-[40px] rounded-xl font-black text-xs transition-colors ${
+                  pendingUserAction.type === 'delete'
+                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                    : 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                }`}
+              >
+                {pendingUserAction.type === 'delete' ? 'حذف نهائي' : 'تأكيد التصفير'}
+              </button>
+            </div>
           </div>
         </div>
       )}

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   Copy,
@@ -61,6 +61,23 @@ export const ProfileScreen: React.FC = () => {
   const [recordsFilter, setRecordsFilter] = useState<'all' | 'lucky_win' | 'recharge' | 'gift'>('all');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [showAvatarMenu, setShowAvatarMenu] = useState(false);
+
+  useEffect(() => {
+    if (subModal !== 'none') {
+      window.dispatchEvent(new CustomEvent('auravoice:layer-opened'));
+    }
+  }, [subModal]);
+
+  useEffect(() => {
+    const onBack = (e: Event) => {
+      if (subModal !== 'none') {
+        e.preventDefault();
+        setSubModal('none');
+      }
+    };
+    window.addEventListener('auravoice:back', onBack);
+    return () => window.removeEventListener('auravoice:back', onBack);
+  }, [subModal]);
 
   // Edit profile form state
   const [editName, setEditName] = useState(currentUser.displayName || 'الدبلان');

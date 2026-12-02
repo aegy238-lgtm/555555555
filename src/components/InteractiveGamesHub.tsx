@@ -1,491 +1,681 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { RotateCcw, Coins, Sparkles, Trophy, Flame, Zap, Target } from 'lucide-react';
+import { sound } from '../utils/audio';
+import { BettingGameConfig } from '../types';
 
-export type GameEngineType =
-  | 'crash_rocket'
-  | 'greedy_lion'
-  | 'penalty_kick'
-  | 'dragon_tiger'
-  | 'ocean_hunt'
-  | 'zeus_slots';
+type SymbolType = 'watermelon' | 'plum' | '77';
 
-export interface GameCatalogItem {
-  id: string;
-  name: string;
-  nameAr: string;
-  icon: string;
+interface WheelSlice {
+  index: number;
+  symbol: SymbolType;
   bg: string;
-  engine: GameEngineType;
-  badge?: string;
+  bgDark: string;
 }
 
-export const FULL_GAMES_CATALOG: GameCatalogItem[] = [
-  { id: 'rocket2', name: 'Rocket Crash', nameAr: 'صاروخ الانفجار', icon: '🚀', bg: 'from-indigo-600 to-slate-900', engine: 'crash_rocket', badge: 'HOT 🔥' },
-  { id: 'lion_greedy', name: 'LionGreedy', nameAr: 'الأسد الجشع', icon: '🦁', bg: 'from-orange-500 to-red-900', engine: 'greedy_lion', badge: '45X' },
-  { id: 'bounty', name: 'BountyFootball', nameAr: 'ركلات الترجيح', icon: '⚽', bg: 'from-emerald-600 to-green-900', engine: 'penalty_kick', badge: 'جديد' },
-  { id: 'dragon_tiger', name: 'Dragon Tiger', nameAr: 'التنين والنمر', icon: '🐉', bg: 'from-red-600 to-yellow-900', engine: 'dragon_tiger', badge: 'VIP' },
-  { id: 'fish_hunt', name: 'OceanKing2', nameAr: 'صيد القروش', icon: '🦈', bg: 'from-cyan-500 to-blue-900', engine: 'ocean_hunt', badge: '25X' },
-  { id: 'zeus', name: 'Zeus Lightning', nameAr: 'برق زيوس', icon: '⚡', bg: 'from-sky-500 to-blue-950', engine: 'zeus_slots', badge: '100X' },
-  { id: 'super_ace', name: 'SuperAce', nameAr: 'سوبر آيس ورق', icon: '🃏', bg: 'from-amber-500 to-yellow-800', engine: 'dragon_tiger' },
-  { id: 'animal_slot', name: 'AnimalSlot', nameAr: 'عجلة الحيوانات', icon: '🐼', bg: 'from-orange-500 to-amber-900', engine: 'greedy_lion' },
-  { id: 'mahjong', name: 'Mahjong2', nameAr: 'ماهجونغ الذهبية', icon: '🀄', bg: 'from-red-600 to-rose-950', engine: 'zeus_slots' },
-  { id: 'treasure_rain', name: 'Treasure Rain', nameAr: 'مطر الكنوز', icon: '🪙', bg: 'from-yellow-500 to-amber-800', engine: 'ocean_hunt' },
-  { id: 'lucky77', name: 'Lucky 77', nameAr: 'لاكي 77', icon: '7️⃣', bg: 'from-amber-400 to-red-800', engine: 'zeus_slots' },
-  { id: 'rocket1', name: 'Space UFO', nameAr: 'سفينة الفضاء', icon: '🛸', bg: 'from-blue-600 to-indigo-950', engine: 'crash_rocket' },
-  { id: 'magic_slot', name: 'MagicSlot', nameAr: 'القبعة السحرية', icon: '🎩', bg: 'from-purple-600 to-indigo-950', engine: 'ocean_hunt' },
-  { id: 'perfect_shot', name: 'PerfectShot', nameAr: 'التسديدة الذهبية', icon: '🎱', bg: 'from-teal-500 to-emerald-900', engine: 'penalty_kick' },
-  { id: 'ghost_pirate', name: 'GhostPirate', nameAr: 'كنز القراصنة', icon: '🏴‍☠️', bg: 'from-slate-600 to-slate-950', engine: 'ocean_hunt' },
-  { id: 'fruit_party', name: 'Fruit Party', nameAr: 'حفلة الفواكه', icon: '🍓', bg: 'from-pink-500 to-rose-900', engine: 'greedy_lion' },
-  { id: 'ocean_king2', name: 'Whale Hunt', nameAr: 'الحوت الأزرق', icon: '🐳', bg: 'from-blue-400 to-indigo-900', engine: 'ocean_hunt' },
-  { id: 'maya_quest', name: 'Maya Quest', nameAr: 'أسرار المايا', icon: '🗿', bg: 'from-amber-600 to-stone-900', engine: 'zeus_slots' },
-  { id: 'gold_py', name: 'Pharaoh Gold', nameAr: 'أهرامات الذهب', icon: '🔺', bg: 'from-yellow-400 to-amber-900', engine: 'zeus_slots' },
-  { id: 'glod_moo', name: 'GoldMoon', nameAr: 'القمر الذهبي', icon: '🌕', bg: 'from-purple-500 to-slate-900', engine: 'crash_rocket' },
-  { id: 'fresh_fort', name: 'Melon Wheel', nameAr: 'عجلة البطيخ', icon: '🍉', bg: 'from-lime-500 to-emerald-900', engine: 'greedy_lion' },
-  { id: 'gems', name: 'Fortune Gems', nameAr: 'جوهرة الثروة', icon: '💎', bg: 'from-fuchsia-500 to-purple-950', engine: 'ocean_hunt' },
-  { id: 'crazy_hunt', name: 'Dino Hunt', nameAr: 'صيد الديناصور', icon: '🦖', bg: 'from-emerald-500 to-teal-950', engine: 'ocean_hunt' },
-  { id: 'pinata', name: 'Pinata Win', nameAr: 'بيناتا الحظ', icon: '🦄', bg: 'from-pink-400 to-purple-900', engine: 'penalty_kick' },
-  { id: 'lucky777', name: 'Lucky777', nameAr: 'جاكبوت 777', icon: '🎰', bg: 'from-amber-500 to-red-950', engine: 'zeus_slots' },
-  { id: 'colosseum', name: 'Colosseum', nameAr: 'فرسان روما', icon: '🏛️', bg: 'from-stone-500 to-stone-900', engine: 'dragon_tiger' },
-  { id: 'blackjack', name: 'Blackjack', nameAr: 'بلاك جاك 21', icon: '♠️', bg: 'from-emerald-700 to-slate-950', engine: 'dragon_tiger' },
-  { id: 'titanic', name: 'Titanic', nameAr: 'سفينة تيتانيك', icon: '🚢', bg: 'from-sky-700 to-slate-950', engine: 'crash_rocket' },
-  { id: 'roulette', name: 'Roulette', nameAr: 'الروليت الملكي', icon: '🎡', bg: 'from-red-700 to-amber-950', engine: 'greedy_lion' },
-  { id: 'greedy_cat', name: 'Greedy Cat', nameAr: 'القطة الجشعة', icon: '🐱', bg: 'from-amber-400 to-orange-900', engine: 'greedy_lion' },
+interface PlacedChip {
+  id: string;
+  symbol: SymbolType;
+  amount: number;
+  xPct: number;
+  yPct: number;
+}
+
+interface WinnerEntry {
+  rank: 1 | 2 | 3;
+  name: string;
+  avatar: string;
+  cost: number;
+  win: number;
+}
+
+// 9 equal 40° slices starting straight up (0° = index 0 inside the golden V-arms), clockwise
+const WHEEL_SLICES: WheelSlice[] = [
+  { index: 0, symbol: 'plum', bg: '#1349a8', bgDark: '#0c3075' },
+  { index: 1, symbol: 'watermelon', bg: '#1c95eb', bgDark: '#106eb8' },
+  { index: 2, symbol: 'plum', bg: '#1349a8', bgDark: '#0c3075' },
+  { index: 3, symbol: '77', bg: '#ea3ad1', bgDark: '#a71493' },
+  { index: 4, symbol: 'watermelon', bg: '#1c95eb', bgDark: '#106eb8' },
+  { index: 5, symbol: 'plum', bg: '#1349a8', bgDark: '#0c3075' },
+  { index: 6, symbol: 'watermelon', bg: '#1c95eb', bgDark: '#106eb8' },
+  { index: 7, symbol: 'plum', bg: '#1349a8', bgDark: '#0c3075' },
+  { index: 8, symbol: 'watermelon', bg: '#1c95eb', bgDark: '#106eb8' },
 ];
 
-interface InteractiveGamesHubProps {
-  compact?: boolean;
-  initialGameId?: string | null;
-  onWinAnnouncement?: (gameName: string, gameIcon: string, winCoins: number, multiplier: number) => void;
-  onOpenWallet?: () => void;
+const CHIPS = [
+  { value: 100, label: '100', outer: '#7c3aed', rim: '#ede9fe', inner: '#6d28d9' },
+  { value: 1000, label: '1K', outer: '#ea580c', rim: '#ffedd5', inner: '#c2410c' },
+  { value: 10000, label: '10K', outer: '#65a30d', rim: '#ecfccb', inner: '#4d7c0f' },
+  { value: 100000, label: '100K', outer: '#2563eb', rim: '#dbeafe', inner: '#1d4ed8' },
+] as const;
+
+const MULTIPLIER: Record<SymbolType, number> = {
+  watermelon: 2,
+  '77': 8,
+  plum: 2,
+};
+
+const INITIAL_HISTORY_49: SymbolType[] = [
+  'plum', 'plum', 'plum', 'watermelon', 'watermelon', 'watermelon', 'plum',
+  'watermelon', 'plum', 'plum', 'watermelon', '77', 'plum', 'plum',
+  '77', 'plum', 'watermelon', 'plum', 'watermelon', 'plum', 'plum',
+  '77', 'plum', '77', 'watermelon', 'watermelon', 'plum', '77',
+  'watermelon', 'watermelon', 'watermelon', 'plum', 'plum', 'plum', 'watermelon',
+  'plum', '77', 'watermelon', '77', 'watermelon', 'watermelon', 'watermelon',
+  'plum', 'watermelon', 'watermelon', 'plum', 'plum', 'watermelon', 'plum',
+];
+
+function formatCompactNum(val: number): string {
+  if (val <= 0) return '0';
+  if (val >= 1_000_000) {
+    const m = val / 1_000_000;
+    return `${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
+  if (val >= 1_000) {
+    const k = val / 1_000;
+    return `${Number.isInteger(k) ? k : k.toFixed(1)}K`;
+  }
+  return val.toLocaleString('en-US');
 }
 
-export const InteractiveGamesHub: React.FC<InteractiveGamesHubProps> = ({
-  compact = false,
-  initialGameId = null,
-  onWinAnnouncement,
-  onOpenWallet,
-}) => {
-  const { currentUser, rechargeCoins, setActiveModal } = useApp();
+function getChipVisual(amount: number) {
+  if (amount >= 100000) return CHIPS[3];
+  if (amount >= 10000) return CHIPS[2];
+  if (amount >= 1000) return CHIPS[1];
+  return CHIPS[0];
+}
 
-  const [selectedGame, setSelectedGame] = useState<GameCatalogItem | null>(() => {
-    if (!initialGameId) return null;
-    return FULL_GAMES_CATALOG.find((g) => g.id === initialGameId) || null;
-  });
+// High-craft vector Watermelon slice matching screenshot
+const WatermelonArtwork: React.FC<{ className?: string }> = ({ className = 'w-9 h-9' }) => (
+  <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+    <defs>
+      <radialGradient id="wmRindGrad" cx="65%" cy="45%" r="60%">
+        <stop offset="0%" stopColor="#84cc16" />
+        <stop offset="65%" stopColor="#3f8f22" />
+        <stop offset="100%" stopColor="#1b5e18" />
+      </radialGradient>
+      <radialGradient id="wmFleshGrad" cx="42%" cy="42%" r="65%">
+        <stop offset="0%" stopColor="#ff6b81" />
+        <stop offset="60%" stopColor="#ef233c" />
+        <stop offset="100%" stopColor="#b91c1c" />
+      </radialGradient>
+    </defs>
+    {/* Green outer rind */}
+    <ellipse cx="34" cy="33" rx="22" ry="26" transform="rotate(-14 34 33)" fill="url(#wmRindGrad)" stroke="#14532d" strokeWidth="1.5" />
+    {/* Dark green watermelon stripes */}
+    <path d="M40 10 C49 20, 50 42, 41 55" fill="none" stroke="#14532d" strokeWidth="3.5" strokeLinecap="round" opacity="0.85" />
+    <path d="M47 16 C54 25, 55 39, 47 50" fill="none" stroke="#166534" strokeWidth="3" strokeLinecap="round" opacity="0.8" />
+    {/* Pale green pith */}
+    <ellipse cx="29" cy="33" rx="16.5" ry="22.5" transform="rotate(-14 29 33)" fill="#d9f99d" />
+    {/* Red juicy flesh */}
+    <ellipse cx="28.5" cy="33" rx="14.5" ry="20.5" transform="rotate(-14 28.5 33)" fill="url(#wmFleshGrad)" />
+    {/* Glossy highlight */}
+    <ellipse cx="23" cy="24" rx="4" ry="8" transform="rotate(-14 23 24)" fill="#ffffff" opacity="0.22" />
+    {/* Black seeds */}
+    <ellipse cx="25" cy="23" rx="1.4" ry="2.4" transform="rotate(-25 25 23)" fill="#1c1917" />
+    <ellipse cx="31" cy="26" rx="1.4" ry="2.4" transform="rotate(15 31 26)" fill="#1c1917" />
+    <ellipse cx="23" cy="33" rx="1.4" ry="2.4" transform="rotate(-10 23 33)" fill="#1c1917" />
+    <ellipse cx="32" cy="36" rx="1.4" ry="2.4" transform="rotate(20 32 36)" fill="#1c1917" />
+    <ellipse cx="27" cy="43" rx="1.4" ry="2.4" transform="rotate(-5 27 43)" fill="#1c1917" />
+  </svg>
+);
 
-  const [betAmount, setBetAmount] = useState<number>(500);
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+// High-craft vector Plum fruit with green leaf matching screenshot
+const PlumArtwork: React.FC<{ className?: string }> = ({ className = 'w-9 h-9' }) => (
+  <svg viewBox="0 0 64 64" className={className} aria-hidden="true">
+    <defs>
+      <radialGradient id="plumBodyGrad" cx="35%" cy="32%" r="68%">
+        <stop offset="0%" stopColor="#9d4edd" />
+        <stop offset="45%" stopColor="#5a189a" />
+        <stop offset="100%" stopColor="#240046" />
+      </radialGradient>
+      <linearGradient id="plumLeafGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+        <stop offset="0%" stopColor="#a3e635" />
+        <stop offset="100%" stopColor="#15803d" />
+      </linearGradient>
+    </defs>
+    {/* Stem */}
+    <path d="M35 16 C35 11, 38 7, 41 6" fill="none" stroke="#65a30d" strokeWidth="2.6" strokeLinecap="round" />
+    {/* Green Leaf */}
+    <path
+      d="M36 16 C43 9, 55 12, 57 20 C49 23, 41 21, 36 16 Z"
+      fill="url(#plumLeafGrad)"
+      stroke="#14532d"
+      strokeWidth="1.2"
+    />
+    <path d="M38 16 C44 15, 50 17, 55 19" fill="none" stroke="#ecfccb" strokeWidth="1" opacity="0.7" />
+    {/* Plum body */}
+    <ellipse cx="30" cy="36" rx="19" ry="21" transform="rotate(-12 30 36)" fill="url(#plumBodyGrad)" stroke="#1a0033" strokeWidth="1.4" />
+    {/* Crease */}
+    <path d="M32 18 C28 28, 28 42, 33 53" fill="none" stroke="#1a0033" strokeWidth="1.8" opacity="0.45" strokeLinecap="round" />
+    {/* Glossy shine */}
+    <ellipse cx="22" cy="27" rx="4.5" ry="8" transform="rotate(-24 22 27)" fill="#e0aaff" opacity="0.38" />
+    <circle cx="19.5" cy="23" r="2" fill="#ffffff" opacity="0.55" />
+  </svg>
+);
 
-  // =========================================================================
-  // ENGINE 1: CRASH ROCKET (صاروخ الانفجار)
-  // =========================================================================
-  const [rocketState, setRocketState] = useState<'idle' | 'flying' | 'crashed' | 'cashed_out'>('idle');
-  const [rocketMultiplier, setRocketMultiplier] = useState<number>(1.0);
-  const rocketCrashPointRef = useRef<number>(2.5);
-  const rocketTimerRef = useRef<number | null>(null);
+// Bold 77 Lucky Emblem matching screenshot
+const Lucky77Artwork: React.FC<{ className?: string }> = ({ className = 'w-11 h-9' }) => (
+  <svg viewBox="0 0 84 64" className={className} aria-hidden="true">
+    <defs>
+      <linearGradient id="lucky77Fill" x1="0%" y1="0%" x2="0%" y2="100%">
+        <stop offset="0%" stopColor="#ff4dd2" />
+        <stop offset="50%" stopColor="#e11d48" />
+        <stop offset="100%" stopColor="#9333ea" />
+      </linearGradient>
+    </defs>
+    {/* Left 7 */}
+    <g transform="rotate(-10 26 32)">
+      <path
+        d="M12 14 H42 L25 52 H14 L29 22 H12 Z"
+        fill="#facc15"
+        stroke="#78350f"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      <path d="M14 16 H40 L24 50 H16 L31 20 H14 Z" fill="url(#lucky77Fill)" />
+    </g>
+    {/* Right 7 */}
+    <g transform="rotate(-10 56 32)">
+      <path
+        d="M40 16 H70 L53 54 H42 L57 24 H40 Z"
+        fill="#facc15"
+        stroke="#78350f"
+        strokeWidth="3"
+        strokeLinejoin="round"
+      />
+      <path d="M42 18 H68 L52 52 H44 L59 22 H42 Z" fill="url(#lucky77Fill)" />
+    </g>
+  </svg>
+);
 
-  useEffect(() => {
-    return () => {
-      if (rocketTimerRef.current) window.clearInterval(rocketTimerRef.current);
-    };
-  }, []);
+const SymbolIcon: React.FC<{ symbol: SymbolType; sizeClass?: string }> = ({ symbol, sizeClass }) => {
+  if (symbol === 'watermelon') return <WatermelonArtwork className={sizeClass || 'w-9 h-9'} />;
+  if (symbol === 'plum') return <PlumArtwork className={sizeClass || 'w-9 h-9'} />;
+  return <Lucky77Artwork className={sizeClass || 'w-11 h-9'} />;
+};
 
-  const startCrashRocket = () => {
-    if (rocketState === 'flying') return;
-    if (currentUser.coins < betAmount) {
-      setStatusMessage('رصيد الكوينز غير كافٍ! اشحن محفظتك 🪙');
-      return;
-    }
-    rechargeCoins(-betAmount, `رهان ${selectedGame?.nameAr || 'الصاروخ'}`);
-    setStatusMessage(null);
-    setRocketMultiplier(1.0);
-    setRocketState('flying');
+// Polar SVG wedge path helper (0° = straight up 12 o'clock)
+function describeSector(cx: number, cy: number, r: number, startAngleDeg: number, endAngleDeg: number): string {
+  const rad = (deg: number) => ((deg - 90) * Math.PI) / 180;
+  const x1 = cx + r * Math.cos(rad(startAngleDeg));
+  const y1 = cy + r * Math.sin(rad(startAngleDeg));
+  const x2 = cx + r * Math.cos(rad(endAngleDeg));
+  const y2 = cy + r * Math.sin(rad(endAngleDeg));
+  return `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 0 1 ${x2} ${y2} Z`;
+}
 
-    // Random crash point between 1.15x and 18.0x
-    const roll = Math.random();
-    rocketCrashPointRef.current =
-      roll < 0.2 ? 1.15 + Math.random() * 0.4 : roll < 0.75 ? 1.6 + Math.random() * 3.5 : 5.0 + Math.random() * 15.0;
+export const InteractiveGamesHub: React.FC<{
+  compact?: boolean;
+  onOpenWallet?: () => void;
+  onWinAnnouncement?: (
+    gameName: string,
+    gameIcon: string,
+    winCoins: number,
+    mult: number
+  ) => void;
+}> = ({ compact = false, onOpenWallet, onWinAnnouncement }) => {
+  const {
+    currentUser,
+    users,
+    bettingGames,
+    applyGameRoundResult,
+    setActiveModal,
+    setActiveTab,
+  } = useApp();
 
-    if (rocketTimerRef.current) window.clearInterval(rocketTimerRef.current);
-    rocketTimerRef.current = window.setInterval(() => {
-      setRocketMultiplier((prev) => {
-        const next = Number((prev + prev * 0.045 + 0.02).toFixed(2));
-        if (next >= rocketCrashPointRef.current) {
-          if (rocketTimerRef.current) window.clearInterval(rocketTimerRef.current);
-          setRocketState('crashed');
-          setStatusMessage(`💥 انفجر الصاروخ عند ${rocketCrashPointRef.current.toFixed(2)}X! حاول مرة أخرى`);
-          return Number(rocketCrashPointRef.current.toFixed(2));
-        }
-        return next;
-      });
-    }, 90);
-  };
-
-  const cashOutRocket = () => {
-    if (rocketState !== 'flying') return;
-    if (rocketTimerRef.current) window.clearInterval(rocketTimerRef.current);
-    setRocketState('cashed_out');
-    const winCoins = Math.round(betAmount * rocketMultiplier);
-    rechargeCoins(winCoins, `ربح صاروخ ${rocketMultiplier}X`);
-    setStatusMessage(`🎉 سحبت في الوقت المناسب! ربحت ${winCoins.toLocaleString()} كوينز (${rocketMultiplier}X)!`);
-    onWinAnnouncement?.(
-      selectedGame?.nameAr || 'صاروخ الانفجار',
-      selectedGame?.icon || '🚀',
-      winCoins,
-      Number(rocketMultiplier.toFixed(1))
-    );
-  };
-
-  // =========================================================================
-  // ENGINE 2: GREEDY LION / 8-BOX TURNTABLE (الأسد الجشع وعجلة الفواكه)
-  // =========================================================================
-  const greedyItems = [
-    { id: 'lion', name: 'الأسد', icon: '🦁', mult: 45, color: 'from-amber-500 to-red-700' },
-    { id: 'panda', name: 'الباندا', icon: '🐼', mult: 25, color: 'from-emerald-500 to-teal-800' },
-    { id: 'monkey', name: 'القرد', icon: '🐵', mult: 15, color: 'from-orange-400 to-amber-800' },
-    { id: 'rabbit', name: 'الأرنب', icon: '🐰', mult: 10, color: 'from-pink-400 to-rose-800' },
-    { id: 'strawberry', name: 'فراولة', icon: '🍓', mult: 5, color: 'from-rose-500 to-red-900' },
-    { id: 'melon', name: 'بطيخ', icon: '🍉', mult: 5, color: 'from-green-500 to-emerald-900' },
-    { id: 'grapes', name: 'عنب', icon: '🍇', mult: 5, color: 'from-purple-500 to-indigo-900' },
-    { id: 'cherry', name: 'كرز', icon: '🍒', mult: 5, color: 'from-red-500 to-rose-950' },
-  ];
-  const [selectedGreedyBets, setSelectedGreedyBets] = useState<string[]>(['lion', 'panda', 'strawberry']);
-  const [activeTurntableIdx, setActiveTurntableIdx] = useState<number>(0);
-  const [isTurntableSpinning, setIsTurntableSpinning] = useState<boolean>(false);
-
-  const spinGreedyLion = () => {
-    if (isTurntableSpinning) return;
-    if (selectedGreedyBets.length === 0) {
-      setStatusMessage('اختر حيواناً أو فاكهة واحدة على الأقل للرهان عليها!');
-      return;
-    }
-    const totalCost = betAmount * selectedGreedyBets.length;
-    if (currentUser.coins < totalCost) {
-      setStatusMessage(`تحتاج ${totalCost.toLocaleString()} كوينز لتغطية اختياراتك!`);
-      return;
-    }
-
-    rechargeCoins(-totalCost, `رهان ${selectedGame?.nameAr || 'الأسد الجشع'}`);
-    setIsTurntableSpinning(true);
-    setStatusMessage('العجلة تدور حول المربعات...');
-
-    // Weighted random winner so fruits win often and Lion/Panda give massive jackpots
-    const weights = [4, 7, 10, 14, 17, 16, 16, 16];
-    const totalWeight = weights.reduce((a, b) => a + b, 0);
-    let rand = Math.random() * totalWeight;
-    let targetIdx = 0;
-    for (let i = 0; i < weights.length; i++) {
-      rand -= weights[i];
-      if (rand <= 0) {
-        targetIdx = i;
-        break;
-      }
-    }
-
-    const totalSteps = 24 + targetIdx;
-    let step = 0;
-    const stepInterval = window.setInterval(() => {
-      setActiveTurntableIdx(step % 8);
-      step++;
-      if (step > totalSteps) {
-        window.clearInterval(stepInterval);
-        setIsTurntableSpinning(false);
-        const winner = greedyItems[targetIdx];
-        if (selectedGreedyBets.includes(winner.id)) {
-          const winCoins = betAmount * winner.mult;
-          rechargeCoins(winCoins, `فوز ${winner.name}`);
-          setStatusMessage(`🎉 توقف المؤشر على ${winner.icon} ${winner.name}! ربحت ${winCoins.toLocaleString()} كوينز (${winner.mult}X)!`);
-          onWinAnnouncement?.(
-            selectedGame?.nameAr || 'الأسد الجشع',
-            winner.icon,
-            winCoins,
-            winner.mult
-          );
-        } else {
-          setStatusMessage(`توقف المؤشر على ${winner.icon} ${winner.name} (${winner.mult}X). جرب مرة أخرى!`);
-        }
-      }
-    }, 85);
-  };
-
-  // =========================================================================
-  // ENGINE 3: PENALTY SHOOTOUT (ركلات الترجيح)
-  // =========================================================================
-  const goalCorners = [
-    { id: 'top_right', label: 'مقص يمين ↗️', mult: 3.5 },
-    { id: 'top_center', label: 'منتصف عالي ⬆️', mult: 2.2 },
-    { id: 'top_left', label: 'مقص يسار ↖️', mult: 3.5 },
-    { id: 'bot_right', label: 'أرضية يمين ↘️', mult: 2.5 },
-    { id: 'bot_left', label: 'أرضية يسار ↙️', mult: 2.5 },
-  ];
-  const [keeperCorner, setKeeperCorner] = useState<string | null>(null);
-  const [ballCorner, setBallCorner] = useState<string | null>(null);
-  const [isShootingBall, setIsShootingBall] = useState<boolean>(false);
-
-  const shootPenalty = (cornerId: string, mult: number) => {
-    if (isShootingBall) return;
-    if (currentUser.coins < betAmount) {
-      setStatusMessage('رصيد الكوينز غير كافٍ للتسديد!');
-      return;
-    }
-    rechargeCoins(-betAmount, 'رهان ركلات الترجيح');
-    setIsShootingBall(true);
-    setBallCorner(cornerId);
-    setKeeperCorner(null);
-    setStatusMessage('تسديدة قوية نحو المرمى... ⚽');
-
-    setTimeout(() => {
-      const allCornerIds = goalCorners.map((c) => c.id);
-      // Keeper dives to a random corner (65% chance player scores!)
-      const otherCorners = allCornerIds.filter((id) => id !== cornerId);
-      const doesScore = Math.random() < 0.65;
-      const diveCorner = doesScore
-        ? otherCorners[Math.floor(Math.random() * otherCorners.length)]
-        : cornerId;
-
-      setKeeperCorner(diveCorner);
-      setIsShootingBall(false);
-
-      if (doesScore) {
-        const winCoins = Math.round(betAmount * mult);
-        rechargeCoins(winCoins, 'هدف ركلات الترجيح');
-        setStatusMessage(`⚽ جوووول عالمي! الحارس قفز للجهة الأخرى وربحت ${winCoins.toLocaleString()} كوينز (${mult}X)!`);
-        onWinAnnouncement?.(
-          selectedGame?.nameAr || 'ركلات الترجيح',
-          '⚽',
-          winCoins,
-          mult
-        );
-      } else {
-        setStatusMessage('🧤 تصدى لها الحارس ببراعة! سدد في زاوية أخرى');
-      }
-    }, 550);
-  };
-
-  // =========================================================================
-  // ENGINE 4: DRAGON VS TIGER (معركة التنين والنمر)
-  // =========================================================================
-  const [dtChoice, setDtChoice] = useState<'dragon' | 'tie' | 'tiger'>('dragon');
-  const [dragonCard, setDragonCard] = useState<{ num: number; label: string } | null>(null);
-  const [tigerCard, setTigerCard] = useState<{ num: number; label: string } | null>(null);
-  const [isDealingCards, setIsDealingCards] = useState<boolean>(false);
-
-  const dealDragonTiger = () => {
-    if (isDealingCards) return;
-    if (currentUser.coins < betAmount) {
-      setStatusMessage('رصيد الكوينز غير كافٍ!');
-      return;
-    }
-    rechargeCoins(-betAmount, 'رهان التنين والنمر');
-    setIsDealingCards(true);
-    setDragonCard(null);
-    setTigerCard(null);
-    setStatusMessage('جاري سحب وكشف الأوراق الملكية... 🃏');
-
-    const cardLabels = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
-    setTimeout(() => {
-      const dVal = Math.floor(Math.random() * 13) + 1;
-      const tVal = Math.floor(Math.random() * 13) + 1;
-      setDragonCard({ num: dVal, label: cardLabels[dVal - 1] });
-      setTigerCard({ num: tVal, label: cardLabels[tVal - 1] });
-      setIsDealingCards(false);
-
-      const outcome = dVal > tVal ? 'dragon' : tVal > dVal ? 'tiger' : 'tie';
-      if (outcome === dtChoice) {
-        const mult = outcome === 'tie' ? 11 : 2;
-        const winCoins = betAmount * mult;
-        rechargeCoins(winCoins, 'فوز التنين والنمر');
-        setStatusMessage(`🎉 مبروك! فاز ${outcome === 'dragon' ? 'التنين 🐉' : outcome === 'tiger' ? 'النمر 🐯' : 'التعادل 🤝'} وربحت ${winCoins.toLocaleString()} كوينز!`);
-        onWinAnnouncement?.(
-          selectedGame?.nameAr || 'التنين والنمر',
-          outcome === 'dragon' ? '🐉' : '🐯',
-          winCoins,
-          mult
-        );
-      } else {
-        setStatusMessage(
-          `النتيجة: التنين (${cardLabels[dVal - 1]}) ضد النمر (${cardLabels[tVal - 1]}). جرب الجولة القادمة!`
-        );
-      }
-    }, 600);
-  };
-
-  // =========================================================================
-  // ENGINE 5: OCEAN SHARK & TREASURE HUNT (صيد القروش والكنوز)
-  // =========================================================================
-  const [oceanCells, setOceanCells] = useState<
-    { revealed: boolean; icon: string; mult: number; name: string }[]
-  >(() =>
-    Array.from({ length: 9 }, () => ({
-      revealed: false,
-      icon: '🐚',
-      mult: 0,
-      name: '',
-    }))
+  const enabledGames = useMemo(
+    () => bettingGames.filter((g) => g.enabled),
+    [bettingGames]
   );
 
-  const fireOceanTorpedo = (cellIdx: number) => {
-    if (oceanCells[cellIdx]?.revealed) return;
-    if (currentUser.coins < betAmount) {
-      setStatusMessage('رصيد الكوينز غير كافٍ لإطلاق الطوربيد!');
-      return;
+  const [selectedGameId, setSelectedGameId] = useState<string | null>(() =>
+    enabledGames.length === 1 ? enabledGames[0].id : null
+  );
+
+  // Keep selectedGameId synchronized when admin adds/toggles games
+  useEffect(() => {
+    if (enabledGames.length === 1) {
+      setSelectedGameId(enabledGames[0].id);
+    } else if (enabledGames.length > 1 && selectedGameId && !enabledGames.some((g) => g.id === selectedGameId)) {
+      setSelectedGameId(null);
     }
-    rechargeCoins(-betAmount, 'طلقة صيد القروش');
+  }, [enabledGames, selectedGameId]);
 
-    const catches = [
-      { icon: '🦈', name: 'القرش الذهبي', mult: 15 },
-      { icon: '🐳', name: 'الحوت الملكي', mult: 8 },
-      { icon: '🧜‍♀️', name: 'حورية البحر', mult: 5 },
-      { icon: '🦪', name: 'لؤلؤة المحيط', mult: 3 },
-      { icon: '🐠', name: 'سمكة المرجان', mult: 2 },
-      { icon: '💣', name: 'لغم بحري', mult: 0 },
-      { icon: '💣', name: 'لغم بحري', mult: 0 },
-    ];
-    const picked = catches[Math.floor(Math.random() * catches.length)];
+  const activeGame: BettingGameConfig | null = useMemo(() => {
+    if (selectedGameId) {
+      return enabledGames.find((g) => g.id === selectedGameId) || enabledGames[0] || null;
+    }
+    return enabledGames[0] || null;
+  }, [enabledGames, selectedGameId]);
 
-    setOceanCells((prev) =>
-      prev.map((c, i) =>
-        i === cellIdx ? { revealed: true, icon: picked.icon, mult: picked.mult, name: picked.name } : c
-      )
-    );
+  // Game round state
+  const [selectedChip, setSelectedChip] = useState<number>(100);
+  const [timeLeft, setTimeLeft] = useState<number>(15);
+  const [phase, setPhase] = useState<'betting' | 'spinning' | 'result'>('betting');
+  const [wheelRotation, setWheelRotation] = useState<number>(0);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [bulbTick, setBulbTick] = useState<boolean>(false);
 
-    if (picked.mult > 0) {
-      const winCoins = betAmount * picked.mult;
-      rechargeCoins(winCoins, `صيد ${picked.name}`);
-      setStatusMessage(`🎯 اصطدت ${picked.icon} ${picked.name}! ربحت ${winCoins.toLocaleString()} كوينز (${picked.mult}X)!`);
-      if (picked.mult >= 5) {
-        onWinAnnouncement?.(
-          selectedGame?.nameAr || 'صيد القروش',
-          picked.icon,
-          winCoins,
-          picked.mult
-        );
+  const [userBets, setUserBets] = useState<Record<SymbolType, number>>({
+    watermelon: 0,
+    '77': 0,
+    plum: 0,
+  });
+  const [lastRoundBets, setLastRoundBets] = useState<Record<SymbolType, number>>({
+    watermelon: 0,
+    '77': 0,
+    plum: 0,
+  });
+  const [zonePots, setZonePots] = useState<Record<SymbolType, number>>({
+    watermelon: 0,
+    '77': 0,
+    plum: 0,
+  });
+  const [placedChips, setPlacedChips] = useState<PlacedChip[]>([]);
+  const [history, setHistory] = useState<SymbolType[]>(INITIAL_HISTORY_49);
+  const [lastWinningSymbol, setLastWinningSymbol] = useState<SymbolType>('plum');
+  const [lastRoundSummary, setLastRoundSummary] = useState<{ cost: number; win: number }>({
+    cost: 0,
+    win: 0,
+  });
+
+  // Popups ('help' = How to play, 'history' = Game History, 'winners' = Good Luck)
+  const [activePopup, setActivePopup] = useState<'none' | 'help' | 'history' | 'winners'>('none');
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+
+  // Refs for accurate timer closure & leak-free spin settlement
+  const userBetsRef = useRef(userBets);
+  userBetsRef.current = userBets;
+  const activeGameRef = useRef(activeGame);
+  activeGameRef.current = activeGame;
+  const soundEnabledRef = useRef(soundEnabled);
+  soundEnabledRef.current = soundEnabled;
+  const onWinAnnouncementRef = useRef(onWinAnnouncement);
+  onWinAnnouncementRef.current = onWinAnnouncement;
+  const applyResultRef = useRef(applyGameRoundResult);
+  applyResultRef.current = applyGameRoundResult;
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const cumulativeRotationRef = useRef(0);
+  const spinTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const nextRoundTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const totalCurrentBet = userBets.watermelon + userBets['77'] + userBets.plum;
+  const availableDisplayCoins = Math.max(0, currentUser.coins - totalCurrentBet);
+
+  // Register popup layers with hardware Back handler
+  useEffect(() => {
+    if (activePopup !== 'none') {
+      window.dispatchEvent(new CustomEvent('auravoice:layer-opened'));
+    }
+  }, [activePopup]);
+
+  useEffect(() => {
+    const handleBack = (e: Event) => {
+      if (activePopup !== 'none') {
+        e.preventDefault();
+        setActivePopup('none');
+        return;
       }
-    } else {
-      setStatusMessage('💥 انفجر لغم بحري فارغ! جرب صدفة أخرى');
-    }
+      if (enabledGames.length > 1 && selectedGameId) {
+        e.preventDefault();
+        setSelectedGameId(null);
+      }
+    };
+    window.addEventListener('auravoice:back', handleBack);
+    return () => window.removeEventListener('auravoice:back', handleBack);
+  }, [activePopup, enabledGames.length, selectedGameId]);
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(null), 2400);
   };
 
-  const resetOceanGrid = () => {
-    setOceanCells(
-      Array.from({ length: 9 }, () => ({
-        revealed: false,
-        icon: '🐚',
-        mult: 0,
-        name: '',
-      }))
+  // Decorative alternating light bulbs around rim
+  useEffect(() => {
+    const interval = setInterval(
+      () => setBulbTick((prev) => !prev),
+      phase === 'spinning' ? 180 : 650
     );
-    setStatusMessage('تم تجديد المحيط! اختر صدفة لإطلاق الطوربيد 🎯');
-  };
+    return () => clearInterval(interval);
+  }, [phase]);
 
-  // =========================================================================
-  // ENGINE 6: ZEUS 3x3 LIGHTNING SLOTS (برق زيوس والفراعنة)
-  // =========================================================================
-  const zeusSymbols = ['⚡', '👑', '💎', '🏺', '7️⃣', '🦁'];
-  const [zeusGrid, setZeusGrid] = useState<string[]>([
-    '⚡', '👑', '💎',
-    '🏺', '⚡', '7️⃣',
-    '💎', '👑', '⚡',
-  ]);
-  const [isZeusSpinning, setIsZeusSpinning] = useState<boolean>(false);
+  // Subtle background room pot accumulation matching live arena look
+  useEffect(() => {
+    if (phase !== 'betting') return;
+    const potTimer = setInterval(() => {
+      setZonePots((prev) => {
+        const symbols: SymbolType[] = ['watermelon', '77', 'plum'];
+        const pick = symbols[Math.floor(Math.random() * symbols.length)];
+        const add = [0, 100, 1000, 1000, 10000][Math.floor(Math.random() * 5)];
+        return add > 0 ? { ...prev, [pick]: prev[pick] + add } : prev;
+      });
+    }, 1100);
+    return () => clearInterval(potTimer);
+  }, [phase]);
 
-  const spinZeusSlots = () => {
-    if (isZeusSpinning) return;
-    if (currentUser.coins < betAmount) {
-      setStatusMessage('رصيد الكوينز غير كافٍ!');
-      return;
+  // Start round spin & settlement safely using refs (never cancelled by phase state change)
+  const startSpinAndSettle = () => {
+    if (phaseRef.current !== 'betting' || !activeGameRef.current) return;
+
+    phaseRef.current = 'spinning';
+    setPhase('spinning');
+    const betsSnapshot = { ...userBetsRef.current };
+    const totalBet = betsSnapshot.watermelon + betsSnapshot['77'] + betsSnapshot.plum;
+    if (totalBet > 0) {
+      setLastRoundBets(betsSnapshot);
     }
-    rechargeCoins(-betAmount, `رهان ${selectedGame?.nameAr || 'برق زيوس'}`);
-    setIsZeusSpinning(true);
-    setStatusMessage('زيوس يطلق الصواعق الذهبية... ⚡');
 
-    let ticks = 0;
-    const timer = window.setInterval(() => {
-      setZeusGrid(
-        Array.from({ length: 9 }, () => zeusSymbols[Math.floor(Math.random() * zeusSymbols.length)])
-      );
-      ticks++;
-      if (ticks >= 10) {
-        window.clearInterval(timer);
-        setIsZeusSpinning(false);
-        const isWin = Math.random() < 0.65;
-        if (isWin) {
-          const sym = zeusSymbols[Math.floor(Math.random() * zeusSymbols.length)];
-          const mult = sym === '⚡' ? 12 : sym === '👑' ? 8 : 3;
-          const newGrid = Array.from({ length: 9 }, (_, idx) =>
-            idx < 3 || idx === 4 || idx === 8 ? sym : zeusSymbols[Math.floor(Math.random() * zeusSymbols.length)]
-          );
-          setZeusGrid(newGrid);
-          const winCoins = betAmount * mult;
-          rechargeCoins(winCoins, `فوز ${selectedGame?.nameAr || 'زيوس'}`);
-          setStatusMessage(`⚡ صاعقة زيوس المضاعفة! ربحت ${winCoins.toLocaleString()} كوينز (${mult}X)!`);
-          onWinAnnouncement?.(
-            selectedGame?.nameAr || 'برق زيوس',
-            sym,
-            winCoins,
-            mult
-          );
+    // Choose winning wheel slice according to Admin 0% - 100% win rate slider
+    const winChance = activeGameRef.current?.winRatePercent ?? 35;
+    const betSymbols = (Object.keys(betsSnapshot) as SymbolType[]).filter(
+      (s) => betsSnapshot[s] > 0
+    );
+
+    let chosenSlice: WheelSlice;
+    if (betSymbols.length > 0) {
+      const playerShouldWin = Math.random() * 100 < winChance;
+      if (playerShouldWin) {
+        const winningPool = WHEEL_SLICES.filter((s) => betSymbols.includes(s.symbol));
+        chosenSlice = winningPool[Math.floor(Math.random() * winningPool.length)] || WHEEL_SLICES[0];
+      } else {
+        const losingPool = WHEEL_SLICES.filter((s) => !betSymbols.includes(s.symbol));
+        if (losingPool.length > 0) {
+          chosenSlice = losingPool[Math.floor(Math.random() * losingPool.length)];
         } else {
-          setStatusMessage('حظ أوفر في الضربة القادمة!');
+          // Player bet on all 3 symbols; pick lowest payout symbol
+          const lowestSymbol = betSymbols.sort(
+            (a, b) => betsSnapshot[a] * MULTIPLIER[a] - betsSnapshot[b] * MULTIPLIER[b]
+          )[0];
+          const fallbackPool = WHEEL_SLICES.filter((s) => s.symbol === lowestSymbol);
+          chosenSlice = fallbackPool[Math.floor(Math.random() * fallbackPool.length)] || WHEEL_SLICES[0];
         }
       }
-    }, 80);
+    } else {
+      chosenSlice = WHEEL_SLICES[Math.floor(Math.random() * WHEEL_SLICES.length)];
+    }
+
+    // Center of slice i sits at i * 40° clockwise; rotating wheel by (360 - i * 40°) places it under top V-arms!
+    const targetSectorAngle = (360 - chosenSlice.index * 40) % 360;
+    const currentMod = ((cumulativeRotationRef.current % 360) + 360) % 360;
+    let deltaToTarget = targetSectorAngle - currentMod;
+    if (deltaToTarget <= 0) deltaToTarget += 360;
+    const nextRotation = cumulativeRotationRef.current + 360 * 5 + deltaToTarget;
+    cumulativeRotationRef.current = nextRotation;
+    setWheelRotation(nextRotation);
+
+    if (soundEnabledRef.current) {
+      sound.playSlotTick();
+    }
+
+    if (spinTimeoutRef.current) clearTimeout(spinTimeoutRef.current);
+    spinTimeoutRef.current = setTimeout(() => {
+      const winSymbol = chosenSlice.symbol;
+      const winCoins = betsSnapshot[winSymbol] * MULTIPLIER[winSymbol];
+
+      if (totalBet > 0) {
+        applyResultRef.current({
+          betCoins: totalBet,
+          winCoins,
+          gameName: activeGameRef.current?.nameAr || 'عجلة الفواكه 77',
+        });
+      }
+
+      setLastWinningSymbol(winSymbol);
+      setLastRoundSummary({ cost: totalBet, win: winCoins });
+      setHistory((prev) => [winSymbol, ...prev].slice(0, 49));
+      phaseRef.current = 'result';
+      setPhase('result');
+
+      if (winCoins > 0) {
+        if (soundEnabledRef.current) {
+          sound.playWinChime();
+        }
+        const iconEmoji =
+          winSymbol === '77' ? '🎰' : winSymbol === 'watermelon' ? '🍉' : '🫐';
+        onWinAnnouncementRef.current?.(
+          activeGameRef.current?.nameAr || 'عجلة الفواكه 77',
+          iconEmoji,
+          winCoins,
+          MULTIPLIER[winSymbol]
+        );
+        setActivePopup('winners');
+      }
+
+      if (nextRoundTimeoutRef.current) clearTimeout(nextRoundTimeoutRef.current);
+      nextRoundTimeoutRef.current = setTimeout(() => {
+        setActivePopup((prevPopup) => (prevPopup === 'winners' ? 'none' : prevPopup));
+        setUserBets({ watermelon: 0, '77': 0, plum: 0 });
+        setZonePots({ watermelon: 0, '77': 0, plum: 0 });
+        setPlacedChips([]);
+        phaseRef.current = 'betting';
+        setPhase('betting');
+        setTimeLeft(15);
+      }, 3200);
+    }, 4200);
   };
 
-  // =========================================================================
-  // RENDER GAME LOBBY OR ACTIVE GAME ENGINE
-  // =========================================================================
-  if (!selectedGame) {
-    return (
-      <div className="space-y-3">
-        {/* Featured 6 Distinct Game Categories Strip */}
-        <div className="grid grid-cols-3 gap-2">
-          {FULL_GAMES_CATALOG.slice(0, 6).map((feat) => (
-            <button
-              key={feat.id}
-              onClick={() => {
-                setSelectedGame(feat);
-                setStatusMessage(null);
-              }}
-              className={`relative rounded-2xl p-2.5 bg-gradient-to-br ${feat.bg} border-2 border-amber-400/80 text-white flex flex-col items-center justify-between shadow-lg active:scale-95 transition-transform overflow-hidden`}
-            >
-              {feat.badge && (
-                <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full bg-rose-600 text-[8px] font-black text-white shadow">
-                  {feat.badge}
-                </span>
-              )}
-              <span className="text-3xl my-1 drop-shadow">{feat.icon}</span>
-              <span className="text-[11px] font-black text-amber-200 truncate w-full text-center">
-                {feat.nameAr}
-              </span>
-              <span className="text-[9px] text-white/80 font-bold">العب الآن ▶</span>
-            </button>
-          ))}
-        </div>
+  // Cleanup active timeouts cleanly on unmount or game switch
+  useEffect(() => {
+    return () => {
+      if (spinTimeoutRef.current) clearTimeout(spinTimeoutRef.current);
+      if (nextRoundTimeoutRef.current) clearTimeout(nextRoundTimeoutRef.current);
+    };
+  }, [activeGame?.id]);
 
-        {/* All 30 Games 5-Column Grid */}
-        <div
-          className={`${
-            compact ? 'max-h-[250px]' : 'max-h-[380px]'
-          } overflow-y-auto pt-1 pr-1 grid grid-cols-5 gap-2`}
-        >
-          {FULL_GAMES_CATALOG.map((g) => (
+  // Countdown tick every second during betting phase
+  useEffect(() => {
+    if (!activeGame) return;
+
+    const timer = setInterval(() => {
+      if (phaseRef.current !== 'betting') return;
+      setTimeLeft((prev) => {
+        if (prev > 1) return prev - 1;
+        startSpinAndSettle();
+        return 0;
+      });
+    }, 1000);
+
+    return () => clearInterval(timer);
+  }, [activeGame?.id]);
+
+  const handlePlaceBet = (symbol: SymbolType) => {
+    if (phase !== 'betting') {
+      showToast('انتظر بدء الجولة الجديدة...');
+      return;
+    }
+    if (availableDisplayCoins < selectedChip) {
+      showToast('رصيد الكوينزات غير كافٍ — تواصل مع وكيل شحن أو اشحن المحفظة.');
+      return;
+    }
+
+    if (soundEnabled) {
+      sound.playMicClick(true);
+    }
+
+    setUserBets((prev) => ({
+      ...prev,
+      [symbol]: prev[symbol] + selectedChip,
+    }));
+    setZonePots((prev) => ({
+      ...prev,
+      [symbol]: prev[symbol] + selectedChip,
+    }));
+    setPlacedChips((prev) => [
+      ...prev.filter((c) => c.symbol !== symbol).concat(
+        prev.filter((c) => c.symbol === symbol).slice(-7)
+      ),
+      {
+        id: `chip_${Date.now()}_${Math.random()}`,
+        symbol,
+        amount: selectedChip,
+        xPct: 26 + Math.random() * 48,
+        yPct: 28 + Math.random() * 44,
+      },
+    ]);
+  };
+
+  const handleRepeatBet = () => {
+    if (phase !== 'betting') {
+      showToast('التكرار متاح أثناء وقت الرهان فقط');
+      return;
+    }
+    const lastTotal = lastRoundBets.watermelon + lastRoundBets['77'] + lastRoundBets.plum;
+    if (lastTotal <= 0) {
+      showToast('لا يوجد رهان سابق لتكراره');
+      return;
+    }
+    if (availableDisplayCoins < lastTotal) {
+      showToast('رصيدك الحالي لا يكفي لتكرار الرهان السابق');
+      return;
+    }
+    if (soundEnabled) {
+      sound.playMicClick(true);
+    }
+
+    setUserBets((prev) => ({
+      watermelon: prev.watermelon + lastRoundBets.watermelon,
+      '77': prev['77'] + lastRoundBets['77'],
+      plum: prev.plum + lastRoundBets.plum,
+    }));
+    setZonePots((prev) => ({
+      watermelon: prev.watermelon + lastRoundBets.watermelon,
+      '77': prev['77'] + lastRoundBets['77'],
+      plum: prev.plum + lastRoundBets.plum,
+    }));
+
+    const nextChips: PlacedChip[] = [];
+    (['watermelon', '77', 'plum'] as SymbolType[]).forEach((sym) => {
+      if (lastRoundBets[sym] > 0) {
+        nextChips.push({
+          id: `rep_${sym}_${Date.now()}`,
+          symbol: sym,
+          amount: lastRoundBets[sym],
+          xPct: 32 + Math.random() * 36,
+          yPct: 32 + Math.random() * 36,
+        });
+      }
+    });
+    setPlacedChips((prev) => [...prev, ...nextChips].slice(-24));
+  };
+
+  const handleBackPress = () => {
+    if (activePopup !== 'none') {
+      setActivePopup('none');
+      return;
+    }
+    if (enabledGames.length > 1 && selectedGameId) {
+      setSelectedGameId(null);
+      return;
+    }
+    setActiveModal('none');
+    if (!compact) {
+      setActiveTab('room');
+    }
+  };
+
+  // Top 3 podium winners built dynamically from real app users + current user round result
+  const podiumWinners: WinnerEntry[] = useMemo(() => {
+    const others = users.filter((u) => u.id !== currentUser.id).slice(0, 3);
+    const mult = MULTIPLIER[lastWinningSymbol];
+    const userEntry: WinnerEntry | null =
+      lastRoundSummary.win > 0
+        ? {
+            rank: 1,
+            name: currentUser.displayName,
+            avatar: currentUser.avatar,
+            cost: lastRoundSummary.cost,
+            win: lastRoundSummary.win,
+          }
+        : null;
+
+    const candidates: Omit<WinnerEntry, 'rank'>[] = others.map((u, idx) => {
+      const baseCost = [40000, 15000, 7000][idx % 3];
+      return {
+        name: u.displayName,
+        avatar: u.avatar,
+        cost: baseCost,
+        win: Math.round(baseCost * (mult === 8 ? 2.5 : 1.4)),
+      };
+    });
+
+    if (userEntry) {
+      candidates.unshift({
+        name: userEntry.name,
+        avatar: userEntry.avatar,
+        cost: userEntry.cost,
+        win: userEntry.win,
+      });
+    }
+
+    const sorted = candidates.sort((a, b) => b.win - a.win).slice(0, 3);
+    while (sorted.length < 3) {
+      sorted.push({
+        name: currentUser.displayName,
+        avatar: currentUser.avatar,
+        cost: 0,
+        win: 0,
+      });
+    }
+    return [
+      { ...sorted[0], rank: 1 },
+      { ...sorted[1], rank: 2 },
+      { ...sorted[2], rank: 3 },
+    ];
+  }, [users, currentUser, lastWinningSymbol, lastRoundSummary]);
+
+  if (enabledGames.length === 0) {
+    return (
+      <div className="rounded-3xl bg-[#160836] border border-purple-500/30 p-8 text-center text-white space-y-3">
+        <div className="text-4xl">🎰</div>
+        <p className="text-sm font-bold text-purple-200">
+          لا توجد ألعاب مفعلة حالياً — يمكن تفعيل الألعاب من لوحة التحكم.
+        </p>
+      </div>
+    );
+  }
+
+  // If admin added multiple betting games with covers, show card selector before opening wheel
+  if (enabledGames.length > 1 && !selectedGameId) {
+    return (
+      <div className="rounded-3xl bg-gradient-to-b from-[#230b4a] to-[#0f0424] border border-amber-400/30 p-4 sm:p-5 text-white space-y-4">
+        <div className="flex items-center justify-between">
+          <span className="text-xs font-mono text-amber-300">
+            {enabledGames.length} ألعاب متاحة
+          </span>
+          <h3 className="text-base font-black text-amber-300">اختر لعبة الرهان</h3>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          {enabledGames.map((g) => (
             <button
               key={g.id}
-              onClick={() => {
-                setSelectedGame(g);
-                setStatusMessage(null);
-              }}
-              className="flex flex-col items-center group active:scale-90 transition-transform"
+              type="button"
+              onClick={() => setSelectedGameId(g.id)}
+              className="group relative rounded-2xl overflow-hidden border-2 border-amber-400/50 hover:border-amber-300 bg-[#1a0738] text-right shadow-xl transition-transform active:scale-[0.98]"
             >
-              <div
-                className={`w-13 h-13 rounded-2xl bg-gradient-to-b ${g.bg} border-2 border-amber-400/80 shadow-md flex items-center justify-center text-2xl group-hover:border-yellow-200 transition-colors`}
-              >
-                {g.icon}
+              <div className="h-36 w-full bg-gradient-to-br from-[#3b1278] via-[#22074d] to-[#0c021f] relative overflow-hidden">
+                {g.coverUrl ? (
+                  <img
+                    src={g.coverUrl}
+                    alt={g.nameAr}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center gap-3">
+                    <WatermelonArtwork className="w-12 h-12" />
+                    <Lucky77Artwork className="w-14 h-12" />
+                    <PlumArtwork className="w-12 h-12" />
+                  </div>
+                )}
+                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
               </div>
-              <span className="text-[9px] font-bold text-amber-100 truncate w-13 text-center mt-1">
-                {g.nameAr}
-              </span>
+              <div className="p-3 flex items-center justify-between gap-2">
+                <span className="px-3 py-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-black text-xs">
+                  العب الآن
+                </span>
+                <span className="font-black text-sm text-white truncate">{g.nameAr}</span>
+              </div>
             </button>
           ))}
         </div>
@@ -494,371 +684,819 @@ export const InteractiveGamesHub: React.FC<InteractiveGamesHubProps> = ({
   }
 
   return (
-    <div className="space-y-3 text-white">
-      {/* Top Game Bar: Back to All Games | Game Name | Coins Balance */}
-      <div className="flex items-center justify-between border-b border-amber-500/20 pb-2">
-        <button
-          onClick={() => {
-            setSelectedGame(null);
-            setStatusMessage(null);
-          }}
-          className="flex items-center gap-1 px-2.5 py-1 rounded-xl bg-white/10 text-xs font-bold text-amber-300 hover:bg-white/15"
-        >
-          <RotateCcw className="w-3.5 h-3.5" />
-          <span>كل الألعاب</span>
-        </button>
+    <div
+      dir="ltr"
+      className={`relative w-full max-w-[430px] mx-auto overflow-hidden rounded-[22px] select-none text-white shadow-[0_20px_50px_rgba(0,0,0,0.85)] border border-[#6d28d9]/60 ${
+        compact ? 'min-h-[515px]' : 'min-h-[580px]'
+      }`}
+      style={{
+        background:
+          'radial-gradient(circle at 50% 34%, #441693 0%, #240854 45%, #11032c 82%, #09011a 100%)',
+      }}
+    >
+      {/* Theater Curtains & Glowing Columns Background */}
+      <svg
+        viewBox="0 0 400 640"
+        preserveAspectRatio="none"
+        className="absolute inset-0 w-full h-full pointer-events-none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id="curtainLeft" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#1b0644" />
+            <stop offset="45%" stopColor="#320b6d" />
+            <stop offset="100%" stopColor="#1a0542" />
+          </linearGradient>
+          <linearGradient id="pillarGrad" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0%" stopColor="#312e81" />
+            <stop offset="50%" stopColor="#7c3aed" />
+            <stop offset="100%" stopColor="#1e1b4b" />
+          </linearGradient>
+          <radialGradient id="stageFloorGlow" cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#7c3aed" stopOpacity="0.5" />
+            <stop offset="70%" stopColor="#2563eb" stopOpacity="0.22" />
+            <stop offset="100%" stopColor="#09011a" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        {/* Top draped velvet curtains */}
+        <path d="M0 0 H145 C115 110, 82 220, 42 320 L0 360 Z" fill="url(#curtainLeft)" opacity="0.92" />
+        <path d="M400 0 H255 C285 110, 318 220, 358 320 L400 360 Z" fill="url(#curtainLeft)" opacity="0.92" />
+        <path d="M0 0 Q100 135 200 115 Q300 135 400 0 Z" fill="#230750" opacity="0.9" />
+        <path d="M45 0 Q120 95 200 80 Q280 95 355 0" fill="none" stroke="#6d28d9" strokeWidth="2" opacity="0.45" />
+        {/* Left & Right Stage Pillars */}
+        <rect x="8" y="135" width="46" height="390" rx="6" fill="url(#pillarGrad)" opacity="0.72" />
+        <rect x="346" y="135" width="46" height="390" rx="6" fill="url(#pillarGrad)" opacity="0.72" />
+        <rect x="2" y="128" width="58" height="14" rx="4" fill="#6366f1" opacity="0.8" />
+        <rect x="340" y="128" width="58" height="14" rx="4" fill="#6366f1" opacity="0.8" />
+        {/* Glowing Stage Floor */}
+        <ellipse cx="200" cy="495" rx="220" ry="95" fill="url(#stageFloorGlow)" />
+      </svg>
 
-        <div className="flex items-center gap-1.5">
-          <span className="text-xl">{selectedGame.icon}</span>
-          <span className="text-sm font-black text-amber-200">{selectedGame.nameAr}</span>
-        </div>
-
-        <button
-          onClick={() => {
-            if (onOpenWallet) onOpenWallet();
-            else setActiveModal('wallet');
-          }}
-          className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 border border-amber-400/50 text-xs font-mono font-black text-yellow-300"
-        >
-          <span>{currentUser.coins.toLocaleString()}</span>
-          <span>🪙 +</span>
-        </button>
-      </div>
-
-      {/* =================================================================== */}
-      {/* 1. CRASH ROCKET UI (لعبة صاروخ الانفجار)                             */}
-      {/* =================================================================== */}
-      {selectedGame.engine === 'crash_rocket' && (
-        <div className="space-y-3">
-          <div className="relative h-40 rounded-2xl bg-gradient-to-b from-slate-950 via-indigo-950 to-slate-900 border-2 border-indigo-400/60 overflow-hidden flex flex-col items-center justify-center p-4">
-            {/* Stars background */}
-            <div className="absolute inset-0 opacity-30 bg-[radial-gradient(#fff_1px,transparent_1px)] [background-size:16px_16px]" />
-
-            {/* Multiplier Display */}
-            <div
-              className={`relative z-10 text-4xl font-mono font-black drop-shadow-lg ${
-                rocketState === 'crashed'
-                  ? 'text-rose-500'
-                  : rocketState === 'cashed_out'
-                  ? 'text-emerald-400'
-                  : 'text-amber-300'
-              }`}
+      {/* Main Vertical Stack */}
+      <div className="relative z-10 flex flex-col justify-between min-h-[inherit] pt-2.5">
+        {/* TOP HEADER BAR (Back + Signal Left | Audio + Winners + Help + History Right) */}
+        <div className="px-3 flex items-start justify-between">
+          {/* Top-Left: Back Button + Green Wi-Fi Signal */}
+          <div className="flex flex-col items-center gap-1.5">
+            <button
+              type="button"
+              onClick={handleBackPress}
+              className="w-10 h-10 rounded-full bg-gradient-to-b from-[#e879f9] via-[#a21caf] to-[#6b21a8] border-[2.5px] border-[#e9d5ff] shadow-[0_4px_12px_rgba(0,0,0,0.6)] flex items-center justify-center active:scale-95 transition-transform"
+              title="رجوع"
             >
-              {rocketMultiplier.toFixed(2)}X
-            </div>
+              <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="currentColor">
+                <path d="M10 9V5l-7 7 7 7v-4.1c5 0 8.5 1.6 11 5.1-1-5-4-10-11-11z" />
+              </svg>
+            </button>
 
-            {/* Animated Rocket Icon */}
-            <div
-              className={`relative z-10 text-5xl mt-2 transition-transform duration-150 ${
-                rocketState === 'flying'
-                  ? 'animate-bounce -rotate-12 scale-110'
-                  : rocketState === 'crashed'
-                  ? 'scale-125'
-                  : ''
-              }`}
-            >
-              {rocketState === 'crashed' ? '💥' : selectedGame.icon}
+            <div className="flex flex-col items-center">
+              <svg viewBox="0 0 28 22" className="w-6 h-5" aria-hidden="true">
+                <path d="M3 8 C9 2, 19 2, 25 8" fill="none" stroke="#22c55e" strokeWidth="2.8" strokeLinecap="round" />
+                <path d="M7 12 C11 8, 17 8, 21 12" fill="none" stroke="#22c55e" strokeWidth="2.8" strokeLinecap="round" />
+                <circle cx="14" cy="17.5" r="2.2" fill="#22c55e" />
+              </svg>
+              <span className="text-[10px] font-bold text-[#a3e635] -mt-0.5 font-mono">76ms</span>
             </div>
-
-            <span className="relative z-10 text-[11px] font-bold text-indigo-200 mt-1">
-              {rocketState === 'flying'
-                ? 'اسحب أرباحك قبل أن ينفجر الصاروخ!'
-                : rocketState === 'crashed'
-                ? 'تحطم الصاروخ!'
-                : rocketState === 'cashed_out'
-                ? 'تم تأمين الأرباح بنجاح ✅'
-                : 'حدد الرهان واضغط إطلاق الصاروخ'}
-            </span>
           </div>
 
-          { rocketState === 'flying' ? (
+          {/* Center Switch Button ONLY when multiple betting games are enabled */}
+          {enabledGames.length > 1 && activeGame ? (
             <button
-              onClick={cashOutRocket}
-              className="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-400 via-teal-500 to-green-600 text-slate-950 font-black text-sm shadow-[0_0_25px_rgba(16,185,129,0.7)] animate-pulse"
+              type="button"
+              onClick={() => setSelectedGameId(null)}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#1e0b43]/80 border border-[#a855f7]/50 text-[11px] font-bold text-amber-200 shadow-md"
             >
-              💰 سحب الأرباح الآن ({Math.round(betAmount * rocketMultiplier).toLocaleString()} 🪙)
+              {activeGame.coverUrl && (
+                <img
+                  src={activeGame.coverUrl}
+                  alt={activeGame.nameAr}
+                  referrerPolicy="no-referrer"
+                  className="w-4 h-4 rounded-full object-cover border border-amber-400"
+                />
+              )}
+              <span>{activeGame.nameAr}</span>
             </button>
           ) : (
-            <button
-              onClick={startCrashRocket}
-              className="w-full py-3 rounded-2xl bg-gradient-to-r from-indigo-500 via-purple-500 to-pink-500 text-white font-black text-sm shadow-lg active:scale-95 transition-transform"
-            >
-              🚀 إطلاق الصاروخ الآن ({betAmount.toLocaleString()} 🪙)
-            </button>
+            <div />
           )}
-        </div>
-      )}
 
-      {/* =================================================================== */}
-      {/* 2. GREEDY LION 8-BOX TURNTABLE UI (الأسد الجشع وعجلة الحيوانات)     */}
-      {/* =================================================================== */}
-      {selectedGame.engine === 'greedy_lion' && (
-        <div className="space-y-3">
-          <div className="text-[11px] text-amber-200 text-center font-bold">
-            اضغط على الحيوانات أو الفواكه لتحديد رهانك (يمكنك اختيار أكثر من مربع):
+          {/* Top-Right: Speaker + Winners + Question + History */}
+          <div className="flex flex-col items-end gap-2">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setSoundEnabled((s) => !s)}
+                className="w-10 h-10 rounded-full bg-gradient-to-b from-[#e879f9] via-[#a21caf] to-[#6b21a8] border-[2.5px] border-[#e9d5ff] shadow-[0_4px_12px_rgba(0,0,0,0.6)] flex items-center justify-center active:scale-95 transition-transform"
+                title="الصوت"
+              >
+                {soundEnabled ? (
+                  <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="currentColor">
+                    <path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3c0-1.77-1.02-3.29-2.5-4.03v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z" />
+                  </svg>
+                ) : (
+                  <svg viewBox="0 0 24 24" className="w-5 h-5 text-white/80" fill="currentColor">
+                    <path d="M16.5 12c0-1.77-1.02-3.29-2.5-4.03v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51C20.63 14.91 21 13.5 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3L3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06c1.38-.31 2.63-.95 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4L9.91 6.09 12 8.18V4z" />
+                  </svg>
+                )}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActivePopup('winners')}
+                className="w-10 h-10 rounded-full bg-gradient-to-b from-[#e879f9] via-[#a21caf] to-[#6b21a8] border-[2.5px] border-[#e9d5ff] shadow-[0_4px_12px_rgba(0,0,0,0.6)] flex items-center justify-center active:scale-95 transition-transform"
+                title="Good Luck Winners"
+              >
+                <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="currentColor">
+                  <path d="M12 12c2.21 0 4-1.79 4-4s-1.79-4-4-4-4 1.79-4 4 1.79 4 4 4zm0 2c-2.67 0-8 1.34-8 4v2h10.5c-.32-.62-.5-1.3-.5-2 0-1.44.71-2.72 1.81-3.51C14.74 14.18 13.34 14 12 14zm6.5 0c-1.93 0-3.5 1.57-3.5 3.5S16.57 21 18.5 21 22 19.43 22 17.5 20.43 14 18.5 14zm.75 4h-1.25v-2.25h.75v1.5h1.25V18h-.75z" />
+                </svg>
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setActivePopup('help')}
+              className="w-10 h-10 rounded-full bg-gradient-to-b from-[#e879f9] via-[#a21caf] to-[#6b21a8] border-[2.5px] border-[#e9d5ff] shadow-[0_4px_12px_rgba(0,0,0,0.6)] flex items-center justify-center font-black text-xl text-white active:scale-95 transition-transform"
+              title="How to play"
+            >
+              ?
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActivePopup('history')}
+              className="w-10 h-10 rounded-full bg-gradient-to-b from-[#e879f9] via-[#a21caf] to-[#6b21a8] border-[2.5px] border-[#e9d5ff] shadow-[0_4px_12px_rgba(0,0,0,0.6)] flex items-center justify-center active:scale-95 transition-transform"
+              title="Game History"
+            >
+              <svg viewBox="0 0 24 24" className="w-5 h-5 text-white" fill="currentColor">
+                <path d="M14 2H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h7.2c-.73-.81-1.2-1.87-1.2-3 0-2.49 2.01-4.5 4.5-4.5.89 0 1.71.26 2.41.7L19 7l-5-5zm-1 7V3.5L18.5 9H13zM7 11h7v1.5H7V11zm0 3h5v1.5H7V14zm10.5 1c-1.93 0-3.5 1.57-3.5 3.5s1.57 3.5 3.5 3.5 3.5-1.57 3.5-3.5-1.57-3.5-3.5-3.5zm.75 4h-1.25v-2.25h.75v1.5h1.25V19h-.75z" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        {/* CENTER FORTUNE WHEEL WITH WINGED FINS, TOP GEM CROWN & GOLD V-ARMS */}
+        <div className="relative mx-auto -mt-10 mb-1 flex items-center justify-center w-[285px] h-[275px] sm:w-[305px] sm:h-[290px]">
+          {/* Winged Left & Right Ribbed Ears + Scroll Feet (SVG behind wheel rim) */}
+          <svg
+            viewBox="0 0 360 330"
+            className="absolute inset-0 w-full h-full pointer-events-none drop-shadow-[0_12px_20px_rgba(0,0,0,0.75)]"
+            aria-hidden="true"
+          >
+            <defs>
+              <linearGradient id="goldFrameGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                <stop offset="0%" stopColor="#fef08a" />
+                <stop offset="40%" stopColor="#eab308" />
+                <stop offset="100%" stopColor="#854d0e" />
+              </linearGradient>
+              <linearGradient id="wingRibGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+                <stop offset="0%" stopColor="#3b0764" />
+                <stop offset="55%" stopColor="#6b21a8" />
+                <stop offset="100%" stopColor="#2e1065" />
+              </linearGradient>
+            </defs>
+
+            {/* Left Winged 5 Ribs */}
+            {[-26, -13, 0, 13, 26].map((deg, idx) => (
+              <g key={`lw-${idx}`} transform={`rotate(${deg} 180 155)`}>
+                <polygon
+                  points="10,141 62,147 62,163 10,169"
+                  fill="url(#wingRibGrad)"
+                  stroke="url(#goldFrameGrad)"
+                  strokeWidth="2.5"
+                />
+              </g>
+            ))}
+
+            {/* Right Winged 5 Ribs */}
+            {[-26, -13, 0, 13, 26].map((deg, idx) => (
+              <g key={`rw-${idx}`} transform={`rotate(${deg} 180 155)`}>
+                <polygon
+                  points="350,141 298,147 298,163 350,169"
+                  fill="url(#wingRibGrad)"
+                  stroke="url(#goldFrameGrad)"
+                  strokeWidth="2.5"
+                />
+              </g>
+            ))}
+
+            {/* Bottom Scroll Feet */}
+            <path
+              d="M115 268 C95 288, 70 296, 78 312 C86 324, 114 316, 128 294 C135 282, 148 278, 165 278 L165 264 Z"
+              fill="url(#goldFrameGrad)"
+              stroke="#713f12"
+              strokeWidth="2"
+            />
+            <path
+              d="M245 268 C265 288, 290 296, 282 312 C274 324, 246 316, 232 294 C225 282, 212 278, 195 278 L195 264 Z"
+              fill="url(#goldFrameGrad)"
+              stroke="#713f12"
+              strokeWidth="2"
+            />
+          </svg>
+
+          {/* Outer Gold Rim + 12 Bulbs */}
+          <div
+            className="relative w-[228px] h-[228px] sm:w-[244px] sm:h-[244px] rounded-full p-[10px] shadow-[0_0_28px_rgba(234,179,8,0.45),inset_0_2px_6px_rgba(255,255,255,0.75)]"
+            style={{
+              background:
+                'conic-gradient(from 0deg, #facc15, #a16207, #fde047, #ca8a04, #fef08a, #a16207, #facc15)',
+              border: '2px solid #78350f',
+            }}
+          >
+            {/* 12 Perimeter Light Bulbs */}
+            {Array.from({ length: 12 }).map((_, idx) => {
+              const angle = (idx * 30 * Math.PI) / 180;
+              const radiusPct = 47.2;
+              const leftPct = 50 + radiusPct * Math.sin(angle);
+              const topPct = 50 - radiusPct * Math.cos(angle);
+              const lit = idx % 2 === (bulbTick ? 0 : 1);
+              return (
+                <span
+                  key={idx}
+                  className="absolute w-2.5 h-2.5 -ml-1.5 -mt-1.5 rounded-full transition-all duration-150"
+                  style={{
+                    left: `${leftPct}%`,
+                    top: `${topPct}%`,
+                    background: lit
+                      ? 'radial-gradient(circle, #ffffff 10%, #fef08a 55%, #f59e0b 100%)'
+                      : 'radial-gradient(circle, #fde68a 15%, #b45309 90%)',
+                    boxShadow: lit ? '0 0 8px 2px rgba(254, 240, 138, 0.95)' : 'none',
+                  }}
+                />
+              );
+            })}
+
+            {/* Rotating 9-Sector Wheel Disk */}
+            <div
+              className="relative w-full h-full rounded-full overflow-hidden border-[3px] border-[#78350f] shadow-[inset_0_0_20px_rgba(0,0,0,0.65)]"
+              style={{
+                transform: `rotate(${wheelRotation}deg)`,
+                transition:
+                  phase === 'spinning'
+                    ? 'transform 4.2s cubic-bezier(0.12, 0.85, 0.18, 1)'
+                    : 'none',
+              }}
+            >
+              {/* 9 SVG Sectors rotated -20..+20 around center 0 */}
+              <svg viewBox="0 0 200 200" className="w-full h-full">
+                {WHEEL_SLICES.map((slice) => {
+                  const centerDeg = slice.index * 40;
+                  const startDeg = centerDeg - 20;
+                  const endDeg = centerDeg + 20;
+                  return (
+                    <g key={slice.index}>
+                      <path
+                        d={describeSector(100, 100, 100, startDeg, endDeg)}
+                        fill={slice.bg}
+                        stroke="#fde047"
+                        strokeWidth="1.6"
+                      />
+                    </g>
+                  );
+                })}
+                {/* Subtle circular radial depth overlay */}
+                <circle
+                  cx="100"
+                  cy="100"
+                  r="98"
+                  fill="none"
+                  stroke="#000000"
+                  strokeOpacity="0.3"
+                  strokeWidth="8"
+                />
+              </svg>
+
+              {/* Sector Symbols positioned accurately inside each 40° slice */}
+              {WHEEL_SLICES.map((slice) => {
+                const centerDeg = slice.index * 40;
+                return (
+                  <div
+                    key={`sym-${slice.index}`}
+                    className="absolute inset-0 pointer-events-none flex justify-center"
+                    style={{ transform: `rotate(${centerDeg}deg)` }}
+                  >
+                    <div
+                      className="mt-3 sm:mt-3.5"
+                      style={{
+                        transform: slice.symbol === '77' ? 'rotate(10deg)' : 'none',
+                      }}
+                    >
+                      <SymbolIcon
+                        symbol={slice.symbol}
+                        sizeClass={slice.symbol === '77' ? 'w-11 h-9' : 'w-9 h-9'}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Stationary Golden V-Needle Frame + Dark Hub + Timer (Foreground) */}
+            <svg
+              viewBox="0 0 240 240"
+              className="absolute inset-0 w-full h-full pointer-events-none z-20"
+              aria-hidden="true"
+            >
+              <defs>
+                <radialGradient id="hubBgGrad" cx="45%" cy="40%" r="60%">
+                  <stop offset="0%" stopColor="#6b21a8" stopOpacity="0.88" />
+                  <stop offset="65%" stopColor="#2e1065" stopOpacity="0.95" />
+                  <stop offset="100%" stopColor="#1e1b4b" stopOpacity="0.98" />
+                </radialGradient>
+              </defs>
+              {/* Translucent dark plum-violet ring under hub just like screenshot */}
+              <circle cx="120" cy="120" r="46" fill="#2e1065" fillOpacity="0.55" />
+              {/* Two stationary golden V-arms bounding top sector (at -20° and +20°) */}
+              <line
+                x1="120"
+                y1="120"
+                x2={120 + 112 * Math.sin((-20 * Math.PI) / 180)}
+                y2={120 - 112 * Math.cos((-20 * Math.PI) / 180)}
+                stroke="#facc15"
+                strokeWidth="5"
+                strokeLinecap="round"
+              />
+              <line
+                x1="120"
+                y1="120"
+                x2={120 + 112 * Math.sin((20 * Math.PI) / 180)}
+                y2={120 - 112 * Math.cos((20 * Math.PI) / 180)}
+                stroke="#facc15"
+                strokeWidth="5"
+                strokeLinecap="round"
+              />
+              {/* Central Countdown Hub */}
+              <circle
+                cx="120"
+                cy="120"
+                r="26"
+                fill="url(#hubBgGrad)"
+                stroke="#facc15"
+                strokeWidth="4"
+              />
+              <circle
+                cx="120"
+                cy="120"
+                r="22"
+                fill="none"
+                stroke="#fef08a"
+                strokeOpacity="0.5"
+                strokeWidth="1"
+              />
+            </svg>
+
+            {/* Countdown Value inside Central Hub */}
+            <div className="absolute inset-0 z-30 flex items-center justify-center pointer-events-none">
+              <span className="font-black text-2xl text-[#fde047] drop-shadow-[0_2px_4px_rgba(0,0,0,0.9)] tabular-nums">
+                {phase === 'spinning' ? '••' : timeLeft}
+              </span>
+            </div>
+
+            {/* Top Golden Crown & Purple Diamond Gem */}
+            <svg
+              viewBox="0 0 80 42"
+              className="absolute -top-3.5 left-1/2 -translate-x-1/2 w-16 h-9 z-30 pointer-events-none drop-shadow-[0_3px_6px_rgba(0,0,0,0.7)]"
+              aria-hidden="true"
+            >
+              <path
+                d="M10 34 C22 22, 32 10, 40 4 C48 10, 58 22, 70 34 C56 30, 46 32, 40 38 C34 32, 24 30, 10 34 Z"
+                fill="url(#goldFrameGrad)"
+                stroke="#78350f"
+                strokeWidth="2"
+              />
+              {/* Purple Diamond */}
+              <polygon
+                points="40,9 51,20 40,31 29,20"
+                fill="#c026d3"
+                stroke="#fef08a"
+                strokeWidth="1.5"
+              />
+              <polygon points="40,12 47,20 40,28 33,20" fill="#e879f9" opacity="0.7" />
+            </svg>
+          </div>
+        </div>
+
+        {/* REPEAT BUTTON + 8-RESULT HISTORY PILL BAR */}
+        <div className="px-3 space-y-1.5">
+          <div className="flex items-center justify-end">
+            <button
+              type="button"
+              onClick={handleRepeatBet}
+              className="px-4 py-1 rounded-xl bg-gradient-to-b from-[#f472b6] via-[#ec4899] to-[#be185d] border border-[#fbcfe8] text-white font-black text-xs shadow-[0_4px_12px_rgba(236,72,153,0.45)] active:scale-95 transition-transform"
+            >
+              Repeat
+            </button>
           </div>
 
-          <div className="grid grid-cols-4 gap-2">
-            {greedyItems.map((item, idx) => {
-              const isSelected = selectedGreedyBets.includes(item.id);
-              const isHighlighted = activeTurntableIdx === idx;
+          {/* 8 Recent Results Glass Pill Bar */}
+          <div className="relative h-10 rounded-full bg-[#241354]/80 border border-[#8b5cf6]/55 px-2.5 flex items-center justify-between shadow-[inset_0_2px_8px_rgba(0,0,0,0.55)]">
+            {history.slice(0, 8).map((sym, idx) => (
+              <div key={`${sym}-${idx}`} className="relative flex items-center justify-center w-8 h-8">
+                {idx === 0 && (
+                  <span className="absolute -top-2.5 -left-1.5 z-10 px-1.5 py-[1px] rounded-full bg-gradient-to-r from-[#ef4444] to-[#be185d] border border-[#fde047] text-[8px] font-black text-[#fef08a] -rotate-12 shadow">
+                    NEW
+                  </span>
+                )}
+                <SymbolIcon symbol={sym} sizeClass={sym === '77' ? 'w-8 h-7' : 'w-7 h-7'} />
+              </div>
+            ))}
+          </div>
+        </div>
+
+        {/* 3 BETTING ZONE CARDS (Watermelon x2 | 77 x8 | Plum x2) */}
+        <div className="px-2.5 pt-2.5 pb-2 grid grid-cols-3 gap-2">
+          {(
+            [
+              { symbol: 'watermelon' as SymbolType, mult: 'x2', label: 'Watermelon' },
+              { symbol: '77' as SymbolType, mult: 'x8', label: '77' },
+              { symbol: 'plum' as SymbolType, mult: 'x2', label: 'Plum' },
+            ] as const
+          ).map(({ symbol, mult, label }) => {
+            const zoneChips = placedChips.filter((c) => c.symbol === symbol);
+            const isWinFlash = phase === 'result' && lastWinningSymbol === symbol;
+
+            return (
+              <button
+                key={symbol}
+                type="button"
+                onClick={() => handlePlaceBet(symbol)}
+                aria-label={label}
+                className={`relative rounded-xl overflow-hidden text-center transition-transform active:scale-[0.97] ${
+                  isWinFlash ? 'ring-2 ring-[#fef08a] shadow-[0_0_20px_rgba(250,204,21,0.9)]' : ''
+                }`}
+                style={{
+                  background: 'linear-gradient(180deg, #df20bc 0%, #bd1199 68%, #8f0b75 100%)',
+                  border: '2px solid #facc15',
+                  boxShadow:
+                    'inset 0 1px 0 rgba(255,255,255,0.4), 0 6px 14px rgba(0,0,0,0.55)',
+                }}
+              >
+                {/* Top Total Pot */}
+                <div className="pt-1 pb-0.5 text-sm font-black text-white drop-shadow tabular-nums leading-none">
+                  {formatCompactNum(zonePots[symbol])}
+                </div>
+
+                {/* Middle Symbol Medallion + Multiplier + Scattered Chips */}
+                <div className="relative h-14 px-1 flex items-center justify-center gap-1">
+                  {symbol === '77' ? (
+                    <div className="shrink-0">
+                      <Lucky77Artwork className="w-11 h-9" />
+                    </div>
+                  ) : (
+                    <div
+                      className="w-11 h-11 bg-[#e2e8f0] p-[2px] shadow-md flex items-center justify-center shrink-0"
+                      style={{
+                        clipPath:
+                          'polygon(26% 0%, 74% 0%, 100% 26%, 100% 74%, 74% 100%, 26% 100%, 0% 74%, 0% 26%)',
+                      }}
+                    >
+                      <div
+                        className="w-full h-full bg-gradient-to-b from-[#bae6fd] via-[#38bdf8] to-[#0369a1] flex items-center justify-center"
+                        style={{
+                          clipPath:
+                            'polygon(26% 0%, 74% 0%, 100% 26%, 100% 74%, 74% 100%, 26% 100%, 0% 74%, 0% 26%)',
+                        }}
+                      >
+                        <SymbolIcon symbol={symbol} sizeClass="w-8 h-8" />
+                      </div>
+                    </div>
+                  )}
+
+                  <span className="font-black text-xl text-[#fde047] drop-shadow-[0_2px_3px_rgba(0,0,0,0.8)]">
+                    {mult}
+                  </span>
+
+                  {/* Floating Mini Casino Chips placed on this card */}
+                  {zoneChips.map((chip) => {
+                    const cv = getChipVisual(chip.amount);
+                    return (
+                      <div
+                        key={chip.id}
+                        className="absolute w-6 h-6 rounded-full flex items-center justify-center text-[7px] font-black text-white shadow-[0_2px_6px_rgba(0,0,0,0.75)] pointer-events-none"
+                        style={{
+                          left: `${chip.xPct}%`,
+                          top: `${chip.yPct}%`,
+                          transform: 'translate(-50%, -50%)',
+                          backgroundColor: cv.inner,
+                          border: `2px dashed ${cv.rim}`,
+                        }}
+                      >
+                        {formatCompactNum(chip.amount)}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Bottom Player Bet Row */}
+                <div className="py-0.5 bg-black/20 border-t border-white/15 text-sm font-black text-[#fde047] tabular-nums leading-tight">
+                  {formatCompactNum(userBets[symbol])}
+                </div>
+              </button>
+            );
+          })}
+        </div>
+
+        {/* BOTTOM PLAYER & CHIPS BAR */}
+        <div
+          className="px-2.5 py-2 flex items-center justify-between gap-2 border-t border-[#4c1d95]/75"
+          style={{
+            background: 'linear-gradient(180deg, #17123b 0%, #09071d 100%)',
+          }}
+        >
+          {/* Left: Square Avatar + Name + Gold Coin + Balance + Yellow (+) Button */}
+          <div className="flex items-center gap-2 min-w-0">
+            <img
+              src={currentUser.avatar}
+              alt={currentUser.displayName}
+              referrerPolicy="no-referrer"
+              className="w-10 h-10 rounded-lg object-cover border-2 border-[#facc15] shadow shrink-0 bg-slate-900"
+            />
+            <div className="min-w-0">
+              <div className="text-xs font-bold text-white truncate max-w-[78px]">
+                {currentUser.displayName}
+              </div>
+              <div className="flex items-center gap-1 mt-0.5">
+                <span className="w-4 h-4 rounded-full bg-gradient-to-b from-[#fde047] to-[#ca8a04] border border-[#fef9c3] flex items-center justify-center text-[9px] font-black text-[#713f12] shrink-0">
+                  $
+                </span>
+                <span className="text-xs font-black text-white tabular-nums truncate max-w-[66px]">
+                  {availableDisplayCoins.toLocaleString('en-US')}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => (onOpenWallet ? onOpenWallet() : setActiveModal('wallet'))}
+                  className="w-5 h-5 rounded-full bg-gradient-to-b from-[#fef08a] to-[#eab308] border border-white/80 text-white font-black text-sm leading-none flex items-center justify-center shadow shrink-0 active:scale-95"
+                  title="شحن المحفظة"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Right: 4 Casino Chips (100 | 1K | 10K | 100K) */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {CHIPS.map((chip) => {
+              const isSelected = selectedChip === chip.value;
               return (
                 <button
-                  key={item.id}
+                  key={chip.value}
+                  type="button"
                   onClick={() => {
-                    if (isTurntableSpinning) return;
-                    setSelectedGreedyBets((prev) =>
-                      prev.includes(item.id)
-                        ? prev.filter((i) => i !== item.id)
-                        : [...prev, item.id]
-                    );
+                    setSelectedChip(chip.value);
+                    if (soundEnabled) sound.playMicClick(true);
                   }}
-                  className={`relative rounded-2xl p-2 bg-gradient-to-b ${item.color} border-2 flex flex-col items-center justify-center transition-all ${
-                    isHighlighted
-                      ? 'ring-4 ring-yellow-300 border-white scale-105 shadow-[0_0_20px_rgba(253,224,71,0.9)]'
-                      : isSelected
-                      ? 'border-amber-300 opacity-100'
-                      : 'border-white/15 opacity-55'
+                  className={`relative w-9 h-9 sm:w-11 sm:h-11 rounded-full flex items-center justify-center transition-all ${
+                    isSelected
+                      ? 'ring-[3px] ring-[#fde047] shadow-[0_0_14px_rgba(250,204,21,0.95)] scale-105'
+                      : 'opacity-90 hover:opacity-100'
                   }`}
+                  style={{
+                    backgroundColor: chip.outer,
+                    border: `3.5px dashed ${chip.rim}`,
+                  }}
                 >
-                  {isSelected && (
-                    <span className="absolute top-1 right-1 px-1.5 py-0.2 rounded-full bg-emerald-400 text-slate-950 font-black text-[8px]">
-                      رهان
-                    </span>
-                  )}
-                  <span className="text-2xl">{item.icon}</span>
-                  <span className="text-[10px] font-black text-white mt-0.5">{item.name}</span>
-                  <span className="text-[9px] font-mono font-black text-yellow-200">
-                    {item.mult}X
+                  <span
+                    className="w-6 h-6 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[9px] sm:text-[10px] font-black text-white shadow-inner border border-white/60"
+                    style={{ backgroundColor: chip.inner }}
+                  >
+                    {chip.label}
                   </span>
                 </button>
               );
             })}
           </div>
-
-          <button
-            onClick={spinGreedyLion}
-            disabled={isTurntableSpinning}
-            className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 via-orange-500 to-red-600 text-slate-950 font-black text-sm shadow-lg active:scale-95 transition-transform disabled:opacity-50"
-          >
-            {isTurntableSpinning
-              ? 'جاري الدوران...'
-              : `🎡 بدء الدوران (إجمالي الرهان: ${(betAmount * selectedGreedyBets.length).toLocaleString()} 🪙)`}
-          </button>
-        </div>
-      )}
-
-      {/* =================================================================== */}
-      {/* 3. PENALTY SHOOTOUT UI (كأس ركلات الترجيح)                           */}
-      {/* =================================================================== */}
-      {selectedGame.engine === 'penalty_kick' && (
-        <div className="space-y-3">
-          {/* Football Goal Post */}
-          <div className="relative rounded-2xl bg-gradient-to-b from-emerald-900 via-green-800 to-emerald-950 border-4 border-white/90 p-3 shadow-inner">
-            <div className="text-center text-[10px] font-black text-emerald-200 mb-2">
-              اختر الزاوية التي تريد تسديد الكرة إليها ⚽:
-            </div>
-
-            <div className="grid grid-cols-3 gap-2">
-              {goalCorners.slice(0, 3).map((corner) => (
-                <button
-                  key={corner.id}
-                  onClick={() => shootPenalty(corner.id, corner.mult)}
-                  disabled={isShootingBall}
-                  className={`h-14 rounded-xl border border-white/30 bg-black/30 hover:bg-emerald-500/30 flex flex-col items-center justify-center transition-all ${
-                    ballCorner === corner.id ? 'ring-2 ring-amber-400 bg-amber-500/30' : ''
-                  }`}
-                >
-                  <span className="text-lg">
-                    {keeperCorner === corner.id
-                      ? '🧤'
-                      : ballCorner === corner.id
-                      ? '⚽'
-                      : '🎯'}
-                  </span>
-                  <span className="text-[9px] font-bold text-white">{corner.label}</span>
-                  <span className="text-[9px] font-black text-amber-300">{corner.mult}X</span>
-                </button>
-              ))}
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 mt-2">
-              {goalCorners.slice(3).map((corner) => (
-                <button
-                  key={corner.id}
-                  onClick={() => shootPenalty(corner.id, corner.mult)}
-                  disabled={isShootingBall}
-                  className={`h-14 rounded-xl border border-white/30 bg-black/30 hover:bg-emerald-500/30 flex flex-col items-center justify-center transition-all ${
-                    ballCorner === corner.id ? 'ring-2 ring-amber-400 bg-amber-500/30' : ''
-                  }`}
-                >
-                  <span className="text-lg">
-                    {keeperCorner === corner.id
-                      ? '🧤'
-                      : ballCorner === corner.id
-                      ? '⚽'
-                      : '🎯'}
-                  </span>
-                  <span className="text-[9px] font-bold text-white">{corner.label}</span>
-                  <span className="text-[9px] font-black text-amber-300">{corner.mult}X</span>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* =================================================================== */}
-      {/* 4. DRAGON VS TIGER CARD BATTLE UI (معركة التنين والنمر)              */}
-      {/* =================================================================== */}
-      {selectedGame.engine === 'dragon_tiger' && (
-        <div className="space-y-3">
-          {/* Two 3D Cards Arena */}
-          <div className="grid grid-cols-2 gap-4 bg-black/50 p-3 rounded-2xl border border-amber-500/30">
-            <div className="flex flex-col items-center">
-              <span className="text-xs font-black text-red-400 mb-1">🐉 التنين DRAGON</span>
-              <div className="w-20 h-26 rounded-xl bg-gradient-to-b from-red-700 to-rose-950 border-2 border-amber-300 flex flex-col items-center justify-center shadow-lg">
-                <span className="text-3xl font-black text-white">
-                  {isDealingCards ? '🃏' : dragonCard ? dragonCard.label : '🐉'}
-                </span>
-              </div>
-            </div>
-
-            <div className="flex flex-col items-center">
-              <span className="text-xs font-black text-amber-400 mb-1">🐯 النمر TIGER</span>
-              <div className="w-20 h-26 rounded-xl bg-gradient-to-b from-amber-600 to-yellow-950 border-2 border-amber-300 flex flex-col items-center justify-center shadow-lg">
-                <span className="text-3xl font-black text-white">
-                  {isDealingCards ? '🃏' : tigerCard ? tigerCard.label : '🐯'}
-                </span>
-              </div>
-            </div>
-          </div>
-
-          {/* 3 Betting Choices */}
-          <div className="grid grid-cols-3 gap-2">
-            {[
-              { id: 'dragon', label: '🐉 التنين (2X)', color: 'from-red-600 to-rose-800' },
-              { id: 'tie', label: '🤝 تعادل (11X)', color: 'from-emerald-600 to-teal-800' },
-              { id: 'tiger', label: '🐯 النمر (2X)', color: 'from-amber-500 to-orange-700' },
-            ].map((opt) => (
-              <button
-                key={opt.id}
-                onClick={() => setDtChoice(opt.id as 'dragon' | 'tie' | 'tiger')}
-                className={`py-2 px-2 rounded-xl bg-gradient-to-b ${opt.color} border-2 text-xs font-black transition-all ${
-                  dtChoice === opt.id ? 'border-white scale-105 shadow-md' : 'border-transparent opacity-60'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
-          </div>
-
-          <button
-            onClick={dealDragonTiger}
-            disabled={isDealingCards}
-            className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 via-yellow-500 to-orange-500 text-slate-950 font-black text-sm shadow-lg"
-          >
-            {isDealingCards ? 'جاري كشف الأوراق...' : `🃏 اسحب الأوراق الآن (${betAmount.toLocaleString()} 🪙)`}
-          </button>
-        </div>
-      )}
-
-      {/* =================================================================== */}
-      {/* 5. OCEAN SHARK & TREASURE HUNT UI (صيد القروش والكنوز)               */}
-      {/* =================================================================== */}
-      {selectedGame.engine === 'ocean_hunt' && (
-        <div className="space-y-3">
-          <div className="flex items-center justify-between text-[11px] text-cyan-200 font-bold">
-            <span>اضغط على أي صدفة لإطلاق الطوربيد وصيد القروش الذهبية:</span>
-            <button
-              onClick={resetOceanGrid}
-              className="px-2.5 py-0.5 rounded-full bg-cyan-500/20 border border-cyan-400 text-cyan-300 font-black"
-            >
-              تجديد المحيط 🔄
-            </button>
-          </div>
-
-          <div className="grid grid-cols-3 gap-2 bg-gradient-to-b from-cyan-950 via-blue-950 to-slate-950 p-3 rounded-2xl border-2 border-cyan-400/50">
-            {oceanCells.map((cell, i) => (
-              <button
-                key={i}
-                onClick={() => fireOceanTorpedo(i)}
-                className={`h-16 rounded-xl border flex flex-col items-center justify-center transition-all ${
-                  cell.revealed
-                    ? cell.mult > 0
-                      ? 'bg-amber-500/25 border-amber-300'
-                      : 'bg-rose-950/50 border-rose-500/40'
-                    : 'bg-cyan-500/15 border-cyan-400/40 hover:bg-cyan-400/25 active:scale-90'
-                }`}
-              >
-                <span className="text-2xl">{cell.icon}</span>
-                {cell.revealed ? (
-                  <span className="text-[9px] font-black text-amber-300">
-                    {cell.mult > 0 ? `${cell.name} (${cell.mult}X)` : 'لغم فارغ'}
-                  </span>
-                ) : (
-                  <span className="text-[9px] text-cyan-200 font-bold">اضرب 🎯</span>
-                )}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* =================================================================== */}
-      {/* 6. ZEUS 3x3 SLOTS UI (برق زيوس والفراعنة)                            */}
-      {/* =================================================================== */}
-      {selectedGame.engine === 'zeus_slots' && (
-        <div className="space-y-3">
-          <div className="grid grid-cols-3 gap-2 bg-gradient-to-b from-indigo-950 via-purple-950 to-slate-950 p-3 rounded-2xl border-2 border-amber-400">
-            {zeusGrid.map((sym, i) => (
-              <div
-                key={i}
-                className={`h-15 rounded-xl bg-black/50 border border-amber-400/40 flex items-center justify-center text-3xl shadow-inner ${
-                  isZeusSpinning ? 'animate-pulse scale-95' : ''
-                }`}
-              >
-                {sym}
-              </div>
-            ))}
-          </div>
-
-          <button
-            onClick={spinZeusSlots}
-            disabled={isZeusSpinning}
-            className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-sky-400 via-amber-400 to-yellow-500 text-slate-950 font-black text-sm shadow-lg"
-          >
-            {isZeusSpinning ? 'صاعقة زيوس تضرب...' : `⚡ ضربة برق زيوس (${betAmount.toLocaleString()} 🪙)`}
-          </button>
-        </div>
-      )}
-
-      {/* Status Result Banner */}
-      {statusMessage && (
-        <div className="text-center text-xs font-black text-amber-200 bg-amber-500/15 border border-amber-400/40 rounded-xl py-2 px-3">
-          {statusMessage}
-        </div>
-      )}
-
-      {/* Universal Bet Amount Selector Row */}
-      <div className="flex items-center justify-between gap-2 pt-1 border-t border-white/10">
-        <span className="text-[11px] font-bold text-stone-300">قيمة الرهان:</span>
-        <div className="flex items-center gap-1.5">
-          {[100, 500, 1000, 5000, 10000].map((bet) => (
-            <button
-              key={bet}
-              onClick={() => setBetAmount(bet)}
-              className={`px-2.5 py-1 rounded-xl text-xs font-mono font-black border transition-all ${
-                betAmount === bet
-                  ? 'bg-amber-400 text-slate-950 border-white shadow'
-                  : 'bg-white/5 text-amber-200 border-white/10'
-              }`}
-            >
-              {bet >= 1000 ? `${bet / 1000}K` : bet}
-            </button>
-          ))}
         </div>
       </div>
+
+      {/* Subtle Toast Notification */}
+      {toastMsg && (
+        <div className="absolute top-14 left-1/2 -translate-x-1/2 z-40 px-4 py-1.5 rounded-full bg-black/85 border border-[#facc15]/60 text-[11px] font-bold text-[#fef08a] shadow-xl whitespace-nowrap pointer-events-none">
+          {toastMsg}
+        </div>
+      )}
+
+      {/* POPUP 1: HOW TO PLAY (Matches Screenshot 2 Exact Layout & Copy) */}
+      {activePopup === 'help' && (
+        <div
+          className="absolute inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setActivePopup('none')}
+        >
+          <div
+            className="relative w-full max-w-[330px] rounded-2xl bg-[#230b4a] border-2 border-[#eab308] p-5 pt-7 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Top Golden Crest */}
+            <svg
+              viewBox="0 0 90 36"
+              className="absolute -top-4 left-1/2 -translate-x-1/2 w-20 h-8 pointer-events-none"
+              aria-hidden="true"
+            >
+              <defs>
+                <linearGradient id="helpGoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stopColor="#fef08a" />
+                  <stop offset="50%" stopColor="#eab308" />
+                  <stop offset="100%" stopColor="#854d0e" />
+                </linearGradient>
+              </defs>
+              <path
+                d="M6 30 C24 20, 34 8, 45 2 C56 8, 66 20, 84 30 C64 26, 52 28, 45 34 C38 28, 26 26, 6 30 Z"
+                fill="url(#helpGoldGrad)"
+                stroke="#78350f"
+                strokeWidth="2"
+              />
+              <polygon points="45,7 54,17 45,27 36,17" fill="#c026d3" stroke="#fef08a" strokeWidth="1.2" />
+            </svg>
+
+            <h3 className="text-center font-black text-lg mb-3 tracking-wide">How to play</h3>
+            <div className="space-y-2.5 text-[12px] leading-relaxed text-slate-100">
+              <p>1.Players can place cost on the fruit or 77 they predict the wheel will stop on, in order to earn rewards.</p>
+              <p>2.Players need to select the cost amount before starting the game.</p>
+              <p>3.Players can choose fruit or 77 on the wheel.</p>
+              <p>4.If the result matches the player&apos;s choose, they will receive rewards based on the odds.</p>
+              <p>5.Different options have different odds, players can analyze the probability of options by observing the game history.</p>
+              <p>6.When lucky 77 occurs, there is a chance to hit multiple awards at the same time.</p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* POPUP 2: GAME HISTORY (Matches Screenshot 3 Exact 7x7 Grid & Golden Banner) */}
+      {activePopup === 'history' && (
+        <div
+          className="absolute inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setActivePopup('none')}
+        >
+          <div
+            className="relative w-full max-w-[330px] rounded-2xl bg-[#230b4a] border-2 border-[#eab308] p-3.5 pt-8 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Top Crown & Curved Ribbon Header */}
+            <div className="absolute -top-5 left-1/2 -translate-x-1/2 w-[250px] flex flex-col items-center pointer-events-none">
+              <svg viewBox="0 0 90 28" className="w-16 h-6 -mb-1" aria-hidden="true">
+                <defs>
+                  <linearGradient id="histGoldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stopColor="#fef08a" />
+                    <stop offset="50%" stopColor="#eab308" />
+                    <stop offset="100%" stopColor="#854d0e" />
+                  </linearGradient>
+                </defs>
+                <path
+                  d="M10 26 C26 16, 36 6, 45 2 C54 6, 64 16, 80 26 Z"
+                  fill="url(#histGoldGrad)"
+                  stroke="#78350f"
+                  strokeWidth="2"
+                />
+                <polygon points="45,5 52,14 45,23 38,14" fill="#c026d3" stroke="#fef08a" strokeWidth="1.2" />
+              </svg>
+              <div
+                className="w-full py-1.5 rounded-t-xl rounded-b-md text-center font-black text-base text-[#1e293b] shadow-lg border border-[#78350f]"
+                style={{
+                  background: 'linear-gradient(180deg, #fef08a 0%, #eab308 100%)',
+                }}
+              >
+                Game History
+              </div>
+            </div>
+
+            {/* 7x7 = 49 History Cells Grid */}
+            <div className="grid grid-cols-7 gap-1.5 mt-2">
+              {history.slice(0, 49).map((sym, idx) => (
+                <div
+                  key={`${sym}-grid-${idx}`}
+                  className={`aspect-square rounded-lg bg-[#351668] flex items-center justify-center ${
+                    idx === 0
+                      ? 'ring-2 ring-[#bef264] shadow-[0_0_8px_rgba(190,242,100,0.85)]'
+                      : 'border border-white/5'
+                  }`}
+                >
+                  <SymbolIcon
+                    symbol={sym}
+                    sizeClass={sym === '77' ? 'w-7 h-6' : 'w-6 h-6'}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* POPUP 3: GOOD LUCK WINNERS PODIUM (Matches Screenshot 4 Exact Layout) */}
+      {activePopup === 'winners' && (
+        <div
+          className="absolute inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setActivePopup('none')}
+        >
+          <div
+            className="relative w-full max-w-[330px] rounded-2xl bg-[#230b4a] border-2 border-[#eab308] p-4 pt-10 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Top Golden Arch Medallion displaying Winning Symbol */}
+            <div className="absolute -top-12 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none">
+              <div className="w-20 h-14 rounded-t-full bg-gradient-to-b from-[#38bdf8] to-[#1d4ed8] border-[3px] border-[#facc15] shadow-lg flex items-center justify-center overflow-hidden">
+                <SymbolIcon symbol={lastWinningSymbol} sizeClass="w-10 h-10" />
+              </div>
+              <div
+                className="w-[240px] -mt-2 py-1.5 rounded-t-xl rounded-b-md text-center font-black text-base text-[#1e293b] shadow-lg border border-[#78350f]"
+                style={{
+                  background: 'linear-gradient(180deg, #fef08a 0%, #eab308 100%)',
+                }}
+              >
+                Good Luck
+              </div>
+            </div>
+
+            <p className="text-center text-xs font-semibold text-slate-200 mt-1 mb-4">
+              Congratulations to the following winners
+            </p>
+
+            {/* 3-Column Winners Podium (#2 Silver Left | #1 Gold Center | #3 Bronze Right) */}
+            <div className="grid grid-cols-3 gap-2 items-end text-center mb-4">
+              {[podiumWinners[1], podiumWinners[0], podiumWinners[2]].map((winner) => {
+                const ribbonColor =
+                  winner.rank === 1
+                    ? 'bg-[#facc15] text-[#1e293b]'
+                    : winner.rank === 2
+                    ? 'bg-[#e2e8f0] text-[#334155]'
+                    : 'bg-[#fb923c] text-[#431407]';
+
+                return (
+                  <div key={winner.rank} className="flex flex-col items-center">
+                    <div className="relative w-9 h-6 -mb-2 z-10 flex items-center justify-center">
+                      <svg viewBox="0 0 40 26" className="w-9 h-6 drop-shadow" aria-hidden="true">
+                        <path
+                          d="M4 22 L2 6 L12 13 L20 2 L28 13 L38 6 L36 22 Z"
+                          fill={
+                            winner.rank === 1
+                              ? '#facc15'
+                              : winner.rank === 2
+                              ? '#cbd5e1'
+                              : '#f97316'
+                          }
+                          stroke={
+                            winner.rank === 1
+                              ? '#854d0e'
+                              : winner.rank === 2
+                              ? '#475569'
+                              : '#7c2d12'
+                          }
+                          strokeWidth="1.5"
+                          strokeLinejoin="round"
+                        />
+                      </svg>
+                      <span className="absolute inset-0 pt-1.5 flex items-center justify-center text-[9px] font-black text-slate-950">
+                        {winner.rank}
+                      </span>
+                    </div>
+                    <img
+                      src={winner.avatar}
+                      alt={winner.name}
+                      referrerPolicy="no-referrer"
+                      className={`${
+                        winner.rank === 1 ? 'w-14 h-14' : 'w-12 h-12'
+                      } rounded-full object-cover border-2 ${
+                        winner.rank === 1
+                          ? 'border-[#facc15]'
+                          : winner.rank === 2
+                          ? 'border-slate-200'
+                          : 'border-orange-300'
+                      } bg-slate-900`}
+                    />
+                    <div
+                      className={`-mt-2 px-2 py-0.5 rounded-sm text-[10px] font-black max-w-[82px] truncate -rotate-2 shadow ${ribbonColor}`}
+                    >
+                      {winner.name}
+                    </div>
+                    <div className="mt-1.5 text-[10px] text-slate-200 leading-tight tabular-nums">
+                      <div>Cost: {winner.cost}</div>
+                      <div>Win: {winner.win}</div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Bottom Current User Strip */}
+            <div className="rounded-xl bg-[#34156b] border border-white/10 px-3 py-2 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <img
+                  src={currentUser.avatar}
+                  alt={currentUser.displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-9 h-9 rounded-lg object-cover border border-[#facc15] shrink-0"
+                />
+                <span className="text-xs font-bold text-white truncate">
+                  {currentUser.displayName}
+                </span>
+              </div>
+              <div className="text-right text-[11px] font-bold text-slate-200 tabular-nums shrink-0 leading-tight">
+                <div>Cost: {lastRoundSummary.cost}</div>
+                <div>Win: {lastRoundSummary.win}</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

@@ -310,8 +310,8 @@ export const HomeScreen: React.FC = () => {
                         ID {room.roomNo}
                       </span>
                       {room.isLocked && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-rose-600/80 text-white text-[9px] font-bold flex items-center gap-0.5">
-                          <Lock className="w-2.5 h-2.5" /> مقفلة
+                        <span className="px-2 py-0.5 rounded-md bg-rose-600/90 border border-rose-400/50 text-white text-[9px] font-black flex items-center gap-0.5 shadow">
+                          <Lock className="w-2.5 h-2.5" /> مغلقة
                         </span>
                       )}
                       {userIsMod && (
@@ -321,6 +321,17 @@ export const HomeScreen: React.FC = () => {
                       )}
                     </div>
                   </div>
+
+                  {room.isLocked && (
+                    <div className="relative z-10 my-auto flex flex-col items-center justify-center gap-1 py-1">
+                      <div className="w-8 h-8 rounded-full bg-rose-950/85 border border-rose-400/50 flex items-center justify-center text-rose-300 shadow-lg">
+                        <Lock className="w-4 h-4" />
+                      </div>
+                      <span className="px-2 py-0.5 rounded-md bg-black/70 text-[10px] font-bold text-rose-200">
+                        مغلقة من الخارج
+                      </span>
+                    </div>
+                  )}
 
                   {/* Bottom Row: Room Title, Host & Metrics */}
                   <div className="relative z-10 w-full space-y-1.5">

@@ -359,8 +359,12 @@ function sanitizeCatalogGift(raw: unknown): Record<string, unknown> | null {
     name: sanitizeShortString(g.name || nameAr, 100) || nameAr,
     nameAr,
     category,
-    coinPrice: Math.max(1, Math.min(1000000000, Math.round(Number(g.coinPrice) || 100))),
-    diamondReward: Math.max(0, Math.min(1000000000, Math.round(Number(g.diamondReward) || 0))),
+    coinPrice: Number.isFinite(Number(g.coinPrice))
+      ? Math.max(0, Math.min(9007199254740991, Math.floor(Number(g.coinPrice))))
+      : 0,
+    diamondReward: Number.isFinite(Number(g.diamondReward))
+      ? Math.max(0, Math.min(9007199254740991, Math.floor(Number(g.diamondReward))))
+      : 0,
     icon: sanitizeShortString(g.icon, 24) || "🎁",
     accentColor: sanitizeShortString(g.accentColor, 32) || "#f59e0b",
     animationType,
@@ -725,6 +729,65 @@ let runtimeAgoraCertificate = isValidHex32(process.env.AGORA_APP_CERTIFICATE || 
   ? (process.env.AGORA_APP_CERTIFICATE || "").trim()
   : "";
 
+const FIREBASE_PUBLIC_WEB_API_KEY =
+  (process.env.VITE_FIREBASE_API_KEY || "AIzaSyA9CA6-Djxuq4yog2N8svUa54odS0flMSY").trim();
+const SERVER_ADMIN_EMAIL_ALLOWLIST = new Set(
+  [
+    "aegy238@gmail.com",
+    "hhsiggidfhkgogfc@gmail.com",
+    "dbehswvxdsbsn@gmail.com",
+    (process.env.ADMIN_EMAIL || "").trim().toLowerCase(),
+    (process.env.VITE_ADMIN_EMAIL || "").trim().toLowerCase(),
+  ].filter(Boolean)
+);
+const firebaseTokenCache = new Map<string, { email: string; expMs: number }>();
+
+async function verifyFirebaseAdminIdToken(
+  idToken: string
+): Promise<{ ok: boolean; email?: string }> {
+  if (!idToken || idToken.length < 40 || idToken.length > 8192) return { ok: false };
+  const now = Date.now();
+  const cached = firebaseTokenCache.get(idToken);
+  if (cached && cached.expMs > now) {
+    return { ok: true, email: cached.email };
+  }
+  try {
+    const res = await fetch(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
+        FIREBASE_PUBLIC_WEB_API_KEY
+      )}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken }),
+      }
+    );
+    if (!res.ok) return { ok: false };
+    const data = (await res.json()) as {
+      users?: Array<{ email?: string; emailVerified?: boolean; disabled?: boolean }>;
+    };
+    const fbUser = data.users?.[0];
+    const cleanEmail = (fbUser?.email || "").trim().toLowerCase();
+    if (!cleanEmail || fbUser?.disabled) return { ok: false };
+
+    const activeClaimedEmail = (claimedAdminCredential?.email || "").trim().toLowerCase();
+    const envEmail = (getEnvAdminConfig()?.email || "").trim().toLowerCase();
+    const isAllowedAdmin =
+      SERVER_ADMIN_EMAIL_ALLOWLIST.has(cleanEmail) ||
+      (activeClaimedEmail && cleanEmail === activeClaimedEmail) ||
+      (envEmail && cleanEmail === envEmail);
+    if (!isAllowedAdmin) return { ok: false };
+
+    if (firebaseTokenCache.size > 100) {
+      firebaseTokenCache.clear();
+    }
+    firebaseTokenCache.set(idToken, { email: cleanEmail, expMs: now + 5 * 60 * 1000 });
+    return { ok: true, email: cleanEmail };
+  } catch {
+    return { ok: false };
+  }
+}
+
 async function verifyAdminAuthToken(
   authHeader: string | undefined
 ): Promise<{ ok: boolean; email?: string; error?: string }> {
@@ -739,6 +802,12 @@ async function verifyAdminAuthToken(
       return { ok: true, email: sessionCheck.email };
     }
     return { ok: false, error: "جلسة المدير منتهية أو غير صالحة." };
+  }
+
+  // Also accept Firebase Auth ID tokens for verified admin emails (qweee3-cafb0)
+  const fbCheck = await verifyFirebaseAdminIdToken(token);
+  if (fbCheck.ok) {
+    return { ok: true, email: fbCheck.email };
   }
 
   return { ok: false, error: "جلسة المصادقة غير صالحة أو منتهية." };
@@ -802,15 +871,18 @@ function sanitizeShortString(raw: unknown, maxLen: number): string {
 
 function sanitizeOptionalMediaUrl(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim().slice(0, 2048);
+  const trimmed = raw.trim();
   if (!trimmed) return undefined;
+  if (trimmed.startsWith("data:image/")) {
+    return trimmed.length <= 200000 ? trimmed : undefined;
+  }
+  const bounded = trimmed.slice(0, 2048);
   if (
-    trimmed.startsWith("https://") ||
-    trimmed.startsWith("http://") ||
-    trimmed.startsWith("/") ||
-    trimmed.startsWith("data:image/")
+    bounded.startsWith("https://") ||
+    bounded.startsWith("http://") ||
+    bounded.startsWith("/")
   ) {
-    return trimmed;
+    return bounded;
   }
   return undefined;
 }
@@ -1393,7 +1465,7 @@ async function startServer() {
       emailHint: (
         process.env.ADMIN_EMAIL ||
         process.env.VITE_ADMIN_EMAIL ||
-        "dbehswvxdsbsn@gmail.com"
+        "aegy238@gmail.com"
       )
         .trim()
         .toLowerCase(),

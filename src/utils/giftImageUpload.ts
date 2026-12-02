@@ -1,0 +1,177 @@
+export interface ProcessedGiftImageResult {
+  ok: boolean;
+  dataUrl?: string;
+  sizeBytes?: number;
+  width?: number;
+  height?: number;
+  formatLabel?: string;
+  error?: string;
+}
+
+const MAX_DATA_URL_CHARS = 165_000;
+const MAX_RAW_ANIMATED_BYTES = 115_000;
+
+function readFileAsDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+    reader.onerror = () => reject(new Error('تعذر قراءة ملف الصورة من الجهاز.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('ملف الصورة غير صالح أو تالف.'));
+    img.src = src;
+  });
+}
+
+async function isAnimatedPngBuffer(file: File): Promise<boolean> {
+  if (file.type !== 'image/png' && !file.name.toLowerCase().endsWith('.apng')) return false;
+  try {
+    const buf = await file.slice(0, 4096).arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    // Look for PNG 'acTL' chunk signature (0x61 0x63 0x54 0x4c)
+    for (let i = 8; i < bytes.length - 4; i++) {
+      if (
+        bytes[i] === 0x61 &&
+        bytes[i + 1] === 0x63 &&
+        bytes[i + 2] === 0x54 &&
+        bytes[i + 3] === 0x4c
+      ) {
+        return true;
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return false;
+}
+
+/**
+ * Prepares any user-selected image file (PNG, JPG, WebP, GIF, APNG, SVG) for instant
+ * delivery across Voice Rooms, WebSocket, Express, and Firebase Firestore.
+ * - Preserves transparency and animation (for GIF / APNG <= 115 KB).
+ * - Automatically compresses and scales static photos/icons to crisp 256px WebP/PNG.
+ */
+export async function processGiftImageFile(file: File): Promise<ProcessedGiftImageResult> {
+  if (!file) {
+    return { ok: false, error: 'لم يتم اختيار ملف صورة.' };
+  }
+
+  const lowerName = file.name.toLowerCase();
+  const isImageMime =
+    file.type.startsWith('image/') ||
+    /\.(png|jpe?g|webp|gif|apng|svg|avif|bmp)$/i.test(lowerName);
+  if (!isImageMime) {
+    return {
+      ok: false,
+      error: 'يرجى اختيار ملف صورة صالح (PNG أو JPG أو WebP أو GIF أو APNG).',
+    };
+  }
+
+  try {
+    const isGif = file.type === 'image/gif' || lowerName.endsWith('.gif');
+    const isSvg = file.type === 'image/svg+xml' || lowerName.endsWith('.svg');
+    const isApng = await isAnimatedPngBuffer(file);
+
+    // Keep animated GIF / APNG / SVG intact when compact enough for instant real-time sync
+    if (isGif || isApng || isSvg) {
+      if (file.size <= MAX_RAW_ANIMATED_BYTES) {
+        const rawUrl = await readFileAsDataUrl(file);
+        if (rawUrl && rawUrl.length <= MAX_DATA_URL_CHARS) {
+          return {
+            ok: true,
+            dataUrl: rawUrl,
+            sizeBytes: file.size,
+            formatLabel: isApng ? 'APNG' : isGif ? 'GIF' : 'SVG',
+          };
+        }
+      }
+      if (isGif || isApng) {
+        return {
+          ok: false,
+          error:
+            'حجم الصورة المتحركة كبير نسبياً للرفع المباشر (الحد 115KB). يمكنك تقليل حجمها أو لصق رابطها المباشر في حقل الرابط.',
+        };
+      }
+    }
+
+    const rawDataUrl = await readFileAsDataUrl(file);
+    if (!rawDataUrl) {
+      return { ok: false, error: 'تعذر قراءة الصورة المختارة.' };
+    }
+
+    // If static PNG/WebP/JPG is already compact, keep it crisp without re-encoding
+    if (file.size <= 55_000 && rawDataUrl.length <= MAX_DATA_URL_CHARS) {
+      const img = await loadImageElement(rawDataUrl);
+      if (img.width <= 320 && img.height <= 320) {
+        return {
+          ok: true,
+          dataUrl: rawDataUrl,
+          sizeBytes: file.size,
+          width: img.width,
+          height: img.height,
+          formatLabel: file.type.replace('image/', '').toUpperCase() || 'IMG',
+        };
+      }
+    }
+
+    // Optimize static images using HTML5 Canvas (preserves alpha transparency)
+    const img = await loadImageElement(rawDataUrl);
+    const maxDim = 256;
+    const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
+    const targetW = Math.max(1, Math.round((img.width || maxDim) * scale));
+    const targetH = Math.max(1, Math.round((img.height || maxDim) * scale));
+
+    const canvas = document.createElement('canvas');
+    canvas.width = targetW;
+    canvas.height = targetH;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) {
+      return { ok: false, error: 'تعذر معالجة الصورة في هذا المتصفح.' };
+    }
+    ctx.clearRect(0, 0, targetW, targetH);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, 0, 0, targetW, targetH);
+
+    // Prefer transparent WebP for ultra-fast room delivery; fallback to PNG
+    const attempts: Array<{ mime: string; quality?: number; label: string }> = [
+      { mime: 'image/webp', quality: 0.88, label: 'WEBP' },
+      { mime: 'image/webp', quality: 0.72, label: 'WEBP' },
+      { mime: 'image/png', label: 'PNG' },
+      { mime: 'image/jpeg', quality: 0.82, label: 'JPG' },
+    ];
+
+    for (const attempt of attempts) {
+      const encoded =
+        typeof attempt.quality === 'number'
+          ? canvas.toDataURL(attempt.mime, attempt.quality)
+          : canvas.toDataURL(attempt.mime);
+      if (encoded && encoded.startsWith('data:image/') && encoded.length <= MAX_DATA_URL_CHARS) {
+        return {
+          ok: true,
+          dataUrl: encoded,
+          sizeBytes: Math.round((encoded.length * 3) / 4),
+          width: targetW,
+          height: targetH,
+          formatLabel: attempt.label,
+        };
+      }
+    }
+
+    return {
+      ok: false,
+      error: 'حجم الصورة كبير جداً حتى بعد الضغط. يرجى اختيار صورة أصغر أو لصق رابط مباشر.',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'تعذر معالجة ملف الصورة.',
+    };
+  }
+}

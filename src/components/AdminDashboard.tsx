@@ -36,8 +36,10 @@ import {
   Check,
   Mail,
   Lock,
+  Upload,
 } from 'lucide-react';
 import { GiftCategory, GiftItem, SoundEffectType, StoreItem } from '../types';
+import { processGiftImageFile } from '../utils/giftImageUpload';
 import { SmartMediaView } from './SmartMediaView';
 import {
   clampEffectDurationSec,
@@ -66,6 +68,20 @@ function parseOptionalDurationSec(raw: string): number | undefined {
   const num = Number(trimmed);
   if (!Number.isFinite(num) || num < 1) return undefined;
   return clampEffectDurationSec(num, 5);
+}
+
+function sanitizeDigitsOnly(raw: string): string {
+  // Support both Latin (0-9) and Arabic-Indic (٠-٩) digits freely
+  const normalized = raw.replace(/[٠-٩]/g, (d) => String('٠١٢٣٤٥٦٧٨٩'.indexOf(d)));
+  return normalized.replace(/[^0-9]/g, '');
+}
+
+function parseFreeNonNegativeNumber(raw: string): number {
+  const digits = sanitizeDigitsOnly(raw);
+  if (!digits) return 0;
+  const parsed = Number(digits);
+  if (!Number.isFinite(parsed) || parsed < 0) return 0;
+  return Math.min(9007199254740991, Math.floor(parsed));
 }
 
 export const AdminDashboard: React.FC = () => {
@@ -113,6 +129,8 @@ export const AdminDashboard: React.FC = () => {
     firebaseStatus,
     refreshFirebaseConnection,
     syncAllDataToFirebase,
+    resendFirebaseVerification,
+    reloadFirebaseAuthStatus,
     cloudMessage,
     signOutCloud,
     purgeMockCatalogs,
@@ -181,10 +199,10 @@ export const AdminDashboard: React.FC = () => {
   const [adjustDiamonds, setAdjustDiamonds] = useState<number>(0);
   const [adjustNote, setAdjustNote] = useState('مكافأة داعم / تعويض إداري');
 
-  // New Gift Creation Form (supports ANY Image/APNG/GIF/WebP/MP4/WebM URL + Custom Sound URL + Auto/Manual Duration)
+  // New Gift Creation Form (supports ANY Price, Device Image Upload, Image/APNG/GIF/WebP/MP4/WebM URL + Custom Sound URL)
   const [newGiftName, setNewGiftName] = useState('');
-  const [newGiftPrice, setNewGiftPrice] = useState(1000);
-  const [newGiftDiamonds, setNewGiftDiamonds] = useState(500);
+  const [newGiftPriceInput, setNewGiftPriceInput] = useState('1000');
+  const [newGiftDiamondsInput, setNewGiftDiamondsInput] = useState('500');
   const [newGiftIcon, setNewGiftIcon] = useState('🌟');
   const [newGiftImageUrl, setNewGiftImageUrl] = useState('');
   const [newGiftVideoUrl, setNewGiftVideoUrl] = useState('');
@@ -194,6 +212,12 @@ export const AdminDashboard: React.FC = () => {
   const [newGiftCat, setNewGiftCat] = useState<GiftCategory>('luxury');
   const [newGiftSound, setNewGiftSound] = useState<SoundEffectType>('fanfare');
   const [previewingAudioTarget, setPreviewingAudioTarget] = useState<'new' | 'edit' | null>(null);
+  const [uploadingImageTarget, setUploadingImageTarget] = useState<'new' | 'edit' | null>(null);
+  const [imageUploadFeedback, setImageUploadFeedback] = useState<{
+    target: 'new' | 'edit';
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   // Live APNG natural duration detection for pasted URLs
   const [newGiftApngInfo, setNewGiftApngInfo] = useState<ApngInfo | null>(null);
@@ -206,7 +230,7 @@ export const AdminDashboard: React.FC = () => {
   const [editVideoUrl, setEditVideoUrl] = useState('');
   const [editSoundUrl, setEditSoundUrl] = useState('');
   const [editDurationSec, setEditDurationSec] = useState('');
-  const [editPrice, setEditPrice] = useState(0);
+  const [editPriceInput, setEditPriceInput] = useState('0');
   const [editIsLucky, setEditIsLucky] = useState(false);
 
   // New Agent Form
@@ -386,6 +410,41 @@ export const AdminDashboard: React.FC = () => {
     showAdminNotice(`تم تعديل رصيد ${selectedUser.displayName} بنجاح.`);
   };
 
+  const handleGiftImageFileSelect = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'new' | 'edit'
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingImageTarget(target);
+    setImageUploadFeedback(null);
+    try {
+      const result = await processGiftImageFile(file);
+      if (result.ok && result.dataUrl) {
+        if (target === 'new') {
+          setNewGiftImageUrl(result.dataUrl);
+        } else {
+          setEditImageUrl(result.dataUrl);
+        }
+        const kb = result.sizeBytes ? `${Math.max(1, Math.round(result.sizeBytes / 1024))} KB` : '';
+        setImageUploadFeedback({
+          target,
+          ok: true,
+          text: `تم رفع صورة الهدية بنجاح (${result.formatLabel || 'IMG'}${kb ? ` · ${kb}` : ''}) وستظهر فوراً في صندوق الهدايا وداخل الغرفة.`,
+        });
+      } else {
+        setImageUploadFeedback({
+          target,
+          ok: false,
+          text: result.error || 'تعذر رفع الصورة.',
+        });
+      }
+    } finally {
+      setUploadingImageTarget(null);
+    }
+  };
+
   const handleCreateGift = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newGiftName.trim()) return;
@@ -394,15 +453,17 @@ export const AdminDashboard: React.FC = () => {
     const cleanVid = newGiftVideoUrl.trim();
     const cleanSnd = newGiftSoundUrl.trim();
     const isLucky = newGiftIsLucky || newGiftCat === 'lucky';
+    const parsedPrice = parseFreeNonNegativeNumber(newGiftPriceInput);
+    const parsedDiamonds = parseFreeNonNegativeNumber(newGiftDiamondsInput);
 
     const gift: GiftItem = {
       id: `gift_custom_${Date.now()}`,
       name: newGiftName.trim(),
       nameAr: newGiftName.trim(),
-      category: newGiftCat,
-      coinPrice: Math.max(1, newGiftPrice),
-      diamondReward: Math.max(0, newGiftDiamonds),
-      icon: newGiftIcon.trim() || '🎁',
+      category: isLucky && newGiftCat !== 'lucky' ? 'lucky' : newGiftCat,
+      coinPrice: parsedPrice,
+      diamondReward: parsedDiamonds,
+      icon: newGiftIcon.trim() || (isLucky ? '🍀' : '🎁'),
       imageUrl: cleanImg || undefined,
       videoUrl: cleanVid || undefined,
       soundUrl: cleanSnd || undefined,
@@ -415,7 +476,9 @@ export const AdminDashboard: React.FC = () => {
         : 'luxury_banner',
       soundEffect: newGiftSound,
       isLucky,
-      descriptionAr: cleanVid || cleanImg
+      descriptionAr: isLucky
+        ? 'هدية حظ مخصصة بصورة ومضاعفات فورية من لوحة التحكم'
+        : cleanVid || cleanImg
         ? 'هدية عرض كامل الغرفة بمؤثرات مخصصة من لوحة التحكم'
         : 'هدية حصرية مضافة حديثاً عبر لوحة التحكم',
     };
@@ -423,7 +486,8 @@ export const AdminDashboard: React.FC = () => {
     adminCreateGift(gift);
     sound.stopPreviewAudio();
     setPreviewingAudioTarget(null);
-    showAdminNotice('تمت إضافة الهدية إلى المتجر والغرف فوراً.');
+    setImageUploadFeedback(null);
+    showAdminNotice('تمت إضافة الهدية إلى المتجر والغرف وتحديثها لجميع المستخدمين فوراً.');
     setNewGiftName('');
     setNewGiftImageUrl('');
     setNewGiftVideoUrl('');
@@ -438,24 +502,28 @@ export const AdminDashboard: React.FC = () => {
     setEditVideoUrl(g.videoUrl || '');
     setEditSoundUrl(g.soundUrl || '');
     setEditDurationSec(typeof g.effectDurationSec === 'number' ? String(g.effectDurationSec) : '');
-    setEditPrice(g.coinPrice);
+    setEditPriceInput(String(g.coinPrice ?? 0));
     setEditIsLucky(Boolean(g.isLucky || g.category === 'lucky'));
+    setImageUploadFeedback(null);
   };
 
   const handleSaveGiftEdit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingGift) return;
+    const parsedEditPrice = parseFreeNonNegativeNumber(editPriceInput);
     adminUpdateGift(editingGift.id, {
       imageUrl: editImageUrl.trim() || undefined,
       videoUrl: editVideoUrl.trim() || undefined,
       soundUrl: editSoundUrl.trim() || undefined,
       effectDurationSec: parseOptionalDurationSec(editDurationSec),
-      coinPrice: Math.max(1, editPrice),
+      coinPrice: parsedEditPrice,
       isLucky: editIsLucky,
+      category: editIsLucky ? 'lucky' : editingGift.category === 'lucky' ? 'classic' : editingGift.category,
     });
     sound.stopPreviewAudio();
     setPreviewingAudioTarget(null);
-    showAdminNotice(`تم تحديث بيانات الهدية (${editingGift.nameAr}) بنجاح.`);
+    setImageUploadFeedback(null);
+    showAdminNotice(`تم تحديث بيانات الهدية (${editingGift.nameAr}) ومزامنتها لجميع المستخدمين.`);
     setEditingGift(null);
   };
 
@@ -902,12 +970,16 @@ export const AdminDashboard: React.FC = () => {
                   />
                 </div>
 
-                {/* Any Image / GIF / WebP / PNG URL Input */}
-                <div>
-                  <label className="flex items-center justify-between text-slate-300 mb-1 font-semibold">
+                {/* Any Image / GIF / WebP / PNG URL + Direct Device Upload (Works for Lucky Gifts & All Gifts) */}
+                <div className="space-y-1.5">
+                  <label className="flex items-center justify-between text-slate-300 font-semibold">
                     <span className="flex items-center gap-1.5">
                       <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
-                      <span>رابط صورة أو APNG / GIF / WebP الهدية:</span>
+                      <span>
+                        {newGiftIsLucky || newGiftCat === 'lucky'
+                          ? 'صورة هدية الحظ (رفع من الجهاز أو رابط مباشر):'
+                          : 'صورة الهدية (رفع من الجهاز أو رابط PNG / GIF / WebP / APNG):'}
+                      </span>
                     </span>
                     {newGiftImageUrl.trim() && (
                       <span className="font-mono text-[10px] text-sky-300">
@@ -917,14 +989,59 @@ export const AdminDashboard: React.FC = () => {
                       </span>
                     )}
                   </label>
-                  <input
-                    type="text"
-                    value={newGiftImageUrl}
-                    onChange={(e) => setNewGiftImageUrl(e.target.value)}
-                    placeholder="https://example.com/gift.png أو .apng أو .gif أو .webp"
-                    dir="ltr"
-                    className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left focus:outline-none focus:border-sky-400"
-                  />
+                  <div className="flex items-center gap-2">
+                    <label className="min-h-[42px] px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors">
+                      <Upload className="w-3.5 h-3.5" />
+                      <span>
+                        {uploadingImageTarget === 'new' ? 'جاري الرفع...' : 'رفع صورة'}
+                      </span>
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,.apng"
+                        onChange={(e) => void handleGiftImageFileSelect(e, 'new')}
+                        className="hidden"
+                      />
+                    </label>
+                    <input
+                      type="text"
+                      value={newGiftImageUrl.startsWith('data:image/') ? '' : newGiftImageUrl}
+                      onChange={(e) => {
+                        setImageUploadFeedback(null);
+                        setNewGiftImageUrl(e.target.value);
+                      }}
+                      placeholder={
+                        newGiftImageUrl.startsWith('data:image/')
+                          ? 'تم رفع صورة من الجهاز ✓ (أو الصق رابطاً بديلاً)'
+                          : 'https://example.com/gift.png أو .apng أو .gif'
+                      }
+                      dir="ltr"
+                      className="flex-1 min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left focus:outline-none focus:border-sky-400"
+                    />
+                    {newGiftImageUrl.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNewGiftImageUrl('');
+                          setImageUploadFeedback(null);
+                        }}
+                        title="مسح الصورة"
+                        className="min-h-[42px] px-2.5 rounded-xl bg-white/8 hover:bg-rose-500/20 border border-white/10 text-slate-300 hover:text-rose-200 shrink-0"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  {imageUploadFeedback?.target === 'new' && (
+                    <div
+                      className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border ${
+                        imageUploadFeedback.ok
+                          ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
+                          : 'bg-rose-500/12 border-rose-400/35 text-rose-200'
+                      }`}
+                    >
+                      {imageUploadFeedback.text}
+                    </div>
+                  )}
                 </div>
 
                 {/* Animation / Video URL Input (MP4, WebM, APNG, GIF, WebP, or Direct CDN URL) */}
@@ -1062,25 +1179,29 @@ export const AdminDashboard: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <div>
-                    <label className="block text-slate-300 mb-1 font-semibold">سعر العملات:</label>
+                    <label className="block text-slate-300 mb-1 font-semibold">
+                      سعر العملات (حر بالكامل - أي سعر):
+                    </label>
                     <input
-                      type="number"
-                      min={1}
-                      step={50}
-                      value={newGiftPrice}
-                      onChange={(e) => setNewGiftPrice(Number(e.target.value))}
-                      className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-amber-300 font-mono tabular-nums font-bold focus:outline-none focus:border-amber-400"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={newGiftPriceInput}
+                      onChange={(e) => setNewGiftPriceInput(sanitizeDigitsOnly(e.target.value))}
+                      placeholder="0 أو أي سعر تريده"
+                      className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-amber-300 font-mono tabular-nums font-bold text-left focus:outline-none focus:border-amber-400"
                     />
                   </div>
                   <div>
                     <label className="block text-slate-300 mb-1 font-semibold">عائد الألماس:</label>
                     <input
-                      type="number"
-                      min={0}
-                      step={25}
-                      value={newGiftDiamonds}
-                      onChange={(e) => setNewGiftDiamonds(Number(e.target.value))}
-                      className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-cyan-300 font-mono tabular-nums font-bold focus:outline-none focus:border-amber-400"
+                      type="text"
+                      inputMode="numeric"
+                      dir="ltr"
+                      value={newGiftDiamondsInput}
+                      onChange={(e) => setNewGiftDiamondsInput(sanitizeDigitsOnly(e.target.value))}
+                      placeholder="0 أو أي قيمة"
+                      className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-cyan-300 font-mono tabular-nums font-bold text-left focus:outline-none focus:border-amber-400"
                     />
                   </div>
                 </div>
@@ -2649,8 +2770,50 @@ export const AdminDashboard: React.FC = () => {
               </div>
             </div>
 
-            <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/10 text-xs text-slate-200 leading-relaxed">
-              {firebaseStatus.message}
+            <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/10 text-xs text-slate-200 leading-relaxed space-y-2.5">
+              <div>{firebaseStatus.message}</div>
+              {firebaseUser && (
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
+                  <span className="text-[11px] font-semibold">
+                    حالة توثيق بريد المدير في Firebase:{' '}
+                    {firebaseUser.emailVerified ? (
+                      <span className="text-emerald-300 font-bold">موثّق ومفعّل ✓</span>
+                    ) : (
+                      <span className="text-amber-300 font-bold">
+                        بانتظار تأكيد البريد الإلكتروني ({firebaseUser.email})
+                      </span>
+                    )}
+                  </span>
+                  {!firebaseUser.emailVerified && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await resendFirebaseVerification();
+                          showAdminNotice(res.message);
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        إرسال رابط التفعيل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const verified = await reloadFirebaseAuthStatus();
+                          showAdminNotice(
+                            verified
+                              ? 'تم تأكيد البريد بنجاح! المزامنة الفورية مع Firebase مفعّلة الآن.'
+                              : 'لم يتم تأكيد الرابط بعد — افتح بريدك واضغط رابط التفعيل ثم أعد المحاولة.'
+                          );
+                        }}
+                        className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 text-[11px] font-bold cursor-pointer"
+                      >
+                        تحديث الحالة
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
@@ -3353,9 +3516,13 @@ export const AdminDashboard: React.FC = () => {
             </div>
 
             <form onSubmit={handleSaveGiftEdit} className="space-y-3 text-xs">
-              <div>
-                <label className="flex items-center justify-between text-slate-300 mb-1 font-semibold">
-                  <span>رابط صورة أو APNG / GIF / WebP الهدية:</span>
+              <div className="space-y-1.5">
+                <label className="flex items-center justify-between text-slate-300 font-semibold">
+                  <span>
+                    {editIsLucky
+                      ? 'صورة هدية الحظ (رفع من الجهاز أو رابط):'
+                      : 'صورة أو APNG / GIF / WebP الهدية:'}
+                  </span>
                   {editImageUrl.trim() && (
                     <span className="font-mono text-[10px] text-sky-300">
                       {editGiftApngInfo && !editVideoUrl.trim()
@@ -3364,14 +3531,70 @@ export const AdminDashboard: React.FC = () => {
                     </span>
                   )}
                 </label>
-                <input
-                  type="text"
-                  dir="ltr"
-                  value={editImageUrl}
-                  onChange={(e) => setEditImageUrl(e.target.value)}
-                  placeholder="https://example.com/gift.png أو .apng أو .gif"
-                  className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left focus:outline-none focus:border-sky-400"
-                />
+                <div className="flex items-center gap-2">
+                  <label className="min-h-[42px] px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors">
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{uploadingImageTarget === 'edit' ? 'جاري...' : 'رفع صورة'}</span>
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,.apng"
+                      onChange={(e) => void handleGiftImageFileSelect(e, 'edit')}
+                      className="hidden"
+                    />
+                  </label>
+                  <input
+                    type="text"
+                    dir="ltr"
+                    value={editImageUrl.startsWith('data:image/') ? '' : editImageUrl}
+                    onChange={(e) => {
+                      setImageUploadFeedback(null);
+                      setEditImageUrl(e.target.value);
+                    }}
+                    placeholder={
+                      editImageUrl.startsWith('data:image/')
+                        ? 'تم رفع صورة من الجهاز ✓ (أو الصق رابطاً)'
+                        : 'https://example.com/gift.png أو .apng أو .gif'
+                    }
+                    className="flex-1 min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left focus:outline-none focus:border-sky-400"
+                  />
+                  {editImageUrl.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditImageUrl('');
+                        setImageUploadFeedback(null);
+                      }}
+                      title="مسح الصورة"
+                      className="min-h-[42px] px-2.5 rounded-xl bg-white/8 hover:bg-rose-500/20 border border-white/10 text-slate-300 hover:text-rose-200 shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+                {editImageUrl.trim() && (
+                  <div className="p-2.5 rounded-xl bg-slate-950 border border-white/10 flex items-center gap-2.5">
+                    <SmartMediaView
+                      mode="thumbnail"
+                      url={editImageUrl.trim()}
+                      alt="معاينة الصورة"
+                      className="w-12 h-12 rounded-lg object-contain bg-black border border-white/15 shrink-0"
+                    />
+                    <span className="text-[11px] text-slate-300">
+                      معاينة صورة الهدية كما ستظهر في صندوق الهدايا والغرفة
+                    </span>
+                  </div>
+                )}
+                {imageUploadFeedback?.target === 'edit' && (
+                  <div
+                    className={`text-[11px] font-semibold px-2.5 py-1.5 rounded-lg border ${
+                      imageUploadFeedback.ok
+                        ? 'bg-emerald-500/12 border-emerald-400/35 text-emerald-200'
+                        : 'bg-rose-500/12 border-rose-400/35 text-rose-200'
+                    }`}
+                  >
+                    {imageUploadFeedback.text}
+                  </div>
+                )}
               </div>
 
               <div>
@@ -3442,13 +3665,17 @@ export const AdminDashboard: React.FC = () => {
 
               <div className="grid grid-cols-2 gap-2.5">
                 <div>
-                  <label className="block text-slate-300 mb-1 font-semibold">السعر (عملة):</label>
+                  <label className="block text-slate-300 mb-1 font-semibold">
+                    السعر (عملة - أي رقم):
+                  </label>
                   <input
-                    type="number"
-                    min={1}
-                    value={editPrice}
-                    onChange={(e) => setEditPrice(Number(e.target.value))}
-                    className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-amber-300 font-mono tabular-nums font-bold focus:outline-none focus:border-amber-400"
+                    type="text"
+                    inputMode="numeric"
+                    dir="ltr"
+                    value={editPriceInput}
+                    onChange={(e) => setEditPriceInput(sanitizeDigitsOnly(e.target.value))}
+                    placeholder="0 أو أي سعر"
+                    className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-amber-300 font-mono tabular-nums font-bold text-left focus:outline-none focus:border-amber-400"
                   />
                 </div>
                 <div>

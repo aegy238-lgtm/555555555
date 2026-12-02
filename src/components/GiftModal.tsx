@@ -25,7 +25,11 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
 
   const occupiedSeats = activeRoom?.seats.filter((s) => Boolean(s.userId)) || [];
   const filteredGifts =
-    activeTab === 'all' ? gifts : gifts.filter((g) => g.category === activeTab);
+    activeTab === 'all'
+      ? gifts
+      : activeTab === 'lucky'
+      ? gifts.filter((g) => g.category === 'lucky' || Boolean(g.isLucky))
+      : gifts.filter((g) => g.category === activeTab);
   const selectedGift =
     filteredGifts.find((g) => g.id === selectedGiftId) ||
     gifts.find((g) => g.id === selectedGiftId) ||
@@ -174,11 +178,15 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
                     : 'bg-white/[0.04] border-white/8 hover:bg-white/[0.08]'
                 } ${isVipLocked ? 'opacity-50' : ''}`}
               >
-                {gift.vipMinLevel && (
+                {gift.vipMinLevel ? (
                   <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[9px]">
                     VIP {gift.vipMinLevel}
                   </span>
-                )}
+                ) : gift.isLucky || gift.category === 'lucky' ? (
+                  <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-pink-500/25 border border-pink-400/40 text-pink-200 font-black text-[9px]">
+                    حظ
+                  </span>
+                ) : null}
                 {(gift.videoUrl || gift.imageUrl) && (
                   <span className="absolute top-1.5 left-1.5 text-[9px] font-mono text-rose-300 flex items-center gap-0.5">
                     {getMediaFormatLabel(gift.videoUrl || gift.imageUrl)}
@@ -191,7 +199,7 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
                     url={gift.imageUrl || gift.videoUrl}
                     preferVideo={!gift.imageUrl && Boolean(gift.videoUrl)}
                     alt={gift.nameAr}
-                    className="w-11 h-11 rounded-xl object-cover my-1"
+                    className="w-12 h-12 rounded-xl object-contain my-1"
                     fallback={<div className="text-3xl sm:text-4xl my-1">{gift.icon}</div>}
                   />
                 ) : (
@@ -204,7 +212,7 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
 
                 <div className="flex items-center gap-1 text-[11px] font-mono tabular-nums text-amber-300 font-bold mt-1">
                   <Coins className="w-3 h-3" />
-                  <span>{gift.coinPrice.toLocaleString()}</span>
+                  <span>{gift.coinPrice === 0 ? 'مجاني' : gift.coinPrice.toLocaleString()}</span>
                 </div>
               </button>
             );

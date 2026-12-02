@@ -701,6 +701,24 @@ export const VoiceRoomView: React.FC = () => {
     };
   }, [activeRoom?.id, currentUser.id, currentUser.displayName]);
 
+  // Preload catalog gift images & custom hit sounds in background when entering a room
+  // so gifts thrown by any user render and play instantaneously with zero network delay.
+  useEffect(() => {
+    if (!activeRoom?.id || gifts.length === 0) return;
+    const urls: Array<string | undefined> = [];
+    for (const g of gifts.slice(0, 40)) {
+      if (g.imageUrl && !g.imageUrl.startsWith('data:')) {
+        urls.push(g.imageUrl);
+      }
+      if (g.soundUrl) {
+        sound.preloadAudioUrl(g.soundUrl);
+      }
+    }
+    if (urls.length > 0) {
+      preloadMediaAssets(urls);
+    }
+  }, [activeRoom?.id, gifts]);
+
   // Subscribe to real-time WebSocket room events (gifts, lucky bags, rockets, emojis, live chat)
   useEffect(() => {
     const unsubWs = selfHostedVoice.subscribeRoomEvents((ev) => {
@@ -1403,7 +1421,7 @@ export const VoiceRoomView: React.FC = () => {
   };
 
   // =========================================================================
-  // AUTHENTIC GIFT THROW HANDLER (Local + Broadcast to ALL Users in Room!)
+  // AUTHENTIC GIFT THROW HANDLER (Instant Simultaneous Broadcast + Background Sync!)
   // =========================================================================
   const executeGiftThrow = (
     gift: GiftItem,
@@ -1416,38 +1434,24 @@ export const VoiceRoomView: React.FC = () => {
     const finalTargets = targetSeats.filter((i) => i >= 0 && i < 8 && Boolean(seats8[i]?.userId));
     if (finalTargets.length === 0) return false;
     sound.unlockAudio();
-    const targetLabel = getTargetNamesLabel(finalTargets);
-    const totalNeededCount = count * finalTargets.length;
-    const now = Date.now();
-    lastLocalGiftThrowTsRef.current = now;
 
+    const totalNeededCount = count * finalTargets.length;
+    const totalGiftValue = gift.coinPrice * count * finalTargets.length;
+
+    // 1. Instant O(1) in-memory affordability validation BEFORE broadcast
     if (fromBag) {
       const ownedCount = bagGifts[gift.id] || 0;
       if (ownedCount <= 0) return false;
-      const deductCount = Math.min(ownedCount, totalNeededCount);
-      const consumed = consumeBagGift(gift.id, deductCount);
-      if (!consumed) return false;
-    } else {
-      const sentOk = sendGift(gift.id, count, 'seat', finalTargets[0], finalTargets, {
-        skipLiveBroadcast: true,
-      });
-      if (!sentOk) return false;
+    } else if (currentUser.coins < totalGiftValue) {
+      setActiveModal('wallet');
+      return false;
     }
 
-    // Clear any manual heart reset on targeted seats
-    setSeatHeartsOverride((prev) => {
-      const next = { ...prev };
-      finalTargets.forEach((idx) => delete next[idx]);
-      return next;
-    });
+    const targetLabel = getTargetNamesLabel(finalTargets);
+    const now = Date.now();
+    lastLocalGiftThrowTsRef.current = now;
 
-    // Charge room rocket ONLY from coins spent on gifts
-    const totalGiftValue = gift.coinPrice * count * finalTargets.length;
-    if (!fromBag) {
-      addSupportToRocket(totalGiftValue);
-    }
-
-    // Evaluate Lucky Gift Win via Dashboard-controlled probability & 1M+ global jackpot ticker
+    // 2. Evaluate Lucky Gift Win in-memory so the broadcast carries any instant multiplier win
     const isLuckyGift =
       gift.isLucky || gift.category === 'lucky' || gift.animationType === 'lollipop_matrix';
     let luckyMult: number | undefined;
@@ -1468,27 +1472,9 @@ export const VoiceRoomView: React.FC = () => {
       }
     }
 
-    // Play locally immediately & mark event ID so our own broadcast never double-plays
+    // 3. SIMULTANEOUS INSTANT BROADCAST TO EVERY USER IN THE ROOM FIRST!
     const eventId = `gift_${now}_${Math.random().toString(36).slice(2, 7)}`;
     handledRoomEventIdsRef.current.add(eventId);
-    playGiftVisualsAndLog({
-      gift,
-      senderId: currentUser.id,
-      senderName: currentUser.displayName,
-      senderAvatar: currentUser.avatar,
-      senderVipLevel: currentUser.vipLevel,
-      senderLevel: currentUser.level,
-      targetSeats: finalTargets,
-      targetLabel,
-      count,
-      comboHits,
-      isLucky: isLuckyGift,
-      luckyMultiplier: luckyMult,
-      luckyWinCoins,
-      now,
-    });
-
-    // Broadcast to EVERY user in the room over WebSocket
     const liveEvent: RoomLiveEvent = {
       id: eventId,
       kind: 'gift_throw',
@@ -1509,6 +1495,52 @@ export const VoiceRoomView: React.FC = () => {
       luckyWinCoins,
     };
     publishRoomLiveEvent(activeRoom.id, liveEvent);
+
+    // 4. Play locally on the exact same tick (sender + all room users see & hear together!)
+    playGiftVisualsAndLog({
+      gift,
+      senderId: currentUser.id,
+      senderName: currentUser.displayName,
+      senderAvatar: currentUser.avatar,
+      senderVipLevel: currentUser.vipLevel,
+      senderLevel: currentUser.level,
+      targetSeats: finalTargets,
+      targetLabel,
+      count,
+      comboHits,
+      isLucky: isLuckyGift,
+      luckyMultiplier: luckyMult,
+      luckyWinCoins,
+      now,
+    });
+
+    // 5. Commit balance deduction, seat hearts, rocket charge & cloud DB sync in background microtask
+    const commitInBackground = () => {
+      if (fromBag) {
+        const ownedCount = bagGifts[gift.id] || 0;
+        const deductCount = Math.min(ownedCount, totalNeededCount);
+        if (deductCount > 0) {
+          consumeBagGift(gift.id, deductCount);
+        }
+      } else {
+        sendGift(gift.id, count, 'seat', finalTargets[0], finalTargets, {
+          skipLiveBroadcast: true,
+        });
+        addSupportToRocket(totalGiftValue);
+      }
+
+      setSeatHeartsOverride((prev) => {
+        const next = { ...prev };
+        finalTargets.forEach((idx) => delete next[idx]);
+        return next;
+      });
+    };
+
+    if (typeof queueMicrotask === 'function') {
+      queueMicrotask(commitInBackground);
+    } else {
+      setTimeout(commitInBackground, 0);
+    }
 
     return true;
   };
@@ -3012,7 +3044,7 @@ export const VoiceRoomView: React.FC = () => {
                           {g.nameAr}
                         </span>
                         <span className="text-[10px] font-mono tabular-nums text-amber-300/90 mt-0.5">
-                          {giftDrawerTab === 'bag'
+                          {giftDrawerTab === 'bag' || g.coinPrice === 0
                             ? 'مجاني'
                             : g.coinPrice >= 1000
                             ? `${(g.coinPrice / 1000).toFixed(g.coinPrice % 1000 === 0 ? 0 : 1)}K`

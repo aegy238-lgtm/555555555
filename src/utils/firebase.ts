@@ -6,6 +6,9 @@ import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   updateProfile,
+  sendEmailVerification,
+  reload,
+  updatePassword,
   signOut as firebaseSignOut,
   onAuthStateChanged,
   type User as FirebaseUser,
@@ -197,6 +200,171 @@ export async function registerFirebaseEmail(
     await updateProfile(cred.user, { displayName: displayName.slice(0, 80) }).catch(() => {});
   }
   return cred.user;
+}
+
+export interface FirebaseAdminLinkResult {
+  ok: boolean;
+  user?: FirebaseUser;
+  created?: boolean;
+  emailVerified?: boolean;
+  verificationSent?: boolean;
+  errorCode?: string;
+  errorMessage?: string;
+}
+
+export async function ensureFirebaseAdminAuth(
+  email: string,
+  password: string,
+  displayName?: string
+): Promise<FirebaseAdminLinkResult> {
+  const cleanEmail = email.trim();
+  if (!cleanEmail || !password) {
+    return { ok: false, errorCode: 'invalid-input', errorMessage: 'البريد أو كلمة المرور فارغة.' };
+  }
+
+  // Already signed into Firebase with this exact admin email
+  if (
+    auth.currentUser &&
+    (auth.currentUser.email || '').trim().toLowerCase() === cleanEmail.toLowerCase()
+  ) {
+    try {
+      await reload(auth.currentUser);
+    } catch {
+      // ignore reload network failure
+    }
+    return {
+      ok: true,
+      user: auth.currentUser,
+      emailVerified: Boolean(auth.currentUser.emailVerified),
+      created: false,
+      verificationSent: false,
+    };
+  }
+
+  try {
+    const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
+    let verificationSent = false;
+    if (cred.user && !cred.user.emailVerified) {
+      await sendEmailVerification(cred.user)
+        .then(() => {
+          verificationSent = true;
+        })
+        .catch(() => {});
+    }
+    return {
+      ok: true,
+      user: cred.user,
+      created: false,
+      emailVerified: Boolean(cred.user?.emailVerified),
+      verificationSent,
+    };
+  } catch (signInErr: unknown) {
+    const code = (signInErr as { code?: string })?.code || '';
+    if (
+      code === 'auth/user-not-found' ||
+      code === 'auth/invalid-credential' ||
+      code === 'auth/invalid-login-credentials'
+    ) {
+      try {
+        const created = await createUserWithEmailAndPassword(auth, cleanEmail, password);
+        if (displayName && created.user) {
+          await updateProfile(created.user, { displayName: displayName.slice(0, 80) }).catch(
+            () => {}
+          );
+        }
+        let verificationSent = false;
+        if (created.user && !created.user.emailVerified) {
+          await sendEmailVerification(created.user)
+            .then(() => {
+              verificationSent = true;
+            })
+            .catch(() => {});
+        }
+        return {
+          ok: true,
+          user: created.user,
+          created: true,
+          emailVerified: Boolean(created.user?.emailVerified),
+          verificationSent,
+        };
+      } catch (createErr: unknown) {
+        const createCode = (createErr as { code?: string })?.code || '';
+        const msg = createErr instanceof Error ? createErr.message : String(createErr);
+        return {
+          ok: false,
+          errorCode: createCode,
+          errorMessage: msg,
+        };
+      }
+    }
+
+    const msg = signInErr instanceof Error ? signInErr.message : String(signInErr);
+    return {
+      ok: false,
+      errorCode: code,
+      errorMessage: msg,
+    };
+  }
+}
+
+export async function updateFirebaseAdminPasswordIfSignedIn(newPassword: string): Promise<boolean> {
+  if (!auth.currentUser || !newPassword || newPassword.length < 6) return false;
+  try {
+    await updatePassword(auth.currentUser, newPassword);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export async function resendFirebaseVerificationEmail(): Promise<{
+  ok: boolean;
+  message: string;
+}> {
+  if (!auth.currentUser) {
+    return { ok: false, message: 'لم يتم تسجيل الدخول في Firebase بعد.' };
+  }
+  if (auth.currentUser.emailVerified) {
+    return { ok: true, message: 'بريدك الإلكتروني موثّق بالفعل في Firebase.' };
+  }
+  try {
+    await sendEmailVerification(auth.currentUser);
+    return {
+      ok: true,
+      message: `تم إرسال رابط التفعيل إلى ${auth.currentUser.email}. افتح بريدك واضغط رابط التفعيل ثم اضغط تحديث الحالة.`,
+    };
+  } catch (err: unknown) {
+    const code = (err as { code?: string })?.code || '';
+    if (code === 'auth/too-many-requests') {
+      return {
+        ok: false,
+        message: 'تم إرسال رابط التفعيل مؤخراً. يرجى مراجعة البريد الوارد أو الانتظار قليلاً.',
+      };
+    }
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : 'تعذر إرسال رابط التفعيل.',
+    };
+  }
+}
+
+export async function reloadFirebaseUser(): Promise<FirebaseUser | null> {
+  if (!auth.currentUser) return null;
+  try {
+    await reload(auth.currentUser);
+  } catch {
+    // ignore
+  }
+  return auth.currentUser;
+}
+
+export async function getFirebaseIdToken(): Promise<string | null> {
+  if (!auth.currentUser) return null;
+  try {
+    return await auth.currentUser.getIdToken();
+  } catch {
+    return null;
+  }
 }
 
 export async function signOutFirebase(): Promise<void> {

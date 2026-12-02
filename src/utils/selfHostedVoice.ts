@@ -194,6 +194,26 @@ class SelfHostedVoiceEngine {
   private statusListeners = new Set<ConnectionStatusListener>();
   private roomEventListeners = new Set<RoomEventListener>();
   private serverSyncListeners = new Set<ServerSyncListener>();
+  private localEventChannel: BroadcastChannel | null = null;
+  private localChannelInitialized = false;
+
+  private ensureLocalEventChannel() {
+    if (this.localChannelInitialized || typeof window === 'undefined') return;
+    this.localChannelInitialized = true;
+    if (typeof BroadcastChannel === 'undefined') return;
+    try {
+      const ch = new BroadcastChannel('auravoice_room_live_events_v1');
+      ch.onmessage = (msgEvt) => {
+        const ev = msgEvt.data as RoomLiveEvent | undefined;
+        if (ev && ev.id && ev.kind) {
+          this.roomEventListeners.forEach((cb) => cb(ev));
+        }
+      };
+      this.localEventChannel = ch;
+    } catch {
+      this.localEventChannel = null;
+    }
+  }
 
   private isLiveMicActive = false;
   private autoplayBlocked = false;
@@ -260,6 +280,7 @@ class SelfHostedVoiceEngine {
   }
 
   public subscribeRoomEvents(cb: RoomEventListener): () => void {
+    this.ensureLocalEventChannel();
     this.roomEventListeners.add(cb);
     return () => this.roomEventListeners.delete(cb);
   }
@@ -270,14 +291,24 @@ class SelfHostedVoiceEngine {
   }
 
   public broadcastRoomEvent(event: RoomLiveEvent): boolean {
+    this.ensureLocalEventChannel();
+    let sent = false;
     if (this.ws && this.ws.readyState === WebSocket.OPEN) {
       this.sendWs({
         type: 'room:event',
         event,
       });
-      return true;
+      sent = true;
     }
-    return false;
+    if (this.localEventChannel) {
+      try {
+        this.localEventChannel.postMessage(event);
+        sent = true;
+      } catch {
+        // ignore closed channel
+      }
+    }
+    return sent;
   }
 
   /**

@@ -51,6 +51,11 @@ import {
   signInWithGooglePopup,
   signInFirebaseEmail,
   registerFirebaseEmail,
+  ensureFirebaseAdminAuth,
+  updateFirebaseAdminPasswordIfSignedIn,
+  resendFirebaseVerificationEmail,
+  reloadFirebaseUser,
+  getFirebaseIdToken,
   signOutFirebase,
   type FirebaseUser,
   type FirebaseConnectionStatus,
@@ -301,6 +306,8 @@ interface AppContextType {
   firebaseStatus: FirebaseConnectionStatus;
   refreshFirebaseConnection: () => Promise<FirebaseConnectionStatus>;
   syncAllDataToFirebase: () => Promise<{ ok: boolean; message: string }>;
+  resendFirebaseVerification: () => Promise<{ ok: boolean; message: string }>;
+  reloadFirebaseAuthStatus: () => Promise<boolean>;
   authReady: boolean;
   authLoading: boolean;
   authError: string | null;
@@ -1825,9 +1832,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearAuthError = () => setAuthError(null);
 
+  // Background coalesced persistence queues so gift throws broadcast in <1ms and sync data in the background
+  const pendingUserSyncMapRef = React.useRef<Map<string, User>>(new Map());
+  const pendingRoomSyncMapRef = React.useRef<Map<string, VoiceRoom>>(new Map());
+  const backgroundGiftFlushTimerRef = React.useRef<number | null>(null);
+
+  const flushBackgroundGiftPersistence = React.useCallback(() => {
+    if (backgroundGiftFlushTimerRef.current !== null && typeof window !== 'undefined') {
+      window.clearTimeout(backgroundGiftFlushTimerRef.current);
+      backgroundGiftFlushTimerRef.current = null;
+    }
+    const usersToFlush = Array.from(pendingUserSyncMapRef.current.values());
+    const roomsToFlush = Array.from(pendingRoomSyncMapRef.current.values());
+    pendingUserSyncMapRef.current.clear();
+    pendingRoomSyncMapRef.current.clear();
+
+    usersToFlush.forEach((u) => {
+      void saveUserToFirestore(u);
+    });
+    roomsToFlush.forEach((r) => {
+      void saveRoomToFirestore(r);
+    });
+  }, []);
+
+  const queueBackgroundGiftSync = React.useCallback(
+    (params: { users?: User[]; room?: VoiceRoom; tx?: Transaction; roomMsg?: { roomId: string; msg: RoomChatMessage } }) => {
+      if (params.users) {
+        params.users.forEach((u) => pendingUserSyncMapRef.current.set(u.id, u));
+      }
+      if (params.room) {
+        pendingRoomSyncMapRef.current.set(params.room.id, params.room);
+      }
+      if (params.tx || params.roomMsg) {
+        const tx = params.tx;
+        const roomMsg = params.roomMsg;
+        setTimeout(() => {
+          if (tx) void saveTransactionToFirestore(tx);
+          if (roomMsg) void saveRoomMessageToFirestore(roomMsg.roomId, roomMsg.msg);
+        }, 120);
+      }
+      if (typeof window !== 'undefined') {
+        if (backgroundGiftFlushTimerRef.current !== null) {
+          window.clearTimeout(backgroundGiftFlushTimerRef.current);
+        }
+        backgroundGiftFlushTimerRef.current = window.setTimeout(() => {
+          flushBackgroundGiftPersistence();
+        }, 350);
+      } else {
+        flushBackgroundGiftPersistence();
+      }
+    },
+    [flushBackgroundGiftPersistence]
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleVisibilityOrUnload = () => {
+      if (document.visibilityState === 'hidden') {
+        flushBackgroundGiftPersistence();
+      }
+    };
+    window.addEventListener('pagehide', flushBackgroundGiftPersistence);
+    document.addEventListener('visibilitychange', handleVisibilityOrUnload);
+    return () => {
+      window.removeEventListener('pagehide', flushBackgroundGiftPersistence);
+      document.removeEventListener('visibilitychange', handleVisibilityOrUnload);
+      flushBackgroundGiftPersistence();
+    };
+  }, [flushBackgroundGiftPersistence]);
+
   const publishRoomLiveEvent = React.useCallback((roomId: string, event: RoomLiveEvent) => {
+    // 1. Instant real-time broadcast over WebSocket + same-device BroadcastChannel (0ms latency)
     selfHostedVoice.broadcastRoomEvent(event);
-    void publishRoomLiveEventToFirestore(roomId, event);
+    // 2. Non-blocking background cloud relay via Firestore so remote serverless clients also see it
+    setTimeout(() => {
+      void publishRoomLiveEventToFirestore(roomId, event);
+    }, 0);
   }, []);
 
   const subscribeRoomLiveEvents = React.useCallback(
@@ -1982,6 +2062,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
           adminSessionRef.current = sessionObj;
           activateAdminEmailSession(sessionObj);
+          void linkAdminAccountWithFirebase(
+            adminData.email,
+            password,
+            adminData.displayName || 'مدير التطبيق'
+          );
           return true;
         }
         if (adminData.error) {
@@ -2130,6 +2215,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCloudMessage(`مرحباً ${session.displayName}! تم فتح لوحة تحكم المدير بنجاح.`);
   };
 
+  const linkAdminAccountWithFirebase = async (
+    email: string,
+    password: string,
+    displayName?: string
+  ) => {
+    const fbLink = await ensureFirebaseAdminAuth(email, password, displayName);
+    if (fbLink.ok && fbLink.user) {
+      setFirebaseUser(fbLink.user);
+      if (fbLink.emailVerified) {
+        setCloudMessage(`تم ربط حساب المدير (${email}) بـ Firebase بنجاح — كل تعديل يتزامن فورياً مع جميع المستخدمين.`);
+      } else if (fbLink.verificationSent) {
+        setCloudMessage(
+          `تم ربط حساب المدير (${email}) بـ Firebase وأُرسل رابط تفعيل إلى بريدك الإلكتروني لتفعيل المزامنة الكاملة.`
+        );
+      }
+      return fbLink;
+    }
+    if (fbLink.errorCode === 'auth/operation-not-allowed') {
+      setCloudMessage(
+        'تم فتح لوحة التحكم. لتفعيل المزامنة عبر بريد Firebase، فعّل Email/Password في Firebase Console (qweee3-cafb0).'
+      );
+    }
+    return fbLink;
+  };
+
+  const resendFirebaseVerification = React.useCallback(async () => {
+    const res = await resendFirebaseVerificationEmail();
+    setCloudMessage(res.message);
+    return res;
+  }, []);
+
+  const reloadFirebaseAuthStatus = React.useCallback(async (): Promise<boolean> => {
+    const reloaded = await reloadFirebaseUser();
+    if (reloaded) {
+      setFirebaseUser({ ...reloaded } as FirebaseUser);
+      if (reloaded.emailVerified) {
+        setCloudMessage('تم تأكيد بريدك الإلكتروني في Firebase! أصبحت مزامنة لوحة التحكم مفعّلة لجميع المستخدمين.');
+        void refreshFirebaseConnection();
+        return true;
+      }
+    }
+    return false;
+  }, [refreshFirebaseConnection]);
+
   const claimAdminEmailAccount = async (params: {
     email: string;
     password: string;
@@ -2177,6 +2306,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         emailHint: data.email,
       });
       activateAdminEmailSession(sessionObj);
+      void linkAdminAccountWithFirebase(
+        data.email,
+        params.password,
+        data.displayName || 'مدير التطبيق'
+      );
       return true;
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : 'تعذر الاتصال بالخادم لتعيين حساب المدير.');
@@ -2225,6 +2359,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         emailHint: data.email,
       });
       activateAdminEmailSession(sessionObj);
+      void linkAdminAccountWithFirebase(
+        data.email,
+        password,
+        data.displayName || 'مدير التطبيق'
+      );
       return true;
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول.');
@@ -2277,8 +2416,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         source: 'claimed',
         emailHint: data.email,
       });
-      setCloudMessage(`تم تحديث حساب المدير إلى ${data.email} بنجاح.`);
-      return { ok: true, message: `تم تحديث حساب المدير إلى ${data.email} بنجاح.` };
+      // Keep Firebase Auth admin account in sync with updated credentials
+      const currentFbEmail = (auth.currentUser?.email || '').trim().toLowerCase();
+      if (currentFbEmail === data.email.trim().toLowerCase()) {
+        await updateFirebaseAdminPasswordIfSignedIn(params.password);
+      } else {
+        void linkAdminAccountWithFirebase(
+          data.email,
+          params.password,
+          data.displayName || 'مدير التطبيق'
+        );
+      }
+      setCloudMessage(`تم تحديث حساب المدير إلى ${data.email} وربطه بـ Firebase بنجاح.`);
+      return { ok: true, message: `تم تحديث حساب المدير إلى ${data.email} وربطه بـ Firebase بنجاح.` };
     } catch {
       return { ok: false, message: 'تعذر الاتصال بالخادم لتحديث بيانات المدير.' };
     }
@@ -2312,6 +2462,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${activeAdminSession.token}`,
+      };
+    }
+    // Seamless fallback: if signed into Firebase Auth with an authorized admin email (Google or Email)
+    const fbToken = await getFirebaseIdToken();
+    if (fbToken) {
+      return {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${fbToken}`,
       };
     }
     return null;
@@ -3343,79 +3501,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
-    // Deduct coins from sender
-    setUsers((prev) =>
-      prev.map((u) => {
-        if (u.id === currentUser.id) {
-          const updated = {
-            ...u,
-            coins: u.coins - totalCoinsNeeded,
-            level: Math.min(100, u.level + Math.floor(totalCoinsNeeded / 20000)),
-          };
-          void saveUserToFirestore(updated);
-          return updated;
-        }
-        // Add diamonds to recipients
-        const isTarget = targets.some((t) => t.id === u.id);
-        if (isTarget) {
-          const diamondsReward = gift.diamondReward * count;
-          const updated = {
-            ...u,
-            diamonds: u.diamonds + diamondsReward,
-            level: Math.min(100, u.level + Math.floor(diamondsReward / 10000)),
-          };
-          void saveUserToFirestore(updated);
-          return updated;
-        }
-        return u;
-      })
-    );
-
-    // Update Room total diamonds & seat heartPoints
-    const diamondsTotal = gift.diamondReward * count * targets.length;
-    const heartPointsPerSeat = gift.coinPrice * count;
-    const targetSeatSet = new Set(targets.map((t) => t.seatIndex).filter((x): x is number => x !== undefined));
-
-    setRooms((prev) =>
-      prev.map((r) => {
-        if (r.id === activeRoom.id) {
-          const updatedSeats = r.seats.map((s, idx) =>
-            targetSeatSet.has(idx)
-              ? { ...s, heartPoints: (s.heartPoints || 0) + heartPointsPerSeat }
-              : s
-          );
-          const updatedRoom = {
-            ...r,
-            totalDiamondsEarned: r.totalDiamondsEarned + diamondsTotal,
-            seats: updatedSeats,
-          };
-          void saveRoomToFirestore(updatedRoom);
-          return updatedRoom;
-        }
-        return r;
-      })
-    );
-
-    // Record Transaction
-    const newTx: Transaction = {
-      id: `tx_${Date.now()}`,
-      userId: currentUser.id,
-      userName: currentUser.displayName,
-      type: 'gift_sent',
-      coinsDelta: -totalCoinsNeeded,
-      diamondsDelta: 0,
-      details: `إرسال هدية (${gift.nameAr}) x${count} إلى ${targets.map((t) => t.name).join(', ')}`,
-      timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
-      status: 'completed',
-      referenceId: activeRoom.id,
-    };
-    setTransactions((prev) => [newTx, ...prev]);
-    void saveTransactionToFirestore(newTx);
-
-    // Trigger Flying Gift Banner Animation
-    triggerFlyingGift(gift, count, targets.map((t) => t.name).join(', '));
-
-    // Post to Room Chat (+ attach liveEvent when triggered outside VoiceRoomView)
+    // 1. INSTANT LIVE BROADCAST FIRST (before heavier state/DB writes so ALL users see & hear simultaneously!)
     const now = Date.now();
     const targetLabelJoined = targets.map((t) => t.name).join(' & ');
     const targetSeatIndices = targets
@@ -3457,6 +3543,82 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           isLucky: Boolean(gift.isLucky || gift.category === 'lucky'),
         };
 
+    if (giftLiveEvent) {
+      publishRoomLiveEvent(activeRoom.id, giftLiveEvent);
+    }
+
+    // Trigger Flying Gift Banner Animation immediately
+    triggerFlyingGift(gift, count, targets.map((t) => t.name).join(', '));
+
+    // 2. FAST IN-MEMORY BALANCE & ROOM STATE UPDATE + BACKGROUND CLOUD SYNC
+    const modifiedUsersForBgSync: User[] = [];
+    setUsers((prev) =>
+      prev.map((u) => {
+        if (u.id === currentUser.id) {
+          const updated = {
+            ...u,
+            coins: Math.max(0, u.coins - totalCoinsNeeded),
+            level: Math.min(100, u.level + Math.floor(totalCoinsNeeded / 20000)),
+          };
+          modifiedUsersForBgSync.push(updated);
+          return updated;
+        }
+        const isTarget = targets.some((t) => t.id === u.id);
+        if (isTarget) {
+          const diamondsReward = gift.diamondReward * count;
+          const updated = {
+            ...u,
+            diamonds: u.diamonds + diamondsReward,
+            level: Math.min(100, u.level + Math.floor(diamondsReward / 10000)),
+          };
+          modifiedUsersForBgSync.push(updated);
+          return updated;
+        }
+        return u;
+      })
+    );
+
+    const diamondsTotal = gift.diamondReward * count * targets.length;
+    const heartPointsPerSeat = gift.coinPrice * count;
+    const targetSeatSet = new Set(
+      targets.map((t) => t.seatIndex).filter((x): x is number => x !== undefined)
+    );
+
+    let updatedRoomForBgSync: VoiceRoom | undefined;
+    setRooms((prev) =>
+      prev.map((r) => {
+        if (r.id === activeRoom.id) {
+          const updatedSeats = r.seats.map((s, idx) =>
+            targetSeatSet.has(idx)
+              ? { ...s, heartPoints: (s.heartPoints || 0) + heartPointsPerSeat }
+              : s
+          );
+          const updatedRoom = {
+            ...r,
+            totalDiamondsEarned: r.totalDiamondsEarned + diamondsTotal,
+            seats: updatedSeats,
+          };
+          updatedRoomForBgSync = updatedRoom;
+          return updatedRoom;
+        }
+        return r;
+      })
+    );
+
+    const newTx: Transaction = {
+      id: `tx_${now}_${Math.random().toString(36).slice(2, 5)}`,
+      userId: currentUser.id,
+      userName: currentUser.displayName,
+      type: 'gift_sent',
+      coinsDelta: -totalCoinsNeeded,
+      diamondsDelta: 0,
+      details: `إرسال هدية (${gift.nameAr}) x${count} إلى ${targets.map((t) => t.name).join(', ')}`,
+      timestamp: new Date(now).toISOString().replace('T', ' ').slice(0, 16),
+      status: 'completed',
+      referenceId: activeRoom.id,
+    };
+    setTransactions((prev) => [newTx, ...prev]);
+
     const chatGiftMsg: RoomChatMessage = {
       id: `msg_${now}_${Math.random().toString(36).slice(2, 6)}`,
       roomId: activeRoom.id,
@@ -3479,10 +3641,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setActiveRoomMessages((prev) => [...prev, chatGiftMsg]);
-    void saveRoomMessageToFirestore(activeRoom.id, chatGiftMsg);
-    if (giftLiveEvent) {
-      publishRoomLiveEvent(activeRoom.id, giftLiveEvent);
-    }
+
+    // 3. DEFERRED BACKGROUND PERSISTENCE (zero UI/animation blocking even during rapid 99x combos)
+    queueBackgroundGiftSync({
+      users: modifiedUsersForBgSync,
+      room: updatedRoomForBgSync,
+      tx: newTx,
+      roomMsg: { roomId: activeRoom.id, msg: chatGiftMsg },
+    });
     return true;
   };
 
@@ -4574,6 +4740,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         firebaseStatus,
         refreshFirebaseConnection,
         syncAllDataToFirebase,
+        resendFirebaseVerification,
+        reloadFirebaseAuthStatus,
         authReady,
         authLoading,
         authError,

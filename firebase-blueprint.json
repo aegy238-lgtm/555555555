@@ -12,7 +12,7 @@
         "coinPrice": { "type": "number" },
         "diamondReward": { "type": "number" },
         "icon": { "type": "string", "maxLength": 32 },
-        "imageUrl": { "type": "string", "maxLength": 2048 },
+        "imageUrl": { "type": "string", "maxLength": 180000 },
         "videoUrl": { "type": "string", "maxLength": 2048 },
         "soundUrl": { "type": "string", "maxLength": 2048 },
         "effectDurationSec": { "type": "number" },

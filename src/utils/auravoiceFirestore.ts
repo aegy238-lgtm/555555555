@@ -97,15 +97,23 @@ function logAndSwallow(error: unknown, op: OperationType, path: string): void {
 
 export function sanitizeGiftPayload(gift: GiftItem): Record<string, unknown> {
   const id = sanitizeId(gift.id, 'gift');
+  const rawPrice = Number(gift.coinPrice);
+  const safePrice = Number.isFinite(rawPrice)
+    ? Math.max(0, Math.min(9007199254740991, Math.floor(rawPrice)))
+    : 0;
+  const rawDiamonds = Number(gift.diamondReward);
+  const safeDiamonds = Number.isFinite(rawDiamonds)
+    ? Math.max(0, Math.min(9007199254740991, Math.floor(rawDiamonds)))
+    : 0;
   return stripUndefined({
     id,
     name: clampString(gift.name || gift.nameAr, 120, 'Gift'),
     nameAr: clampString(gift.nameAr || gift.name, 120, 'هدية'),
     category: clampString(gift.category, 32, 'luxury'),
-    coinPrice: clampNumber(gift.coinPrice, 1, 1000000000, 100),
-    diamondReward: clampNumber(gift.diamondReward, 0, 1000000000, 50),
+    coinPrice: safePrice,
+    diamondReward: safeDiamonds,
     icon: clampString(gift.icon, 32, '🎁'),
-    imageUrl: clampString(gift.imageUrl || '', 2048),
+    imageUrl: clampString(gift.imageUrl || '', 180000),
     videoUrl: clampString(gift.videoUrl || '', 2048),
     soundUrl: clampString(gift.soundUrl || '', 2048),
     effectDurationSec:

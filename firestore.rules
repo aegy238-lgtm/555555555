@@ -83,10 +83,10 @@ service cloud.firestore {
         && isStringMax(data.name, 120) && data.name.size() >= 1
         && isStringMax(data.nameAr, 120) && data.nameAr.size() >= 1
         && isStringMax(data.category, 32)
-        && data.coinPrice is number && data.coinPrice >= 1 && data.coinPrice <= 1000000000
-        && data.diamondReward is number && data.diamondReward >= 0 && data.diamondReward <= 1000000000
+        && data.coinPrice is number && data.coinPrice >= 0 && data.coinPrice <= 9007199254740991
+        && data.diamondReward is number && data.diamondReward >= 0 && data.diamondReward <= 9007199254740991
         && isStringMax(data.icon, 32)
-        && isOptionalStringMax(data, 'imageUrl', 2048)
+        && isOptionalStringMax(data, 'imageUrl', 180000)
         && isOptionalStringMax(data, 'videoUrl', 2048)
         && isOptionalStringMax(data, 'soundUrl', 2048)
         && isOptionalNumberRange(data, 'effectDurationSec', 1, 120)
@@ -368,7 +368,7 @@ service cloud.firestore {
           && isOptionalStringMax(data, 'roomTitle', 120)
           && isOptionalStringMax(data, 'giftName', 120)
           && isOptionalStringMax(data, 'giftIcon', 32)
-          && isOptionalStringMax(data, 'giftImageUrl', 2048)
+          && isOptionalStringMax(data, 'giftImageUrl', 180000)
           && data.amountWon is number && data.amountWon >= 0
           && data.createdAt is number
         )
@@ -394,7 +394,7 @@ service cloud.firestore {
     // 1. Gifts Catalog (Public catalog read; Verified Admin write)
     match /gifts/{giftId} {
       allow get: if isValidId(giftId);
-      allow list: if resource.data.coinPrice >= 1;
+      allow list: if resource.data.coinPrice >= 0;
       allow create: if isSignedIn() && isValidId(giftId) && isValidGift(incoming()) && isAdmin();
       allow update: if isSignedIn() && isValidId(giftId) && isValidGift(incoming()) && isAdmin()
         && incoming().id == existing().id;

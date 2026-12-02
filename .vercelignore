@@ -29,8 +29,3 @@ dist
 build
 .git
 bun.lock
-firestore.rules
-firestore.rules.test.ts
-firebase-blueprint.json
-security_spec.md
-eslint.config.mjs

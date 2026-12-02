@@ -701,7 +701,7 @@ export const VoiceRoomView: React.FC = () => {
     };
   }, [activeRoom?.id, currentUser.id, currentUser.displayName]);
 
-  // Subscribe to real-time WebSocket + Firestore room events (gifts, lucky bags, rockets, emojis, live chat)
+  // Subscribe to real-time WebSocket room events (gifts, lucky bags, rockets, emojis, live chat)
   useEffect(() => {
     const unsubWs = selfHostedVoice.subscribeRoomEvents((ev) => {
       handleIncomingRoomEventRef.current(ev);

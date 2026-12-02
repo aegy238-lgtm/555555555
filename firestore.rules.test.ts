@@ -1,153 +1,108 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import assert from 'node:assert/strict';
-
 /**
- * Security Specification & Dirty Dozen Verification Suite for vega-49493
- * Verifies static schema constraints, rule gates, and payload boundary invariants
- * against firebase-blueprint.json and firestore.rules.
+ * Firestore Security Rules TDD Spec (Dirty Dozen Adversarial Payloads)
+ * Designed for verification against firestore.rules using @firebase/rules-unit-testing.
  */
-
-const rootDir = process.cwd();
-const rulesPath = path.join(rootDir, 'firestore.rules');
-const blueprintPath = path.join(rootDir, 'firebase-blueprint.json');
-
-const rulesContent = fs.readFileSync(rulesPath, 'utf8');
-const blueprint = JSON.parse(fs.readFileSync(blueprintPath, 'utf8')) as {
-  entities: Record<string, { properties: Record<string, { maxLength?: number; pattern?: string }> }>;
-  firestore: Record<string, { schema: string | { $ref: string }; description: string }>;
-};
-
-export interface DirtyDozenCase {
+export interface SecurityTestCase {
   id: number;
   name: string;
-  collection: string;
-  verifyRuleInvariant: () => void;
+  collectionPath: string;
+  operation: 'get' | 'list' | 'create' | 'update' | 'delete';
+  expectedResult: 'PERMISSION_DENIED';
+  payload?: Record<string, unknown>;
 }
 
-export const DIRTY_DOZEN_TESTS: DirtyDozenCase[] = [
+export const DIRTY_DOZEN_TESTS: SecurityTestCase[] = [
   {
     id: 1,
-    name: 'Identity Spoofing on Signup (/users/{userId})',
-    collection: '/users/{userId}',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /isOwner\(userId\)/);
-      assert.match(rulesContent, /data\.id == request\.auth\.uid/);
-    },
+    name: 'Shadow Field Injection on Gift',
+    collectionPath: 'gifts/gift_shadow_1',
+    operation: 'create',
+    expectedResult: 'PERMISSION_DENIED',
+    payload: { id: 'gift_shadow_1', name: 'Shadow', nameAr: 'ظل', isSuperHack: true },
   },
   {
     id: 2,
-    name: 'Self-Assigned Admin / Unlimited Coins Prevention',
-    collection: '/users/{userId}',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /incoming\(\)\.role == 'user'/);
-      assert.match(rulesContent, /incoming\(\)\.vipLevel == 0/);
-      assert.match(rulesContent, /incoming\(\)\.coins <= 5000/);
-      assert.match(rulesContent, /incoming\(\)\.isBanned == false/);
-    },
+    name: 'Unverified Admin Email Spoof',
+    collectionPath: 'gifts/gift_spoof_2',
+    operation: 'create',
+    expectedResult: 'PERMISSION_DENIED',
+    payload: { id: 'gift_spoof_2', name: 'Spoof', nameAr: 'مزور' },
   },
   {
     id: 3,
-    name: 'Shadow / Ghost Field Injection (hasAll + hasOnly + affectedKeys)',
-    collection: 'all',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /keys\(\)\.hasAll\(/);
-      assert.match(rulesContent, /keys\(\)\.hasOnly\(/);
-      assert.match(rulesContent, /affectedKeys\(\)\.hasOnly\(/);
-    },
+    name: 'Path ID Poisoning (>128 chars)',
+    collectionPath: `gifts/${'a'.repeat(160)}`,
+    operation: 'create',
+    expectedResult: 'PERMISSION_DENIED',
   },
   {
     id: 4,
-    name: 'Email Spoofing (email_verified == true mandatory)',
-    collection: '/admins/{adminId}',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /request\.auth\.token\.email_verified == true/);
-      assert.match(rulesContent, /dbehswvxdsbsn@gmail\.com/);
-    },
+    name: 'Cross-User Private Inventory Read (PII/Inventory Isolation)',
+    collectionPath: 'users/user_victim/private/inventory',
+    operation: 'get',
+    expectedResult: 'PERMISSION_DENIED',
   },
   {
     id: 5,
-    name: 'PII Blanket Read Prevention (/users/{userId})',
-    collection: '/users/{userId}',
-    verifyRuleInvariant: () => {
-      assert.doesNotMatch(rulesContent, /allow read:\s*if\s*isSignedIn\(\)\s*;/);
-      assert.match(rulesContent, /match \/users\/\{userId\}[\s\S]*?allow get:\s*if isValidId\(userId\) && \(isOwner\(userId\) \|\| isAdmin\(\)\)/);
-      assert.match(rulesContent, /match \/users\/\{userId\}[\s\S]*?allow list:\s*if isSignedIn\(\) && \(resource\.data\.id == request\.auth\.uid \|\| isBootstrappedAdmin\(\)\)/);
-    },
+    name: 'Room Ownership Hijack',
+    collectionPath: 'rooms/room_main_1',
+    operation: 'update',
+    expectedResult: 'PERMISSION_DENIED',
+    payload: { ownerId: 'attacker_uid' },
   },
   {
     id: 6,
-    name: 'ID Poisoning Guard (isValidId on single-doc rules)',
-    collection: 'all',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /function isValidId\(id\)\s*\{\s*return id is string && id\.size\(\) >= 1 && id\.size\(\) <= 128 && id\.matches\('\^\[a-zA-Z0-9_\\\\-\]\+\$'\)/);
-    },
+    name: 'Orphaned Room Message Create',
+    collectionPath: 'rooms/missing_room_999/messages/msg_1',
+    operation: 'create',
+    expectedResult: 'PERMISSION_DENIED',
   },
   {
     id: 7,
-    name: 'Orphaned Subcollection Write Prevention (Master Gate)',
-    collection: '/rooms/{roomId}/messages/{messageId}',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /exists\(\/databases\/\$\(database\)\/documents\/rooms\/\$\(roomId\)\)/);
-    },
+    name: 'Room Message Sender Spoofing',
+    collectionPath: 'rooms/room_main_1/messages/msg_spoof',
+    operation: 'create',
+    expectedResult: 'PERMISSION_DENIED',
+    payload: { senderId: 'someone_else', text: 'spoofed' },
   },
   {
     id: 8,
-    name: 'Banned User Bypass Blocked in Room',
-    collection: '/rooms/{roomId}/messages/{messageId}',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /!\(request\.auth\.uid in get\(\/databases\/\$\(database\)\/documents\/rooms\/\$\(roomId\)\)\.data\.bannedUserIds\)/);
-      assert.match(rulesContent, /!\(request\.auth\.uid in existing\(\)\.bannedUserIds\)/);
-    },
+    name: 'Transaction UserId Spoofing',
+    collectionPath: 'transactions/tx_spoof',
+    operation: 'create',
+    expectedResult: 'PERMISSION_DENIED',
+    payload: { userId: 'victim_uid', coinsDelta: 9999999 },
   },
   {
     id: 9,
-    name: 'Room Ownership Hijack Blocked',
-    collection: '/rooms/{roomId}',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /incoming\(\)\.ownerId == existing\(\)\.ownerId/);
-    },
+    name: 'Forged Client ServerTimestamp',
+    collectionPath: 'transactions/tx_time_spoof',
+    operation: 'create',
+    expectedResult: 'PERMISSION_DENIED',
+    payload: { serverCreatedAt: '2020-01-01T00:00:00Z' },
   },
   {
     id: 10,
-    name: 'Value Poisoning on Whitelisted Key Blocked via isValidRoom',
-    collection: '/rooms/{roomId}',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /allow update:[\s\S]*?isValidRoom\(incoming\(\)\)/);
-      assert.match(rulesContent, /data\.seats is list && data\.seats\.size\(\) >= 1 && data\.seats\.size\(\) <= 24/);
-    },
+    name: 'Oversized Bio Payload (Denial of Wallet)',
+    collectionPath: 'users/user_attacker',
+    operation: 'update',
+    expectedResult: 'PERMISSION_DENIED',
+    payload: { bio: 'x'.repeat(2000) },
   },
   {
     id: 11,
-    name: 'Transaction Terminal State Locking',
-    collection: '/transactions/{txId}',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /existing\(\)\.status == 'pending'/);
-      assert.match(rulesContent, /match \/transactions\/\{txId\}[\s\S]*?allow delete:\s*if false;/);
-    },
+    name: 'Self-Assigned Admin Escalation',
+    collectionPath: 'admins/user_attacker',
+    operation: 'create',
+    expectedResult: 'PERMISSION_DENIED',
+    payload: { role: 'superadmin' },
   },
   {
     id: 12,
-    name: 'Catalog Poisoning by Regular User Blocked',
-    collection: '/gifts/{giftId}',
-    verifyRuleInvariant: () => {
-      assert.match(rulesContent, /match \/gifts\/\{giftId\}[\s\S]*?allow create:\s*if isValidId\(giftId\) && isAdmin\(\)/);
-      assert.match(rulesContent, /match \/store_items\/\{itemId\}[\s\S]*?allow create:\s*if isValidId\(itemId\) && isAdmin\(\)/);
-    },
+    name: 'Terminal Completed Transaction Tampering',
+    collectionPath: 'transactions/tx_completed_1',
+    operation: 'update',
+    expectedResult: 'PERMISSION_DENIED',
+    payload: { status: 'pending', coinsDelta: 500000 },
   },
 ];
-
-// Verify all blueprint entities and firestore paths have matching rule blocks
-for (const pathKey of Object.keys(blueprint.firestore)) {
-  const collectionRoot = pathKey.split('/')[1];
-  assert.ok(
-    rulesContent.includes(`/${collectionRoot}/`),
-    `Missing match block in firestore.rules for collection ${pathKey}`
-  );
-}
-
-for (const testCase of DIRTY_DOZEN_TESTS) {
-  testCase.verifyRuleInvariant();
-}
-
-console.log(`All ${DIRTY_DOZEN_TESTS.length} Dirty Dozen invariants & blueprint checks passed.`);

@@ -1,74 +1,70 @@
-import { initializeApp, FirebaseApp } from 'firebase/app';
+import { initializeApp, getApps, getApp } from 'firebase/app';
 import {
   getAuth,
-  Auth,
   GoogleAuthProvider,
-  createUserWithEmailAndPassword,
-  signInWithEmailAndPassword,
-  sendEmailVerification,
   signInWithPopup,
-  signOut,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  updateProfile,
+  signOut as firebaseSignOut,
   onAuthStateChanged,
-  User as FirebaseUser,
+  type User as FirebaseUser,
 } from 'firebase/auth';
 import {
   getFirestore,
-  Firestore,
   doc,
   getDocFromServer,
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  type Firestore,
 } from 'firebase/firestore';
-export interface FirebaseAppletConfig {
-  projectId: string;
-  appId: string;
-  apiKey: string;
-  authDomain: string;
-  firestoreDatabaseId?: string;
-  storageBucket?: string;
-  messagingSenderId?: string;
-  measurementId?: string;
-  oAuthClientId?: string;
-  recaptchaSiteKey?: string;
-}
 
-const configModules = import.meta.glob<
-  { default?: Partial<FirebaseAppletConfig> } & Partial<FirebaseAppletConfig>
->('../../firebase-applet-config.json', { eager: true });
-const rawConfigModule = Object.values(configModules)[0];
-const appletFirebaseConfig: Partial<FirebaseAppletConfig> =
-  rawConfigModule?.default || rawConfigModule || {};
-
-const resolvedFirebaseConfig: FirebaseAppletConfig = {
-  projectId:
-    (import.meta.env.VITE_FIREBASE_PROJECT_ID || '').trim() || appletFirebaseConfig.projectId || '',
-  appId: (import.meta.env.VITE_FIREBASE_APP_ID || '').trim() || appletFirebaseConfig.appId || '',
-  apiKey: (import.meta.env.VITE_FIREBASE_API_KEY || '').trim() || appletFirebaseConfig.apiKey || '',
-  authDomain:
-    (import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || '').trim() ||
-    appletFirebaseConfig.authDomain ||
-    '',
-  firestoreDatabaseId:
-    (import.meta.env.VITE_FIREBASE_DATABASE_ID || '').trim() ||
-    appletFirebaseConfig.firestoreDatabaseId ||
-    '',
+export const MANUAL_FIREBASE_CONFIG = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY || 'AIzaSyA9CA6-Djxuq4yog2N8svUa54odS0flMSY',
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN || 'qweee3-cafb0.firebaseapp.com',
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID || 'qweee3-cafb0',
   storageBucket:
-    (import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || '').trim() ||
-    appletFirebaseConfig.storageBucket ||
-    '',
-  messagingSenderId:
-    (import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '').trim() ||
-    appletFirebaseConfig.messagingSenderId ||
-    '',
-  measurementId: appletFirebaseConfig.measurementId || '',
-  oAuthClientId: appletFirebaseConfig.oAuthClientId || '',
-  recaptchaSiteKey: appletFirebaseConfig.recaptchaSiteKey || '',
+    import.meta.env.VITE_FIREBASE_STORAGE_BUCKET || 'qweee3-cafb0.firebasestorage.app',
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID || '592258464323',
+  appId: import.meta.env.VITE_FIREBASE_APP_ID || '1:592258464323:web:aa1cdc23cce89ca29172f6',
 };
 
-export const firebaseConfig = resolvedFirebaseConfig;
-export const app: FirebaseApp = initializeApp(resolvedFirebaseConfig);
-export const db: Firestore = resolvedFirebaseConfig.firestoreDatabaseId
-  ? getFirestore(app, resolvedFirebaseConfig.firestoreDatabaseId)
-  : getFirestore(app);
-export const auth: Auth = getAuth(app);
+export const FIREBASE_PROJECT_ID = MANUAL_FIREBASE_CONFIG.projectId;
+export const FIREBASE_DATABASE_ID =
+  (import.meta.env.VITE_FIREBASE_DATABASE_ID || '').trim() || '(default)';
+
+const app = getApps().length > 0 ? getApp() : initializeApp(MANUAL_FIREBASE_CONFIG);
+
+function createFirestoreInstance(): Firestore {
+  const customDbId = (import.meta.env.VITE_FIREBASE_DATABASE_ID || '').trim();
+  try {
+    return customDbId && customDbId !== '(default)'
+      ? initializeFirestore(
+          app,
+          {
+            localCache: persistentLocalCache({
+              tabManager: persistentMultipleTabManager(),
+            }),
+          },
+          customDbId
+        )
+      : initializeFirestore(app, {
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
+        });
+  } catch {
+    return customDbId && customDbId !== '(default)'
+      ? getFirestore(app, customDbId)
+      : getFirestore(app);
+  }
+}
+
+export const db: Firestore = createFirestoreInstance();
+export const auth = getAuth(app);
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 export enum OperationType {
   CREATE = 'create',
@@ -122,129 +118,89 @@ export function handleFirestoreError(
   throw new Error(JSON.stringify(errInfo));
 }
 
-export type FirebaseConnectionState = 'connecting' | 'connected' | 'offline' | 'error';
-
-export interface FirebaseStatusSnapshot {
-  state: FirebaseConnectionState;
+export interface FirebaseConnectionStatus {
+  state: 'checking' | 'connected' | 'permission_denied' | 'offline' | 'error';
   projectId: string;
   databaseId: string;
-  lastError?: string;
-  checkedAt: number;
+  message: string;
+  lastCheckedAt: string;
 }
 
-let currentStatus: FirebaseStatusSnapshot = {
-  state: 'connecting',
-  projectId: resolvedFirebaseConfig.projectId,
-  databaseId: resolvedFirebaseConfig.firestoreDatabaseId || '(default)',
-  checkedAt: Date.now(),
-};
-
-const statusListeners = new Set<(status: FirebaseStatusSnapshot) => void>();
-
-function updateFirebaseStatus(patch: Partial<FirebaseStatusSnapshot>): void {
-  currentStatus = {
-    ...currentStatus,
-    ...patch,
-    checkedAt: Date.now(),
-  };
-  statusListeners.forEach((cb) => {
-    try {
-      cb(currentStatus);
-    } catch {
-      // ignore listener failures
-    }
-  });
-}
-
-export function getFirebaseStatus(): FirebaseStatusSnapshot {
-  return currentStatus;
-}
-
-export function subscribeToFirebaseStatus(
-  cb: (status: FirebaseStatusSnapshot) => void
-): () => void {
-  statusListeners.add(cb);
-  cb(currentStatus);
-  return () => {
-    statusListeners.delete(cb);
-  };
-}
-
-export async function testConnection(): Promise<FirebaseStatusSnapshot> {
+export async function testConnection(): Promise<FirebaseConnectionStatus> {
+  const checkedAt = new Date().toISOString();
   try {
     await getDocFromServer(doc(db, 'test', 'connection'));
-    updateFirebaseStatus({ state: 'connected', lastError: undefined });
+    return {
+      state: 'connected',
+      projectId: FIREBASE_PROJECT_ID,
+      databaseId: FIREBASE_DATABASE_ID,
+      message: `متصل بقاعدة بيانات Firestore لمشروع ${FIREBASE_PROJECT_ID}`,
+      lastCheckedAt: checkedAt,
+    };
   } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    if (message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
-      updateFirebaseStatus({
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    const lower = rawMsg.toLowerCase();
+
+    if (lower.includes('the client is offline') || lower.includes('unavailable')) {
+      console.error('Please check your Firebase configuration.', rawMsg);
+      return {
         state: 'offline',
-        lastError: 'Please check your Firebase configuration.',
-      });
-    } else if (message.toLowerCase().includes('permission')) {
-      // Server responded (online), rules rejected test doc
-      updateFirebaseStatus({ state: 'connected', lastError: undefined });
-    } else {
-      updateFirebaseStatus({ state: 'error', lastError: message });
+        projectId: FIREBASE_PROJECT_ID,
+        databaseId: FIREBASE_DATABASE_ID,
+        message: 'تعذر الوصول إلى خادم Firestore حالياً (تأكد من تفعيل Firestore Database في مشروع qweee3-cafb0).',
+        lastCheckedAt: checkedAt,
+      };
     }
+
+    if (lower.includes('permission') || lower.includes('insufficient')) {
+      // Firestore server responded, meaning the project and database exist,
+      // and rules simply block unauthenticated read on test/connection.
+      return {
+        state: 'connected',
+        projectId: FIREBASE_PROJECT_ID,
+        databaseId: FIREBASE_DATABASE_ID,
+        message: `تم الوصول إلى خادم Firestore لمشروع ${FIREBASE_PROJECT_ID} (محمي بقواعد الأمان).`,
+        lastCheckedAt: checkedAt,
+      };
+    }
+
+    return {
+      state: 'error',
+      projectId: FIREBASE_PROJECT_ID,
+      databaseId: FIREBASE_DATABASE_ID,
+      message: rawMsg,
+      lastCheckedAt: checkedAt,
+    };
   }
-  return currentStatus;
 }
 
-void testConnection();
-
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
-
-export async function signInWithGoogle(): Promise<FirebaseUser> {
-  const credential = await signInWithPopup(auth, googleProvider);
-  return credential.user;
+export async function signInWithGooglePopup(): Promise<FirebaseUser> {
+  const cred = await signInWithPopup(auth, googleProvider);
+  return cred.user;
 }
 
-export async function registerWithFirebaseEmail(
+export async function signInFirebaseEmail(
   email: string,
   password: string
 ): Promise<FirebaseUser> {
-  const credential = await createUserWithEmailAndPassword(auth, email.trim(), password);
-  if (credential.user && !credential.user.emailVerified) {
-    void sendEmailVerification(credential.user).catch(() => {
-      // ignore optional verification email failure
-    });
-  }
-  return credential.user;
+  const cred = await signInWithEmailAndPassword(auth, email, password);
+  return cred.user;
 }
 
-export async function signInWithFirebaseEmail(
+export async function registerFirebaseEmail(
   email: string,
-  password: string
+  password: string,
+  displayName?: string
 ): Promise<FirebaseUser> {
-  const credential = await signInWithEmailAndPassword(auth, email.trim(), password);
-  return credential.user;
+  const cred = await createUserWithEmailAndPassword(auth, email, password);
+  if (displayName && cred.user) {
+    await updateProfile(cred.user, { displayName: displayName.slice(0, 80) }).catch(() => {});
+  }
+  return cred.user;
 }
 
 export async function signOutFirebase(): Promise<void> {
-  await signOut(auth);
+  await firebaseSignOut(auth);
 }
 
-export function subscribeToFirebaseAuth(
-  cb: (user: FirebaseUser | null) => void
-): () => void {
-  return onAuthStateChanged(auth, cb);
-}
-
-export const BOOTSTRAPPED_ADMIN_EMAILS = new Set(
-  [
-    'aegy238@gmail.com',
-    'dbehswvxdsbsn@gmail.com',
-    'hhsiggidfhkgogfc@gmail.com',
-    (import.meta.env.VITE_ADMIN_EMAIL || '').trim().toLowerCase(),
-  ].filter(Boolean)
-);
-
-export function isVerifiedFirebaseAdmin(user: FirebaseUser | null | undefined): boolean {
-  if (!user || !user.email || !user.emailVerified) return false;
-  return BOOTSTRAPPED_ADMIN_EMAILS.has(user.email.trim().toLowerCase());
-}
-
-export type { FirebaseUser };
+export { onAuthStateChanged, type FirebaseUser };

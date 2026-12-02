@@ -1,24 +1,19 @@
 import {
   collection,
-  deleteDoc,
   doc,
-  getDoc,
-  limit,
+  setDoc,
+  deleteDoc,
   onSnapshot,
   query,
-  setDoc,
-  updateDoc,
-  where,
-  Unsubscribe,
+  orderBy,
+  limit,
+  getDocs,
+  serverTimestamp,
+  writeBatch,
+  type Unsubscribe,
 } from 'firebase/firestore';
-import {
-  db,
-  FirebaseUser,
-  handleFirestoreError,
-  isVerifiedFirebaseAdmin,
-  OperationType,
-} from './firebase';
-import {
+import { db, handleFirestoreError, OperationType } from './firebase';
+import type {
   Agency,
   AgoraVoiceConfig,
   GiftItem,
@@ -34,1064 +29,1101 @@ import {
   VoiceRoom,
 } from '../types';
 
-const ID_REGEX = /^[a-zA-Z0-9_-]+$/;
+export interface OwnedStoreItemRecordLite {
+  itemId: string;
+  purchasedAt: string;
+  expiresAt: string;
+}
 
-function safeId(raw: string, fallbackPrefix = 'doc'): string {
+const VALID_ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function sanitizeId(raw: string, fallbackPrefix: string): string {
   const cleaned = String(raw || '')
     .trim()
     .replace(/[^a-zA-Z0-9_-]/g, '_')
     .slice(0, 128);
-  if (cleaned && ID_REGEX.test(cleaned)) return cleaned;
-  return `${fallbackPrefix}_${Date.now()}`.slice(0, 128);
+  return VALID_ID_REGEX.test(cleaned)
+    ? cleaned
+    : `${fallbackPrefix}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function clampStr(val: unknown, maxLen: number, fallback = ''): string {
+function clampString(val: unknown, maxLen: number, fallback = ''): string {
   if (typeof val !== 'string') return fallback;
   return val.trim().slice(0, maxLen);
 }
 
-function clampNum(val: unknown, min: number, max: number, fallback: number): number {
-  const n = typeof val === 'number' ? val : Number(val);
-  if (!Number.isFinite(n)) return fallback;
-  return Math.min(max, Math.max(min, n));
+function clampNumber(val: unknown, min: number, max: number, fallback = 0): number {
+  const num = typeof val === 'number' ? val : Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.min(max, Math.max(min, num));
 }
 
-function sanitizeOptionalUrl(val: unknown, maxLen = 2048): string | undefined {
-  if (typeof val !== 'string') return undefined;
-  const trimmed = val.trim().slice(0, maxLen);
-  return trimmed.length > 0 ? trimmed : undefined;
-}
-
-function stripUndefined<T extends Record<string, unknown>>(obj: T): T {
-  const result: Record<string, unknown> = {};
+function stripUndefined<T extends Record<string, unknown>>(obj: T): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(obj)) {
-    if (v !== undefined) {
-      result[k] = v;
-    }
-  }
-  return result as T;
-}
-
-function buildPublicProfilePayload(user: User) {
-  return stripUndefined({
-    id: safeId(user.id, 'user'),
-    userCode: clampStr(user.userCode, 32, '1000001') || '1000001',
-    username: clampStr(user.username, 64, 'voice_user') || 'voice_user',
-    displayName: clampStr(user.displayName, 60, 'مستخدم صوتي') || 'مستخدم صوتي',
-    avatar: clampStr(user.avatar, 4096),
-    country: clampStr(user.country, 64, 'السعودية'),
-    countryFlag: clampStr(user.countryFlag, 16, '🇸🇦'),
-    level: clampNum(user.level, 1, 200, 1),
-    vipLevel: clampNum(user.vipLevel, 0, 15, 0),
-    activeFrameId: clampStr(user.activeFrameId, 128),
-    activeEntranceId: clampStr(user.activeEntranceId, 128),
-    activeBadgeId: clampStr(user.activeBadgeId, 128),
-    activeBubbleId: clampStr(user.activeBubbleId, 128),
-    online: Boolean(user.online),
-    updatedAt: new Date().toISOString().slice(0, 40),
-  });
-}
-
-function buildUserAccountPayload(user: User, email?: string, isNewSignup = false) {
-  return stripUndefined({
-    id: safeId(user.id, 'user'),
-    userCode: clampStr(user.userCode, 32, '1000001') || '1000001',
-    username: clampStr(user.username, 64, 'voice_user') || 'voice_user',
-    displayName: clampStr(user.displayName, 60, 'مستخدم صوتي') || 'مستخدم صوتي',
-    ...(email ? { email: clampStr(email, 180) } : {}),
-    avatar: clampStr(user.avatar, 4096),
-    coverImage: clampStr(user.coverImage, 2048),
-    bio: clampStr(user.bio, 300),
-    age: clampNum(user.age ?? 22, 13, 120, 22),
-    gender: user.gender === 'female' ? 'female' : 'male',
-    level: isNewSignup ? 1 : clampNum(user.level, 1, 200, 1),
-    vipLevel: isNewSignup ? 0 : clampNum(user.vipLevel, 0, 15, 0),
-    coins: isNewSignup ? 5000 : clampNum(user.coins, 0, 1_000_000_000, 5000),
-    diamonds: isNewSignup ? 0 : clampNum(user.diamonds, 0, 1_000_000_000, 0),
-    country: clampStr(user.country, 64, 'السعودية'),
-    countryFlag: clampStr(user.countryFlag, 16, '🇸🇦'),
-    followersCount: clampNum(user.followersCount ?? 0, 0, 100_000_000, 0),
-    followingCount: clampNum(user.followingCount ?? 0, 0, 100_000_000, 0),
-    friendsCount: clampNum(user.friendsCount ?? 0, 0, 100_000_000, 0),
-    likesCount: clampNum(user.likesCount ?? 0, 0, 100_000_000, 0),
-    visitorsCount: clampNum(user.visitorsCount ?? 0, 0, 100_000_000, 0),
-    activeFrameId: clampStr(user.activeFrameId, 128),
-    activeEntranceId: clampStr(user.activeEntranceId, 128),
-    activeBadgeId: clampStr(user.activeBadgeId, 128),
-    activeBubbleId: clampStr(user.activeBubbleId, 128),
-    role: 'user',
-    isMuted: false,
-    isBanned: false,
-    online: true,
-    createdAt: clampStr(user.createdAt, 40, new Date().toISOString().slice(0, 10)),
-    updatedAt: new Date().toISOString().slice(0, 40),
-  });
-}
-
-export async function ensureFirebaseUserDocs(
-  firebaseUser: FirebaseUser,
-  defaultProfile: User
-): Promise<User> {
-  const uid = safeId(firebaseUser.uid, 'user');
-  const userPath = `users/${uid}`;
-  const publicPath = `public_profiles/${uid}`;
-
-  let existingData: Record<string, unknown> | null = null;
-  try {
-    const snap = await getDoc(doc(db, 'users', uid));
-    if (snap.exists()) {
-      existingData = snap.data() as Record<string, unknown>;
-    }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.GET, userPath);
-  }
-
-  if (existingData) {
-    const mergedUser: User = {
-      ...defaultProfile,
-      ...(existingData as Partial<User>),
-      id: uid,
-      online: true,
-    };
-    try {
-      await setDoc(doc(db, 'public_profiles', uid), buildPublicProfilePayload(mergedUser), {
-        merge: true,
-      });
-    } catch (error) {
-      handleFirestoreError(error, OperationType.WRITE, publicPath);
-    }
-    return mergedUser;
-  }
-
-  const freshUser: User = {
-    ...defaultProfile,
-    id: uid,
-    level: 1,
-    vipLevel: 0,
-    coins: 5000,
-    diamonds: 0,
-    isMuted: false,
-    isBanned: false,
-    online: true,
-  };
-
-  try {
-    await setDoc(
-      doc(db, 'users', uid),
-      buildUserAccountPayload(freshUser, firebaseUser.email || undefined, true)
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, userPath);
-  }
-
-  try {
-    await setDoc(doc(db, 'public_profiles', uid), buildPublicProfilePayload(freshUser));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, publicPath);
-  }
-
-  return freshUser;
-}
-
-export async function syncOwnProfileToFirestore(
-  uid: string,
-  updates: Partial<User>
-): Promise<void> {
-  const cleanUid = safeId(uid, 'user');
-  const nowIso = new Date().toISOString().slice(0, 40);
-  const userPath = `users/${cleanUid}`;
-  const publicPath = `public_profiles/${cleanUid}`;
-
-  const profilePatch: Record<string, unknown> = { updatedAt: nowIso };
-  if (typeof updates.displayName === 'string' && updates.displayName.trim()) {
-    profilePatch.displayName = clampStr(updates.displayName, 60);
-  }
-  if (typeof updates.avatar === 'string') profilePatch.avatar = clampStr(updates.avatar, 4096);
-  if (typeof updates.coverImage === 'string') {
-    profilePatch.coverImage = clampStr(updates.coverImage, 2048);
-  }
-  if (typeof updates.bio === 'string') profilePatch.bio = clampStr(updates.bio, 300);
-  if (typeof updates.country === 'string') profilePatch.country = clampStr(updates.country, 64);
-  if (typeof updates.countryFlag === 'string') {
-    profilePatch.countryFlag = clampStr(updates.countryFlag, 16);
-  }
-  if (typeof updates.age === 'number') profilePatch.age = clampNum(updates.age, 13, 120, 22);
-  if (updates.gender === 'male' || updates.gender === 'female') {
-    profilePatch.gender = updates.gender;
-  }
-
-  if (Object.keys(profilePatch).length > 1) {
-    try {
-      await updateDoc(doc(db, 'users', cleanUid), profilePatch);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, userPath);
-    }
-
-    const publicPatch = stripUndefined({
-      ...(profilePatch.displayName ? { displayName: profilePatch.displayName } : {}),
-      ...(profilePatch.avatar !== undefined ? { avatar: profilePatch.avatar } : {}),
-      ...(profilePatch.country ? { country: profilePatch.country } : {}),
-      ...(profilePatch.countryFlag ? { countryFlag: profilePatch.countryFlag } : {}),
-      updatedAt: nowIso,
-    });
-    if (Object.keys(publicPatch).length > 1) {
-      try {
-        await updateDoc(doc(db, 'public_profiles', cleanUid), publicPatch);
-      } catch (error) {
-        handleFirestoreError(error, OperationType.UPDATE, publicPath);
+    if (v === undefined) continue;
+    if (Array.isArray(v)) {
+      out[k] = v.map((item) =>
+        item && typeof item === 'object' && !Array.isArray(item)
+          ? stripUndefined(item as Record<string, unknown>)
+          : item
+      );
+    } else if (v && typeof v === 'object' && !(v instanceof Date) && !('isEqual' in v)) {
+      // Preserve Firestore FieldValue sentinels (like serverTimestamp())
+      if (Object.getPrototypeOf(v) !== Object.prototype) {
+        out[k] = v;
+      } else {
+        out[k] = stripUndefined(v as Record<string, unknown>);
       }
+    } else {
+      out[k] = v;
     }
   }
+  return out;
 }
 
-export async function syncCosmeticsEquipToFirestore(
-  uid: string,
-  patch: {
-    activeFrameId?: string;
-    activeEntranceId?: string;
-    activeBadgeId?: string;
-    activeBubbleId?: string;
-  }
-): Promise<void> {
-  const cleanUid = safeId(uid, 'user');
-  const nowIso = new Date().toISOString().slice(0, 40);
-  const payload = stripUndefined({
-    ...(patch.activeFrameId !== undefined
-      ? { activeFrameId: clampStr(patch.activeFrameId, 128) }
-      : {}),
-    ...(patch.activeEntranceId !== undefined
-      ? { activeEntranceId: clampStr(patch.activeEntranceId, 128) }
-      : {}),
-    ...(patch.activeBadgeId !== undefined
-      ? { activeBadgeId: clampStr(patch.activeBadgeId, 128) }
-      : {}),
-    ...(patch.activeBubbleId !== undefined
-      ? { activeBubbleId: clampStr(patch.activeBubbleId, 128) }
-      : {}),
-    updatedAt: nowIso,
-  });
-
-  if (Object.keys(payload).length <= 1) return;
-
+function logAndSwallow(error: unknown, op: OperationType, path: string): void {
   try {
-    await updateDoc(doc(db, 'users', cleanUid), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `users/${cleanUid}`);
-  }
-  try {
-    await updateDoc(doc(db, 'public_profiles', cleanUid), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `public_profiles/${cleanUid}`);
+    handleFirestoreError(error, op, path);
+  } catch {
+    // Error is already logged in structured JSON format by handleFirestoreError.
+    // Swallowed here so background cloud sync never crashes live UI interactions.
   }
 }
 
-export async function recordInventoryPurchaseToFirestore(
-  uid: string,
-  record: { itemId: string; purchasedAt: string; expiresAt: string }
-): Promise<void> {
-  const cleanUid = safeId(uid, 'user');
-  const cleanItemId = safeId(record.itemId, 'item');
-  const path = `users/${cleanUid}/inventory/${cleanItemId}`;
-  const payload = {
-    id: cleanItemId,
-    userId: cleanUid,
-    itemId: cleanItemId,
-    purchasedAt: clampStr(record.purchasedAt, 40, new Date().toISOString()),
-    expiresAt: clampStr(record.expiresAt, 40, new Date().toISOString()),
-  };
-  try {
-    await setDoc(doc(db, 'users', cleanUid, 'inventory', cleanItemId), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
+// ============================================================================
+// Payload Sanitizers (Synchronized with firebase-blueprint.json & firestore.rules)
+// ============================================================================
 
-export async function syncWalletToFirestore(
-  uid: string,
-  wallet: { coins?: number; diamonds?: number; level?: number; vipLevel?: number }
-): Promise<void> {
-  const cleanUid = safeId(uid, 'user');
-  const nowIso = new Date().toISOString().slice(0, 40);
-  const payload = stripUndefined({
-    ...(typeof wallet.coins === 'number'
-      ? { coins: clampNum(wallet.coins, 0, 1_000_000_000, 0) }
-      : {}),
-    ...(typeof wallet.diamonds === 'number'
-      ? { diamonds: clampNum(wallet.diamonds, 0, 1_000_000_000, 0) }
-      : {}),
-    ...(typeof wallet.level === 'number' ? { level: clampNum(wallet.level, 1, 200, 1) } : {}),
-    ...(typeof wallet.vipLevel === 'number'
-      ? { vipLevel: clampNum(wallet.vipLevel, 0, 15, 0) }
-      : {}),
-    updatedAt: nowIso,
-  });
-
-  if (Object.keys(payload).length <= 1) return;
-
-  try {
-    await updateDoc(doc(db, 'users', cleanUid), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `users/${cleanUid}`);
-  }
-
-  const publicWallet = stripUndefined({
-    ...(payload.level !== undefined ? { level: payload.level } : {}),
-    ...(payload.vipLevel !== undefined ? { vipLevel: payload.vipLevel } : {}),
-    updatedAt: nowIso,
-  });
-  if (Object.keys(publicWallet).length > 1) {
-    try {
-      await updateDoc(doc(db, 'public_profiles', cleanUid), publicWallet);
-    } catch (error) {
-      handleFirestoreError(error, OperationType.UPDATE, `public_profiles/${cleanUid}`);
-    }
-  }
-}
-
-export async function syncAdminUserPatchToFirestore(
-  targetUser: User,
-  patch: Partial<User>
-): Promise<void> {
-  const cleanUid = safeId(targetUser.id, 'user');
-  const nowIso = new Date().toISOString().slice(0, 40);
-  const merged = { ...targetUser, ...patch };
-  try {
-    await setDoc(doc(db, 'users', cleanUid), buildUserAccountPayload(merged), { merge: true });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `users/${cleanUid}`);
-  }
-  try {
-    await setDoc(
-      doc(db, 'public_profiles', cleanUid),
-      { ...buildPublicProfilePayload(merged), updatedAt: nowIso },
-      { merge: true }
-    );
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `public_profiles/${cleanUid}`);
-  }
-}
-
-export async function publishGiftToFirestore(gift: GiftItem): Promise<void> {
-  const id = safeId(gift.id, 'gift');
-  const path = `gifts/${id}`;
-  const payload = stripUndefined({
+export function sanitizeGiftPayload(gift: GiftItem): Record<string, unknown> {
+  const id = sanitizeId(gift.id, 'gift');
+  return stripUndefined({
     id,
-    name: clampStr(gift.name, 80, 'Gift') || 'Gift',
-    nameAr: clampStr(gift.nameAr, 80, 'هدية') || 'هدية',
-    category: gift.category || 'classic',
-    coinPrice: clampNum(gift.coinPrice, 1, 1_000_000_000, 10),
-    diamondReward: clampNum(gift.diamondReward, 0, 1_000_000_000, 5),
-    icon: clampStr(gift.icon, 32, '🎁') || '🎁',
-    imageUrl: sanitizeOptionalUrl(gift.imageUrl),
-    videoUrl: sanitizeOptionalUrl(gift.videoUrl),
-    soundUrl: sanitizeOptionalUrl(gift.soundUrl),
+    name: clampString(gift.name || gift.nameAr, 120, 'Gift'),
+    nameAr: clampString(gift.nameAr || gift.name, 120, 'هدية'),
+    category: clampString(gift.category, 32, 'luxury'),
+    coinPrice: clampNumber(gift.coinPrice, 1, 1000000000, 100),
+    diamondReward: clampNumber(gift.diamondReward, 0, 1000000000, 50),
+    icon: clampString(gift.icon, 32, '🎁'),
+    imageUrl: clampString(gift.imageUrl || '', 2048),
+    videoUrl: clampString(gift.videoUrl || '', 2048),
+    soundUrl: clampString(gift.soundUrl || '', 2048),
     effectDurationSec:
-      typeof gift.effectDurationSec === 'number'
-        ? clampNum(gift.effectDurationSec, 1, 120, 5)
+      typeof gift.effectDurationSec === 'number' && Number.isFinite(gift.effectDurationSec)
+        ? clampNumber(gift.effectDurationSec, 1, 120, 5)
         : undefined,
-    accentColor: clampStr(gift.accentColor, 64, '#f59e0b'),
-    animationType: gift.animationType || 'particle',
-    soundEffect: gift.soundEffect || 'chime',
+    accentColor: clampString(gift.accentColor, 32, '#f59e0b'),
+    animationType: clampString(gift.animationType, 32, 'svga'),
+    soundEffect: clampString(gift.soundEffect, 32, 'fanfare'),
     vipMinLevel:
-      typeof gift.vipMinLevel === 'number' ? clampNum(gift.vipMinLevel, 0, 15, 0) : undefined,
+      typeof gift.vipMinLevel === 'number' ? clampNumber(gift.vipMinLevel, 0, 15, 0) : 0,
     isLucky: Boolean(gift.isLucky),
     isStarterDefault: Boolean(gift.isStarterDefault),
-    descriptionAr: clampStr(gift.descriptionAr, 240),
-    updatedAt: new Date().toISOString().slice(0, 40),
+    descriptionAr: clampString(gift.descriptionAr, 400, ''),
+    updatedAt: clampString(gift.updatedAt || new Date().toISOString(), 64),
+    serverUpdatedAt: serverTimestamp(),
   });
+}
+
+export function sanitizeStoreItemPayload(item: StoreItem): Record<string, unknown> {
+  const id = sanitizeId(item.id, 'store');
+  return stripUndefined({
+    id,
+    type: clampString(item.type, 24, 'entrance'),
+    nameAr: clampString(item.nameAr || item.nameEn, 120, 'عنصر متجر'),
+    nameEn: clampString(item.nameEn || item.nameAr, 120, 'Store Item'),
+    priceCoins: clampNumber(item.priceCoins, 0, 1000000000, 1000),
+    durationDays: clampNumber(item.durationDays, 1, 3650, 30),
+    previewUrl: clampString(item.previewUrl || '', 2048),
+    videoUrl: clampString(item.videoUrl || '', 2048),
+    effectDurationSec:
+      typeof item.effectDurationSec === 'number' && Number.isFinite(item.effectDurationSec)
+        ? clampNumber(item.effectDurationSec, 1, 120, 6)
+        : undefined,
+    previewGradient: clampString(item.previewGradient, 160, 'from-amber-400 to-orange-500'),
+    icon: clampString(item.icon, 32, '✨'),
+    vipLevelReq:
+      typeof item.vipLevelReq === 'number' ? clampNumber(item.vipLevelReq, 0, 15, 0) : 0,
+    descriptionAr: clampString(item.descriptionAr, 400, ''),
+    updatedAt: clampString(item.updatedAt || new Date().toISOString(), 64),
+    serverUpdatedAt: serverTimestamp(),
+  });
+}
+
+export function sanitizeRoomBackgroundPayload(bg: RoomBackground): Record<string, unknown> {
+  const id = sanitizeId(bg.id, 'roombg');
+  return stripUndefined({
+    id,
+    nameAr: clampString(bg.nameAr, 120, 'خلفية غرفة'),
+    imageUrl: clampString(bg.imageUrl, 2048, ''),
+    createdAt: clampString(bg.createdAt || new Date().toISOString().slice(0, 10), 64),
+    updatedAt: clampString(bg.updatedAt || new Date().toISOString(), 64),
+    serverUpdatedAt: serverTimestamp(),
+  });
+}
+
+export function sanitizeUserPayload(user: User): Record<string, unknown> {
+  const id = sanitizeId(user.id, 'user');
+  return stripUndefined({
+    id,
+    userCode: clampString(user.userCode, 32, '1000000'),
+    username: clampString(user.username, 80, id),
+    displayName: clampString(user.displayName, 80, 'مستخدم صوتي'),
+    avatar: clampString(user.avatar, 4096, ''),
+    coverImage: clampString(user.coverImage, 2048, ''),
+    bio: clampString(user.bio, 400, ''),
+    age: typeof user.age === 'number' ? clampNumber(user.age, 13, 99, 22) : 22,
+    gender: user.gender === 'female' ? 'female' : 'male',
+    level: clampNumber(user.level, 1, 200, 1),
+    vipLevel: clampNumber(user.vipLevel, 0, 15, 0),
+    coins: clampNumber(user.coins, 0, 100000000000, 0),
+    diamonds: clampNumber(user.diamonds, 0, 100000000000, 0),
+    country: clampString(user.country, 64, 'السعودية'),
+    countryFlag: clampString(user.countryFlag, 16, '🇸🇦'),
+    followersCount: clampNumber(user.followersCount, 0, 100000000, 0),
+    followingCount: clampNumber(user.followingCount, 0, 100000000, 0),
+    friendsCount: clampNumber(user.friendsCount, 0, 100000000, 0),
+    likesCount: clampNumber(user.likesCount ?? 0, 0, 100000000, 0),
+    visitorsCount: clampNumber(user.visitorsCount ?? 0, 0, 100000000, 0),
+    agencyId: clampString(user.agencyId || '', 128),
+    agencyName: clampString(user.agencyName || '', 120),
+    agencyRole: clampString(user.agencyRole || 'none', 24, 'none'),
+    activeFrameId: clampString(user.activeFrameId || '', 128),
+    activeEntranceId: clampString(user.activeEntranceId || '', 128),
+    activeBadgeId: clampString(user.activeBadgeId || '', 128),
+    activeBubbleId: clampString(user.activeBubbleId || '', 128),
+    isMuted: Boolean(user.isMuted),
+    isBanned: Boolean(user.isBanned),
+    online: Boolean(user.online),
+    createdAt: clampString(user.createdAt || new Date().toISOString().slice(0, 10), 64),
+    updatedAt: new Date().toISOString(),
+    serverUpdatedAt: serverTimestamp(),
+  });
+}
+
+export function sanitizeRoomPayload(room: VoiceRoom): Record<string, unknown> {
+  const id = sanitizeId(room.id, 'room');
+  const seats = Array.isArray(room.seats)
+    ? room.seats.slice(0, 24).map((s, idx) =>
+        stripUndefined({
+          index: clampNumber(s?.index ?? idx, 0, 23, idx),
+          userId: s?.userId ? clampString(s.userId, 128) : null,
+          userName: s?.userName ? clampString(s.userName, 80) : undefined,
+          userAvatar: s?.userAvatar ? clampString(s.userAvatar, 4096) : undefined,
+          vipLevel: typeof s?.vipLevel === 'number' ? clampNumber(s.vipLevel, 0, 15, 0) : undefined,
+          level: typeof s?.level === 'number' ? clampNumber(s.level, 0, 200, 1) : undefined,
+          activeFrameId: s?.activeFrameId ? clampString(s.activeFrameId, 128) : undefined,
+          heartPoints: clampNumber(s?.heartPoints ?? 0, 0, 100000000000, 0),
+          isMuted: Boolean(s?.isMuted),
+          isLocked: Boolean(s?.isLocked),
+          isReserved: Boolean(s?.isReserved),
+          reservedForName: s?.reservedForName ? clampString(s.reservedForName, 80) : undefined,
+          isSpeaking: Boolean(s?.isSpeaking),
+          audioLevel: clampNumber(s?.audioLevel ?? 0, 0, 100, 0),
+        })
+      )
+    : [];
+
+  return stripUndefined({
+    id,
+    roomNo: clampString(room.roomNo, 32, '1000'),
+    title: clampString(room.title, 120, 'غرفة صوتية'),
+    description: clampString(room.description, 400, ''),
+    coverImage: clampString(room.coverImage, 2048, ''),
+    backgroundId: clampString(room.backgroundId || '', 128),
+    backgroundUrl: clampString(room.backgroundUrl || '', 2048),
+    category: clampString(room.category, 32, 'chat'),
+    type: clampString(room.type, 24, 'public'),
+    password: clampString(room.password || '', 64),
+    ownerId: clampString(room.ownerId, 128, 'user_current'),
+    ownerName: clampString(room.ownerName, 80, 'المالك'),
+    ownerAvatar: clampString(room.ownerAvatar, 4096, ''),
+    seatCount: clampNumber(room.seatCount, 4, 24, 8),
+    seats,
+    moderators: Array.isArray(room.moderators)
+      ? room.moderators.slice(0, 50).map((m) => clampString(m, 128))
+      : [],
+    bannedUserIds: Array.isArray(room.bannedUserIds)
+      ? room.bannedUserIds.slice(0, 100).map((b) => clampString(b, 128))
+      : [],
+    onlineViewersCount: clampNumber(room.onlineViewersCount, 0, 1000000, 1),
+    totalDiamondsEarned: clampNumber(room.totalDiamondsEarned, 0, 100000000000, 0),
+    tags: Array.isArray(room.tags) ? room.tags.slice(0, 10).map((t) => clampString(t, 40)) : [],
+    currentMusicTrack: clampString(room.currentMusicTrack || '', 160),
+    isLocked: Boolean(room.isLocked),
+    announcement: clampString(room.announcement || '', 500),
+    updatedAt: new Date().toISOString(),
+    serverUpdatedAt: serverTimestamp(),
+  });
+}
+
+export function sanitizeTransactionPayload(tx: Transaction): Record<string, unknown> {
+  const id = sanitizeId(tx.id, 'tx');
+  return stripUndefined({
+    id,
+    userId: clampString(tx.userId, 128, 'user_current'),
+    userName: clampString(tx.userName, 80, 'مستخدم'),
+    type: clampString(tx.type, 40, 'gift_sent'),
+    coinsDelta: clampNumber(tx.coinsDelta, -100000000000, 100000000000, 0),
+    diamondsDelta: clampNumber(tx.diamondsDelta, -100000000000, 100000000000, 0),
+    details: clampString(tx.details, 500, ''),
+    timestamp: clampString(tx.timestamp, 64, new Date().toISOString().replace('T', ' ').slice(0, 16)),
+    status: clampString(tx.status, 24, 'completed'),
+    referenceId: clampString(tx.referenceId || '', 128),
+    createdAtMs: Date.now(),
+    serverCreatedAt: serverTimestamp(),
+  });
+}
+
+export function sanitizeAgencyPayload(agency: Agency): Record<string, unknown> {
+  const id = sanitizeId(agency.id, 'agency');
+  return stripUndefined({
+    id,
+    agencyNo: clampString(agency.agencyNo, 32, 'AG-100'),
+    name: clampString(agency.name, 120, 'وكالة'),
+    logo: clampString(agency.logo, 2048, ''),
+    ownerId: clampString(agency.ownerId, 128, ''),
+    ownerName: clampString(agency.ownerName, 80, ''),
+    hostCount: clampNumber(agency.hostCount, 0, 100000, 0),
+    activeHostsCount: clampNumber(agency.activeHostsCount, 0, 100000, 0),
+    totalDiamondsEarned: clampNumber(agency.totalDiamondsEarned, 0, 100000000000, 0),
+    netProfitsUSD: clampNumber(agency.netProfitsUSD, 0, 1000000000, 0),
+    commissionRate: clampNumber(agency.commissionRate, 0, 100, 20),
+    status: clampString(agency.status, 24, 'active'),
+    targetDiamondsMonthly: clampNumber(agency.targetDiamondsMonthly, 0, 100000000000, 0),
+    createdAt: clampString(agency.createdAt, 64, new Date().toISOString().slice(0, 10)),
+    serverUpdatedAt: serverTimestamp(),
+  });
+}
+
+export function sanitizeAgentPayload(agent: RechargeAgent): Record<string, unknown> {
+  const id = sanitizeId(agent.id, 'agent');
+  return stripUndefined({
+    id,
+    agentCode: clampString(agent.agentCode, 32, 'AGENT-100'),
+    name: clampString(agent.name, 120, 'وكيل شحن'),
+    phone: clampString(agent.phone, 40, ''),
+    avatar: clampString(agent.avatar, 2048, ''),
+    balanceCoins: clampNumber(agent.balanceCoins, 0, 100000000000, 0),
+    totalRechargedCoins: clampNumber(agent.totalRechargedCoins, 0, 100000000000, 0),
+    totalOperations: clampNumber(agent.totalOperations, 0, 100000000, 0),
+    commissionEarnedCoins: clampNumber(agent.commissionEarnedCoins, 0, 100000000000, 0),
+    commissionRate: clampNumber(agent.commissionRate, 0, 100, 5),
+    status: clampString(agent.status, 24, 'active'),
+    serverUpdatedAt: serverTimestamp(),
+  });
+}
+
+// ============================================================================
+// Write Operations (Gifts, Store, Backgrounds, Rooms, Messages, Users, Wallet)
+// ============================================================================
+
+export async function saveGiftToFirestore(gift: GiftItem): Promise<boolean> {
+  const id = sanitizeId(gift.id, 'gift');
+  const path = `gifts/${id}`;
   try {
-    await setDoc(doc(db, 'gifts', id), payload);
+    await setDoc(doc(db, 'gifts', id), sanitizeGiftPayload({ ...gift, id }), { merge: true });
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
   }
 }
 
-export async function deleteGiftFromFirestore(giftId: string): Promise<void> {
-  const id = safeId(giftId, 'gift');
+export async function deleteGiftFromFirestore(giftId: string): Promise<boolean> {
+  const id = sanitizeId(giftId, 'gift');
+  const path = `gifts/${id}`;
   try {
     await deleteDoc(doc(db, 'gifts', id));
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `gifts/${id}`);
+    logAndSwallow(error, OperationType.DELETE, path);
+    return false;
   }
 }
 
-export async function publishStoreItemToFirestore(item: StoreItem): Promise<void> {
-  const id = safeId(item.id, 'store');
-  const path = `store_items/${id}`;
-  const payload = stripUndefined({
-    id,
-    type: item.type || 'frame',
-    nameAr: clampStr(item.nameAr, 80, 'عنصر متجر') || 'عنصر متجر',
-    nameEn: clampStr(item.nameEn, 80, 'Store Item'),
-    priceCoins: clampNum(item.priceCoins, 0, 1_000_000_000, 1000),
-    durationDays: clampNum(item.durationDays, 1, 3650, 30),
-    previewUrl: clampStr(item.previewUrl, 2048),
-    videoUrl: sanitizeOptionalUrl(item.videoUrl),
-    effectDurationSec:
-      typeof item.effectDurationSec === 'number'
-        ? clampNum(item.effectDurationSec, 1, 120, 5)
-        : undefined,
-    previewGradient: clampStr(item.previewGradient, 120, 'from-amber-400 to-orange-500'),
-    icon: clampStr(item.icon, 32, '👑') || '👑',
-    vipLevelReq:
-      typeof item.vipLevelReq === 'number' ? clampNum(item.vipLevelReq, 0, 15, 0) : undefined,
-    descriptionAr: clampStr(item.descriptionAr, 240),
-    updatedAt: new Date().toISOString().slice(0, 40),
-  });
+export async function saveStoreItemToFirestore(item: StoreItem): Promise<boolean> {
+  const id = sanitizeId(item.id, 'store');
+  const path = `storeItems/${id}`;
   try {
-    await setDoc(doc(db, 'store_items', id), payload);
+    await setDoc(doc(db, 'storeItems', id), sanitizeStoreItemPayload({ ...item, id }), {
+      merge: true,
+    });
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
   }
 }
 
-export async function deleteStoreItemFromFirestore(itemId: string): Promise<void> {
-  const id = safeId(itemId, 'store');
+export async function deleteStoreItemFromFirestore(itemId: string): Promise<boolean> {
+  const id = sanitizeId(itemId, 'store');
+  const path = `storeItems/${id}`;
   try {
-    await deleteDoc(doc(db, 'store_items', id));
+    await deleteDoc(doc(db, 'storeItems', id));
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `store_items/${id}`);
+    logAndSwallow(error, OperationType.DELETE, path);
+    return false;
   }
 }
 
-export async function publishRoomBackgroundToFirestore(bg: RoomBackground): Promise<void> {
-  const id = safeId(bg.id, 'roombg');
-  const payload = stripUndefined({
-    id,
-    nameAr: clampStr(bg.nameAr, 80, 'خلفية غرفة') || 'خلفية غرفة',
-    imageUrl: clampStr(bg.imageUrl, 2048, 'https://images.unsplash.com/photo-1511671782779-c97d3d27a1d4'),
-    createdAt: clampStr(bg.createdAt, 40, new Date().toISOString().slice(0, 10)),
-    updatedAt: new Date().toISOString().slice(0, 40),
-  });
+export async function saveRoomBackgroundToFirestore(bg: RoomBackground): Promise<boolean> {
+  const id = sanitizeId(bg.id, 'roombg');
+  const path = `roomBackgrounds/${id}`;
   try {
-    await setDoc(doc(db, 'room_backgrounds', id), payload);
+    await setDoc(doc(db, 'roomBackgrounds', id), sanitizeRoomBackgroundPayload({ ...bg, id }), {
+      merge: true,
+    });
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `room_backgrounds/${id}`);
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
   }
 }
 
-export async function deleteRoomBackgroundFromFirestore(bgId: string): Promise<void> {
-  const id = safeId(bgId, 'roombg');
+export async function deleteRoomBackgroundFromFirestore(bgId: string): Promise<boolean> {
+  const id = sanitizeId(bgId, 'roombg');
+  const path = `roomBackgrounds/${id}`;
   try {
-    await deleteDoc(doc(db, 'room_backgrounds', id));
+    await deleteDoc(doc(db, 'roomBackgrounds', id));
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `room_backgrounds/${id}`);
+    logAndSwallow(error, OperationType.DELETE, path);
+    return false;
   }
 }
 
-export async function upsertRoomToFirestore(room: VoiceRoom): Promise<void> {
-  const id = safeId(room.id, 'room');
-  const sanitizedSeats = (room.seats || []).slice(0, 24).map((s, idx) =>
-    stripUndefined({
-      index: typeof s.index === 'number' ? s.index : idx,
-      userId: s.userId ? safeId(s.userId, 'u') : null,
-      userName: s.userName ? clampStr(s.userName, 60) : undefined,
-      userAvatar: s.userAvatar ? clampStr(s.userAvatar, 4096) : undefined,
-      vipLevel: typeof s.vipLevel === 'number' ? clampNum(s.vipLevel, 0, 15, 0) : undefined,
-      level: typeof s.level === 'number' ? clampNum(s.level, 0, 200, 1) : undefined,
-      activeFrameId: s.activeFrameId ? clampStr(s.activeFrameId, 128) : undefined,
-      heartPoints: typeof s.heartPoints === 'number' ? clampNum(s.heartPoints, 0, 1_000_000_000, 0) : 0,
-      isMuted: Boolean(s.isMuted),
-      isLocked: Boolean(s.isLocked),
-      isReserved: Boolean(s.isReserved),
-      reservedForName: s.reservedForName ? clampStr(s.reservedForName, 60) : undefined,
-      isSpeaking: Boolean(s.isSpeaking),
-      audioLevel: clampNum(s.audioLevel ?? 0, 0, 100, 0),
-    })
-  );
-
-  const payload = stripUndefined({
-    id,
-    roomNo: clampStr(room.roomNo, 24, '1001') || '1001',
-    title: clampStr(room.title, 80, 'غرفة صوتية') || 'غرفة صوتية',
-    description: clampStr(room.description, 240),
-    coverImage: clampStr(room.coverImage, 2048),
-    backgroundId: sanitizeOptionalUrl(room.backgroundId, 128),
-    backgroundUrl: sanitizeOptionalUrl(room.backgroundUrl, 2048),
-    category: room.category || 'chat',
-    type: room.type || 'public',
-    password: room.password !== undefined ? clampStr(room.password, 32) : undefined,
-    ownerId: safeId(room.ownerId, 'owner'),
-    ownerName: clampStr(room.ownerName, 60, 'مالك الغرفة') || 'مالك الغرفة',
-    ownerAvatar: clampStr(room.ownerAvatar, 4096),
-    seatCount: clampNum(room.seatCount, 4, 24, 8),
-    seats: sanitizedSeats,
-    moderators: (room.moderators || []).slice(0, 20).map((m) => clampStr(m, 128)),
-    bannedUserIds: (room.bannedUserIds || []).slice(0, 200).map((b) => clampStr(b, 128)),
-    onlineViewersCount: clampNum(room.onlineViewersCount, 0, 1_000_000, 1),
-    totalDiamondsEarned: clampNum(room.totalDiamondsEarned, 0, 1_000_000_000, 0),
-    tags: (room.tags || []).slice(0, 10).map((tag) => clampStr(tag, 40)),
-    currentMusicTrack: room.currentMusicTrack ? clampStr(room.currentMusicTrack, 120) : undefined,
-    isLocked: Boolean(room.isLocked),
-    announcement: room.announcement ? clampStr(room.announcement, 300) : undefined,
-    updatedAt: new Date().toISOString().slice(0, 40),
-  });
-
+export async function saveUserToFirestore(user: User): Promise<boolean> {
+  const id = sanitizeId(user.id, 'user');
+  const path = `users/${id}`;
   try {
-    await setDoc(doc(db, 'rooms', id), payload, { merge: true });
+    await setDoc(doc(db, 'users', id), sanitizeUserPayload({ ...user, id }), { merge: true });
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `rooms/${id}`);
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
   }
 }
 
-export async function deleteRoomFromFirestore(roomId: string): Promise<void> {
-  const id = safeId(roomId, 'room');
+export async function saveUserInventoryToFirestore(
+  userId: string,
+  payload: {
+    bagGifts?: Record<string, number>;
+    ownedStoreItems?: Record<string, OwnedStoreItemRecordLite>;
+  }
+): Promise<boolean> {
+  const id = sanitizeId(userId, 'user');
+  const path = `users/${id}/private/inventory`;
+  try {
+    await setDoc(
+      doc(db, 'users', id, 'private', 'inventory'),
+      stripUndefined({
+        userId: id,
+        ...(payload.bagGifts !== undefined ? { bagGifts: payload.bagGifts } : {}),
+        ...(payload.ownedStoreItems !== undefined
+          ? { ownedStoreItems: payload.ownedStoreItems }
+          : {}),
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function saveRoomToFirestore(room: VoiceRoom): Promise<boolean> {
+  const id = sanitizeId(room.id, 'room');
+  const path = `rooms/${id}`;
+  try {
+    await setDoc(doc(db, 'rooms', id), sanitizeRoomPayload({ ...room, id }), { merge: true });
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function deleteRoomFromFirestore(roomId: string): Promise<boolean> {
+  const id = sanitizeId(roomId, 'room');
+  const path = `rooms/${id}`;
   try {
     await deleteDoc(doc(db, 'rooms', id));
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `rooms/${id}`);
+    logAndSwallow(error, OperationType.DELETE, path);
+    return false;
   }
 }
 
-export async function sendRoomMessageToFirestore(
+export async function saveRoomMessageToFirestore(
   roomId: string,
   msg: RoomChatMessage
-): Promise<void> {
-  const cleanRoomId = safeId(roomId, 'room');
-  const cleanMsgId = safeId(msg.id, 'msg');
+): Promise<boolean> {
+  const cleanRoomId = sanitizeId(roomId, 'room');
+  const cleanMsgId = sanitizeId(msg.id, 'msg');
   const path = `rooms/${cleanRoomId}/messages/${cleanMsgId}`;
-
-  const payload = stripUndefined({
-    id: cleanMsgId,
-    roomId: cleanRoomId,
-    senderId: safeId(msg.senderId, 'user'),
-    senderName: clampStr(msg.senderName, 60, 'عضو') || 'عضو',
-    senderAvatar: clampStr(msg.senderAvatar, 4096),
-    vipLevel: clampNum(msg.vipLevel, 0, 15, 0),
-    level: clampNum(msg.level, 0, 200, 1),
-    text: msg.text ? clampStr(msg.text, 500) : undefined,
-    isSystem: Boolean(msg.isSystem),
-    giftData: msg.giftData
-      ? {
-          giftId: safeId(msg.giftData.giftId, 'gift'),
-          giftName: clampStr(msg.giftData.giftName, 80),
-          giftIcon: clampStr(msg.giftData.giftIcon, 32),
-          giftCount: clampNum(msg.giftData.giftCount, 1, 999999, 1),
-          targetUserName: clampStr(msg.giftData.targetUserName, 120),
-          totalCoins: clampNum(msg.giftData.totalCoins, 0, 1_000_000_000, 0),
-        }
-      : undefined,
-    timestamp: clampStr(msg.timestamp, 40, new Date().toLocaleTimeString()),
-    createdAt: Date.now(),
-  });
-
   try {
-    await setDoc(doc(db, 'rooms', cleanRoomId, 'messages', cleanMsgId), payload);
+    await setDoc(
+      doc(db, 'rooms', cleanRoomId, 'messages', cleanMsgId),
+      stripUndefined({
+        id: cleanMsgId,
+        roomId: cleanRoomId,
+        senderId: clampString(msg.senderId, 128, 'system'),
+        senderName: clampString(msg.senderName, 80, 'مستخدم'),
+        senderAvatar: clampString(msg.senderAvatar || '', 4096),
+        vipLevel: clampNumber(msg.vipLevel, 0, 15, 0),
+        level: clampNumber(msg.level, 0, 200, 1),
+        text: msg.text ? clampString(msg.text, 1000) : undefined,
+        isSystem: Boolean(msg.isSystem),
+        giftData: msg.giftData,
+        liveEvent: msg.liveEvent,
+        timestamp: clampString(msg.timestamp, 32, ''),
+        createdAtMs: Date.now(),
+        serverCreatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
   } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
+    logAndSwallow(error, OperationType.CREATE, path);
+    return false;
   }
 }
 
-export async function sendRoomLiveEventToFirestore(
+export async function publishRoomLiveEventToFirestore(
   roomId: string,
   event: RoomLiveEvent
-): Promise<void> {
-  const cleanRoomId = safeId(roomId, 'room');
-  const cleanEventId = safeId(event.id, 'ev');
-  const path = `rooms/${cleanRoomId}/live_events/${cleanEventId}`;
-
-  const payload = stripUndefined({
-    id: cleanEventId,
-    kind: event.kind,
-    roomId: cleanRoomId,
-    senderId: safeId(event.senderId, 'user'),
-    senderName: clampStr(event.senderName, 60, 'عضو') || 'عضو',
-    senderAvatar: event.senderAvatar ? clampStr(event.senderAvatar, 4096) : undefined,
-    senderVipLevel:
-      typeof event.senderVipLevel === 'number'
-        ? clampNum(event.senderVipLevel, 0, 15, 0)
-        : undefined,
-    senderLevel:
-      typeof event.senderLevel === 'number' ? clampNum(event.senderLevel, 0, 200, 1) : undefined,
-    createdAt: typeof event.createdAt === 'number' ? event.createdAt : Date.now(),
-    gift: event.gift
-      ? stripUndefined({
-          id: safeId(event.gift.id, 'gift'),
-          name: clampStr(event.gift.name, 80, 'Gift'),
-          nameAr: clampStr(event.gift.nameAr, 80, 'هدية'),
-          category: event.gift.category,
-          coinPrice: clampNum(event.gift.coinPrice, 1, 1_000_000_000, 1),
-          diamondReward: clampNum(event.gift.diamondReward, 0, 1_000_000_000, 0),
-          icon: clampStr(event.gift.icon, 32, '🎁'),
-          imageUrl: sanitizeOptionalUrl(event.gift.imageUrl),
-          videoUrl: sanitizeOptionalUrl(event.gift.videoUrl),
-          soundUrl: sanitizeOptionalUrl(event.gift.soundUrl),
-          effectDurationSec:
-            typeof event.gift.effectDurationSec === 'number'
-              ? clampNum(event.gift.effectDurationSec, 1, 120, 5)
-              : undefined,
-          accentColor: clampStr(event.gift.accentColor, 64, '#f59e0b'),
-          animationType: event.gift.animationType,
-          soundEffect: event.gift.soundEffect,
-          isLucky: Boolean(event.gift.isLucky),
-        })
-      : undefined,
-    targetSeats: Array.isArray(event.targetSeats) ? event.targetSeats.slice(0, 24) : undefined,
-    targetNames: event.targetNames ? clampStr(event.targetNames, 300) : undefined,
-    count: typeof event.count === 'number' ? clampNum(event.count, 1, 999999, 1) : undefined,
-    comboHits:
-      typeof event.comboHits === 'number' ? clampNum(event.comboHits, 1, 999999, 1) : undefined,
-    isLucky: event.isLucky,
-    luckyMultiplier: event.luckyMultiplier,
-    luckyWinCoins: event.luckyWinCoins,
-    tierName: event.tierName ? clampStr(event.tierName, 80) : undefined,
-    totalCoinsPool: event.totalCoinsPool,
-    rewardGifts: Array.isArray(event.rewardGifts) ? event.rewardGifts.slice(0, 10) : undefined,
-    rocketLevel: event.rocketLevel,
-    rocketNameAr: event.rocketNameAr ? clampStr(event.rocketNameAr, 80) : undefined,
-    rocketIcon: event.rocketIcon ? clampStr(event.rocketIcon, 32) : undefined,
-    rewardCoins: event.rewardCoins,
-    seatIndex: event.seatIndex,
-    emoji: event.emoji ? clampStr(event.emoji, 32) : undefined,
-    text: event.text ? clampStr(event.text, 500) : undefined,
-    isSystem: event.isSystem,
-    timestamp: event.timestamp ? clampStr(event.timestamp, 40) : undefined,
-  });
-
+): Promise<boolean> {
+  const cleanRoomId = sanitizeId(roomId, 'room');
+  const cleanEventId = sanitizeId(event.id, 'evt');
+  const path = `rooms/${cleanRoomId}/liveEvents/${cleanEventId}`;
   try {
-    await setDoc(doc(db, 'rooms', cleanRoomId, 'live_events', cleanEventId), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, path);
-  }
-}
-
-export async function recordTransactionToFirestore(tx: Transaction): Promise<void> {
-  const id = safeId(tx.id, 'tx');
-  const payload = stripUndefined({
-    id,
-    userId: safeId(tx.userId, 'user'),
-    userName: clampStr(tx.userName, 60, 'مستخدم') || 'مستخدم',
-    type: tx.type,
-    coinsDelta: clampNum(tx.coinsDelta, -1_000_000_000, 1_000_000_000, 0),
-    diamondsDelta: clampNum(tx.diamondsDelta, -1_000_000_000, 1_000_000_000, 0),
-    details: clampStr(tx.details, 300),
-    timestamp: clampStr(tx.timestamp, 40, new Date().toISOString().slice(0, 16)),
-    status: tx.status || 'completed',
-    referenceId: tx.referenceId ? safeId(tx.referenceId, 'ref') : undefined,
-  });
-  try {
-    await setDoc(doc(db, 'transactions', id), payload);
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `transactions/${id}`);
-  }
-}
-
-export async function upsertAgencyToFirestore(agency: Agency): Promise<void> {
-  const id = safeId(agency.id, 'agency');
-  const payload = stripUndefined({
-    id,
-    agencyNo: clampStr(agency.agencyNo, 32, 'AG-100') || 'AG-100',
-    name: clampStr(agency.name, 80, 'وكالة') || 'وكالة',
-    logo: clampStr(agency.logo, 2048),
-    ownerId: safeId(agency.ownerId, 'user'),
-    ownerName: clampStr(agency.ownerName, 60, 'مالك') || 'مالك',
-    hostCount: clampNum(agency.hostCount, 0, 100000, 0),
-    activeHostsCount: clampNum(agency.activeHostsCount, 0, 100000, 0),
-    totalDiamondsEarned: clampNum(agency.totalDiamondsEarned, 0, 1_000_000_000, 0),
-    netProfitsUSD: clampNum(agency.netProfitsUSD, 0, 1_000_000_000, 0),
-    commissionRate: clampNum(agency.commissionRate, 0, 100, 20),
-    status: agency.status || 'pending',
-    targetDiamondsMonthly: clampNum(agency.targetDiamondsMonthly, 0, 1_000_000_000, 100000),
-    createdAt: clampStr(agency.createdAt, 40, new Date().toISOString().slice(0, 10)),
-    updatedAt: new Date().toISOString().slice(0, 40),
-  });
-  try {
-    await setDoc(doc(db, 'agencies', id), payload, { merge: true });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `agencies/${id}`);
-  }
-}
-
-export async function upsertAgentToFirestore(agent: RechargeAgent): Promise<void> {
-  const id = safeId(agent.id, 'agent');
-  const payload = stripUndefined({
-    id,
-    agentCode: clampStr(agent.agentCode, 32, 'AGENT-100') || 'AGENT-100',
-    name: clampStr(agent.name, 60, 'وكيل') || 'وكيل',
-    avatar: clampStr(agent.avatar, 2048),
-    balanceCoins: clampNum(agent.balanceCoins, 0, 1_000_000_000, 0),
-    totalRechargedCoins: clampNum(agent.totalRechargedCoins, 0, 1_000_000_000, 0),
-    totalOperations: clampNum(agent.totalOperations, 0, 10_000_000, 0),
-    commissionEarnedCoins: clampNum(agent.commissionEarnedCoins, 0, 1_000_000_000, 0),
-    commissionRate: clampNum(agent.commissionRate, 0, 100, 5),
-    status: agent.status || 'active',
-    updatedAt: new Date().toISOString().slice(0, 40),
-  });
-  try {
-    await setDoc(doc(db, 'agents', id), payload, { merge: true });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, `agents/${id}`);
-  }
-}
-
-export async function syncAppConfigToFirestore(
-  configId: 'lucky_config' | 'agora_config' | 'global_jackpot',
-  data: LuckyGiftConfig | AgoraVoiceConfig | GlobalJackpotBannerState
-): Promise<void> {
-  const path = `config/${configId}`;
-  const rawRecord = data as unknown as Record<string, unknown>;
-  const payload = stripUndefined({
-    ...rawRecord,
-    id: configId,
-    updatedAt: new Date().toISOString().slice(0, 40),
-  });
-  try {
-    await setDoc(doc(db, 'config', configId), payload, { merge: true });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
-}
-
-export function subscribeToFirestoreCatalogs(
-  callbacks: {
-    onGifts: (gifts: GiftItem[], meta?: { serverSynced: boolean; isEmpty: boolean }) => void;
-    onStoreItems: (items: StoreItem[], meta?: { serverSynced: boolean; isEmpty: boolean }) => void;
-    onBackgrounds: (bgs: RoomBackground[], meta?: { serverSynced: boolean; isEmpty: boolean }) => void;
-    onRooms: (rooms: VoiceRoom[], meta?: { serverSynced: boolean; isEmpty: boolean }) => void;
-    onPublicProfiles: (profiles: User[]) => void;
-    onAgencies?: (agencies: Agency[]) => void;
-    onAgents?: (agents: RechargeAgent[]) => void;
-    onLuckyConfig: (cfg: LuckyGiftConfig) => void;
-    onAgoraConfig: (cfg: AgoraVoiceConfig) => void;
-    onGlobalJackpot: (banner: GlobalJackpotBannerState) => void;
-  }
-): () => void {
-  const unsubs: Unsubscribe[] = [];
-  let seenGifts = false;
-  let seenStore = false;
-  let seenBackgrounds = false;
-  let seenRooms = false;
-
-  unsubs.push(
-    onSnapshot(
-      query(collection(db, 'gifts'), where('id', '>', ''), limit(200)),
-      (snap) => {
-        if (!snap.empty) {
-          seenGifts = true;
-          callbacks.onGifts(snap.docs.map((d) => d.data() as GiftItem), {
-            serverSynced: !snap.metadata.fromCache,
-            isEmpty: false,
-          });
-        } else if (seenGifts || !snap.metadata.fromCache) {
-          callbacks.onGifts([], { serverSynced: !snap.metadata.fromCache, isEmpty: true });
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'gifts')
-    )
-  );
-
-  unsubs.push(
-    onSnapshot(
-      query(collection(db, 'store_items'), where('id', '>', ''), limit(200)),
-      (snap) => {
-        if (!snap.empty) {
-          seenStore = true;
-          callbacks.onStoreItems(snap.docs.map((d) => d.data() as StoreItem), {
-            serverSynced: !snap.metadata.fromCache,
-            isEmpty: false,
-          });
-        } else if (seenStore || !snap.metadata.fromCache) {
-          callbacks.onStoreItems([], { serverSynced: !snap.metadata.fromCache, isEmpty: true });
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'store_items')
-    )
-  );
-
-  unsubs.push(
-    onSnapshot(
-      query(collection(db, 'room_backgrounds'), where('id', '>', ''), limit(100)),
-      (snap) => {
-        if (!snap.empty) {
-          seenBackgrounds = true;
-          callbacks.onBackgrounds(snap.docs.map((d) => d.data() as RoomBackground), {
-            serverSynced: !snap.metadata.fromCache,
-            isEmpty: false,
-          });
-        } else if (seenBackgrounds || !snap.metadata.fromCache) {
-          callbacks.onBackgrounds([], { serverSynced: !snap.metadata.fromCache, isEmpty: true });
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'room_backgrounds')
-    )
-  );
-
-  unsubs.push(
-    onSnapshot(
-      query(collection(db, 'rooms'), where('ownerId', '>', ''), limit(100)),
-      (snap) => {
-        if (!snap.empty) {
-          seenRooms = true;
-          callbacks.onRooms(snap.docs.map((d) => d.data() as VoiceRoom), {
-            serverSynced: !snap.metadata.fromCache,
-            isEmpty: false,
-          });
-        } else if (seenRooms || !snap.metadata.fromCache) {
-          callbacks.onRooms([], { serverSynced: !snap.metadata.fromCache, isEmpty: true });
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'rooms')
-    )
-  );
-
-  unsubs.push(
-    onSnapshot(
-      query(collection(db, 'public_profiles'), where('id', '>', ''), limit(100)),
-      (snap) => {
-        if (!snap.empty) {
-          const profiles = snap.docs.map((d) => {
-            const p = d.data() as Partial<User>;
-            return {
-              id: p.id || d.id,
-              userCode: p.userCode || '1000001',
-              username: p.username || 'user',
-              displayName: p.displayName || 'مستخدم',
-              avatar: p.avatar || '',
-              coverImage: '',
-              bio: '',
-              level: p.level ?? 1,
-              vipLevel: p.vipLevel ?? 0,
-              coins: 0,
-              diamonds: 0,
-              country: p.country || 'السعودية',
-              countryFlag: p.countryFlag || '🇸🇦',
-              followersCount: 0,
-              followingCount: 0,
-              friendsCount: 0,
-              activeFrameId: p.activeFrameId || '',
-              activeEntranceId: p.activeEntranceId || '',
-              activeBadgeId: p.activeBadgeId || '',
-              activeBubbleId: p.activeBubbleId || '',
-              isMuted: false,
-              isBanned: false,
-              online: Boolean(p.online),
-              createdAt: new Date().toISOString().slice(0, 10),
-            } satisfies User;
-          });
-          callbacks.onPublicProfiles(profiles);
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'public_profiles')
-    )
-  );
-
-  if (callbacks.onAgencies) {
-    const emitAgencies = callbacks.onAgencies;
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'agencies'), where('id', '>', ''), limit(100)),
-        (snap) => {
-          if (!snap.empty) {
-            emitAgencies(snap.docs.map((d) => d.data() as Agency));
-          }
-        },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'agencies')
-      )
+    await setDoc(
+      doc(db, 'rooms', cleanRoomId, 'liveEvents', cleanEventId),
+      stripUndefined({
+        ...event,
+        id: cleanEventId,
+        roomId: cleanRoomId,
+        createdAt: typeof event.createdAt === 'number' ? event.createdAt : Date.now(),
+        serverCreatedAt: serverTimestamp(),
+      })
     );
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.CREATE, path);
+    return false;
   }
+}
 
-  if (callbacks.onAgents) {
-    const emitAgents = callbacks.onAgents;
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'agents'), where('id', '>', ''), limit(100)),
-        (snap) => {
-          if (!snap.empty) {
-            emitAgents(snap.docs.map((d) => d.data() as RechargeAgent));
-          }
-        },
-        (error) => handleFirestoreError(error, OperationType.LIST, 'agents')
-      )
+export async function saveTransactionToFirestore(tx: Transaction): Promise<boolean> {
+  const id = sanitizeId(tx.id, 'tx');
+  const path = `transactions/${id}`;
+  try {
+    await setDoc(doc(db, 'transactions', id), sanitizeTransactionPayload({ ...tx, id }), {
+      merge: true,
+    });
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.CREATE, path);
+    return false;
+  }
+}
+
+export async function saveAgencyToFirestore(agency: Agency): Promise<boolean> {
+  const id = sanitizeId(agency.id, 'agency');
+  const path = `agencies/${id}`;
+  try {
+    await setDoc(doc(db, 'agencies', id), sanitizeAgencyPayload({ ...agency, id }), {
+      merge: true,
+    });
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function saveAgentToFirestore(agent: RechargeAgent): Promise<boolean> {
+  const id = sanitizeId(agent.id, 'agent');
+  const path = `agents/${id}`;
+  try {
+    await setDoc(doc(db, 'agents', id), sanitizeAgentPayload({ ...agent, id }), { merge: true });
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function saveLuckyConfigToFirestore(cfg: LuckyGiftConfig): Promise<boolean> {
+  const path = 'appSettings/luckyConfig';
+  try {
+    await setDoc(
+      doc(db, 'appSettings', 'luckyConfig'),
+      stripUndefined({
+        winRatePercent: clampNumber(cfg.winRatePercent, 0, 100, 75),
+        lowMultiplierWeight: clampNumber(cfg.lowMultiplierWeight, 0, 100, 70),
+        midMultiplierWeight: clampNumber(cfg.midMultiplierWeight, 0, 100, 22),
+        highMultiplierWeight: clampNumber(cfg.highMultiplierWeight, 0, 100, 8),
+        megaComboThreshold: clampNumber(cfg.megaComboThreshold, 1000, 1000000000, 1000000),
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
     );
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
   }
+}
 
-  unsubs.push(
-    onSnapshot(
-      doc(db, 'config', 'lucky_config'),
-      (snap) => {
-        if (snap.exists()) {
-          callbacks.onLuckyConfig(snap.data() as LuckyGiftConfig);
+export async function saveAgoraConfigToFirestore(cfg: AgoraVoiceConfig): Promise<boolean> {
+  const path = 'appSettings/agoraConfig';
+  try {
+    await setDoc(
+      doc(db, 'appSettings', 'agoraConfig'),
+      stripUndefined({
+        provider: cfg.provider === 'agora' ? 'agora' : 'self_hosted',
+        appId: clampString(cfg.appId, 128, ''),
+        rtcToken: clampString(cfg.rtcToken || '', 2048, ''),
+        note: clampString(cfg.note || '', 300, ''),
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function saveGlobalJackpotToFirestore(
+  banner: GlobalJackpotBannerState
+): Promise<boolean> {
+  const path = 'appSettings/jackpot';
+  try {
+    await setDoc(
+      doc(db, 'appSettings', 'jackpot'),
+      stripUndefined({
+        ...banner,
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+// ============================================================================
+// Full Seed / Push Utility (Seeds all gifts, store items, rooms, settings to qweee3-cafb0)
+// ============================================================================
+
+export async function seedAllAppDataToFirestore(params: {
+  gifts: GiftItem[];
+  storeItems: StoreItem[];
+  roomBackgrounds: RoomBackground[];
+  rooms: VoiceRoom[];
+  users: User[];
+  agencies: Agency[];
+  agents: RechargeAgent[];
+  luckyConfig: LuckyGiftConfig;
+  agoraConfig: AgoraVoiceConfig;
+  onlyIfEmpty?: boolean;
+}): Promise<{ ok: boolean; syncedCounts: Record<string, number>; errorMessage?: string }> {
+  const syncedCounts = {
+    gifts: 0,
+    storeItems: 0,
+    roomBackgrounds: 0,
+    rooms: 0,
+    users: 0,
+    agencies: 0,
+    agents: 0,
+  };
+
+  try {
+    if (params.onlyIfEmpty) {
+      const existingGifts = await getDocs(query(collection(db, 'gifts'), limit(1)));
+      if (!existingGifts.empty) {
+        return { ok: true, syncedCounts };
+      }
+    }
+
+    const batch = writeBatch(db);
+    let ops = 0;
+
+    for (const gift of params.gifts.slice(0, 120)) {
+      if (!gift?.id) continue;
+      const id = sanitizeId(gift.id, 'gift');
+      batch.set(doc(db, 'gifts', id), sanitizeGiftPayload({ ...gift, id }), { merge: true });
+      syncedCounts.gifts++;
+      ops++;
+    }
+
+    for (const item of params.storeItems.slice(0, 100)) {
+      if (!item?.id) continue;
+      const id = sanitizeId(item.id, 'store');
+      batch.set(doc(db, 'storeItems', id), sanitizeStoreItemPayload({ ...item, id }), {
+        merge: true,
+      });
+      syncedCounts.storeItems++;
+      ops++;
+    }
+
+    for (const bg of params.roomBackgrounds.slice(0, 60)) {
+      if (!bg?.id) continue;
+      const id = sanitizeId(bg.id, 'roombg');
+      batch.set(doc(db, 'roomBackgrounds', id), sanitizeRoomBackgroundPayload({ ...bg, id }), {
+        merge: true,
+      });
+      syncedCounts.roomBackgrounds++;
+      ops++;
+    }
+
+    for (const room of params.rooms.slice(0, 40)) {
+      if (!room?.id) continue;
+      const id = sanitizeId(room.id, 'room');
+      batch.set(doc(db, 'rooms', id), sanitizeRoomPayload({ ...room, id }), { merge: true });
+      syncedCounts.rooms++;
+      ops++;
+    }
+
+    for (const user of params.users.slice(0, 40)) {
+      if (!user?.id) continue;
+      const id = sanitizeId(user.id, 'user');
+      batch.set(doc(db, 'users', id), sanitizeUserPayload({ ...user, id }), { merge: true });
+      syncedCounts.users++;
+      ops++;
+    }
+
+    for (const agency of params.agencies.slice(0, 30)) {
+      if (!agency?.id) continue;
+      const id = sanitizeId(agency.id, 'agency');
+      batch.set(doc(db, 'agencies', id), sanitizeAgencyPayload({ ...agency, id }), { merge: true });
+      syncedCounts.agencies++;
+      ops++;
+    }
+
+    for (const agent of params.agents.slice(0, 30)) {
+      if (!agent?.id) continue;
+      const id = sanitizeId(agent.id, 'agent');
+      batch.set(doc(db, 'agents', id), sanitizeAgentPayload({ ...agent, id }), { merge: true });
+      syncedCounts.agents++;
+      ops++;
+    }
+
+    batch.set(
+      doc(db, 'appSettings', 'luckyConfig'),
+      stripUndefined({
+        ...params.luckyConfig,
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    ops++;
+
+    batch.set(
+      doc(db, 'appSettings', 'agoraConfig'),
+      stripUndefined({
+        provider: params.agoraConfig.provider === 'agora' ? 'agora' : 'self_hosted',
+        appId: clampString(params.agoraConfig.appId, 128, ''),
+        rtcToken: clampString(params.agoraConfig.rtcToken || '', 2048, ''),
+        note: clampString(params.agoraConfig.note || '', 300, ''),
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    ops++;
+
+    if (ops > 0) {
+      await batch.commit();
+    }
+
+    return { ok: true, syncedCounts };
+  } catch (error) {
+    const rawMsg = error instanceof Error ? error.message : String(error);
+    logAndSwallow(error, OperationType.WRITE, 'batch_seed');
+    return {
+      ok: false,
+      syncedCounts,
+      errorMessage: rawMsg,
+    };
+  }
+}
+
+// ============================================================================
+// Real-Time Firestore Listeners (onSnapshot with mandatory error handlers)
+// ============================================================================
+
+export function subscribeGiftsCollection(
+  onData: (gifts: GiftItem[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'gifts'),
+    (snap) => {
+      const items: GiftItem[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d && (d.nameAr || d.name)) {
+          items.push({
+            id: docSnap.id,
+            name: String(d.name || d.nameAr || ''),
+            nameAr: String(d.nameAr || d.name || ''),
+            category: (d.category || 'luxury') as GiftItem['category'],
+            coinPrice: Number(d.coinPrice) || 100,
+            diamondReward: Number(d.diamondReward) || 0,
+            icon: String(d.icon || '🎁'),
+            imageUrl: typeof d.imageUrl === 'string' && d.imageUrl ? d.imageUrl : undefined,
+            videoUrl: typeof d.videoUrl === 'string' && d.videoUrl ? d.videoUrl : undefined,
+            soundUrl: typeof d.soundUrl === 'string' && d.soundUrl ? d.soundUrl : undefined,
+            effectDurationSec:
+              typeof d.effectDurationSec === 'number' ? d.effectDurationSec : undefined,
+            accentColor: String(d.accentColor || '#f59e0b'),
+            animationType: (d.animationType || 'svga') as GiftItem['animationType'],
+            soundEffect: (d.soundEffect || 'fanfare') as GiftItem['soundEffect'],
+            vipMinLevel: typeof d.vipMinLevel === 'number' ? d.vipMinLevel : undefined,
+            isLucky: Boolean(d.isLucky),
+            isStarterDefault: Boolean(d.isStarterDefault),
+            descriptionAr: String(d.descriptionAr || ''),
+            updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : undefined,
+          });
         }
-      },
-      (error) => handleFirestoreError(error, OperationType.GET, 'config/lucky_config')
-    )
+      });
+      items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      onData(items);
+    },
+    (error) => {
+      onError?.(error);
+      logAndSwallow(error, OperationType.LIST, 'gifts');
+    }
+  );
+}
+
+export function subscribeStoreItemsCollection(
+  onData: (items: StoreItem[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'storeItems'),
+    (snap) => {
+      const items: StoreItem[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d && (d.nameAr || d.nameEn)) {
+          items.push({
+            id: docSnap.id,
+            type: (d.type || 'entrance') as StoreItem['type'],
+            nameAr: String(d.nameAr || d.nameEn || ''),
+            nameEn: String(d.nameEn || d.nameAr || ''),
+            priceCoins: Number(d.priceCoins) || 0,
+            durationDays: Number(d.durationDays) || 30,
+            previewUrl: String(d.previewUrl || ''),
+            videoUrl: typeof d.videoUrl === 'string' && d.videoUrl ? d.videoUrl : undefined,
+            effectDurationSec:
+              typeof d.effectDurationSec === 'number' ? d.effectDurationSec : undefined,
+            previewGradient: String(d.previewGradient || 'from-amber-400 to-orange-500'),
+            icon: String(d.icon || '✨'),
+            vipLevelReq: typeof d.vipLevelReq === 'number' ? d.vipLevelReq : undefined,
+            descriptionAr: String(d.descriptionAr || ''),
+            updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : undefined,
+          });
+        }
+      });
+      items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      onData(items);
+    },
+    (error) => {
+      onError?.(error);
+      logAndSwallow(error, OperationType.LIST, 'storeItems');
+    }
+  );
+}
+
+export function subscribeRoomBackgroundsCollection(
+  onData: (items: RoomBackground[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'roomBackgrounds'),
+    (snap) => {
+      const items: RoomBackground[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d && d.imageUrl) {
+          items.push({
+            id: docSnap.id,
+            nameAr: String(d.nameAr || 'خلفية غرفة'),
+            imageUrl: String(d.imageUrl),
+            createdAt: typeof d.createdAt === 'string' ? d.createdAt : undefined,
+            updatedAt: typeof d.updatedAt === 'string' ? d.updatedAt : undefined,
+          });
+        }
+      });
+      items.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+      onData(items);
+    },
+    (error) => {
+      onError?.(error);
+      logAndSwallow(error, OperationType.LIST, 'roomBackgrounds');
+    }
+  );
+}
+
+export function subscribeRoomsCollection(
+  onData: (rooms: VoiceRoom[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'rooms'),
+    (snap) => {
+      const list: VoiceRoom[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d && d.title) {
+          list.push({
+            ...(d as VoiceRoom),
+            id: docSnap.id,
+            seats: Array.isArray(d.seats) ? d.seats : [],
+            moderators: Array.isArray(d.moderators) ? d.moderators : [],
+            bannedUserIds: Array.isArray(d.bannedUserIds) ? d.bannedUserIds : [],
+            tags: Array.isArray(d.tags) ? d.tags : [],
+          });
+        }
+      });
+      onData(list);
+    },
+    (error) => {
+      onError?.(error);
+      logAndSwallow(error, OperationType.LIST, 'rooms');
+    }
+  );
+}
+
+export function subscribeUsersCollection(
+  onData: (users: User[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'users'),
+    (snap) => {
+      const list: User[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d && d.displayName) {
+          list.push({
+            ...(d as User),
+            id: docSnap.id,
+          });
+        }
+      });
+      onData(list);
+    },
+    (error) => {
+      onError?.(error);
+      logAndSwallow(error, OperationType.LIST, 'users');
+    }
+  );
+}
+
+export function subscribeUserPrivateInventory(
+  userId: string,
+  onData: (data: {
+    bagGifts?: Record<string, number>;
+    ownedStoreItems?: Record<string, OwnedStoreItemRecordLite>;
+  }) => void
+): Unsubscribe {
+  const id = sanitizeId(userId, 'user');
+  const path = `users/${id}/private/inventory`;
+  return onSnapshot(
+    doc(db, 'users', id, 'private', 'inventory'),
+    (snap) => {
+      if (!snap.exists()) return;
+      const d = snap.data();
+      onData({
+        bagGifts:
+          d.bagGifts && typeof d.bagGifts === 'object'
+            ? (d.bagGifts as Record<string, number>)
+            : undefined,
+        ownedStoreItems:
+          d.ownedStoreItems && typeof d.ownedStoreItems === 'object'
+            ? (d.ownedStoreItems as Record<string, OwnedStoreItemRecordLite>)
+            : undefined,
+      });
+    },
+    (error) => {
+      logAndSwallow(error, OperationType.GET, path);
+    }
+  );
+}
+
+export function subscribeAgenciesCollection(onData: (list: Agency[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'agencies'),
+    (snap) => {
+      const list: Agency[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d && d.name) {
+          list.push({ ...(d as Agency), id: docSnap.id });
+        }
+      });
+      onData(list);
+    },
+    (error) => {
+      logAndSwallow(error, OperationType.LIST, 'agencies');
+    }
+  );
+}
+
+export function subscribeAgentsCollection(onData: (list: RechargeAgent[]) => void): Unsubscribe {
+  return onSnapshot(
+    collection(db, 'agents'),
+    (snap) => {
+      const list: RechargeAgent[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d && d.name) {
+          list.push({ ...(d as RechargeAgent), id: docSnap.id });
+        }
+      });
+      onData(list);
+    },
+    (error) => {
+      logAndSwallow(error, OperationType.LIST, 'agents');
+    }
+  );
+}
+
+export function subscribeTransactionsCollection(
+  onData: (list: Transaction[]) => void
+): Unsubscribe {
+  return onSnapshot(
+    query(collection(db, 'transactions'), orderBy('createdAtMs', 'desc'), limit(120)),
+    (snap) => {
+      const list: Transaction[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d && d.userId) {
+          list.push({ ...(d as Transaction), id: docSnap.id });
+        }
+      });
+      onData(list);
+    },
+    (error) => {
+      logAndSwallow(error, OperationType.LIST, 'transactions');
+    }
+  );
+}
+
+export function subscribeAppSettings(handlers: {
+  onLuckyConfig: (cfg: Partial<LuckyGiftConfig>) => void;
+  onAgoraConfig: (cfg: Partial<AgoraVoiceConfig>) => void;
+  onJackpot: (banner: GlobalJackpotBannerState) => void;
+}): Unsubscribe {
+  const unsubLucky = onSnapshot(
+    doc(db, 'appSettings', 'luckyConfig'),
+    (snap) => {
+      if (snap.exists()) {
+        handlers.onLuckyConfig(snap.data() as Partial<LuckyGiftConfig>);
+      }
+    },
+    (error) => logAndSwallow(error, OperationType.GET, 'appSettings/luckyConfig')
   );
 
-  unsubs.push(
-    onSnapshot(
-      doc(db, 'config', 'agora_config'),
-      (snap) => {
-        if (snap.exists()) {
-          callbacks.onAgoraConfig(snap.data() as AgoraVoiceConfig);
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.GET, 'config/agora_config')
-    )
+  const unsubAgora = onSnapshot(
+    doc(db, 'appSettings', 'agoraConfig'),
+    (snap) => {
+      if (snap.exists()) {
+        handlers.onAgoraConfig(snap.data() as Partial<AgoraVoiceConfig>);
+      }
+    },
+    (error) => logAndSwallow(error, OperationType.GET, 'appSettings/agoraConfig')
   );
 
-  unsubs.push(
-    onSnapshot(
-      doc(db, 'config', 'global_jackpot'),
-      (snap) => {
-        if (snap.exists()) {
-          const data = snap.data() as GlobalJackpotBannerState;
-          if (data?.winnerName && typeof data.createdAt === 'number') {
-            callbacks.onGlobalJackpot(data);
-          }
+  const unsubJackpot = onSnapshot(
+    doc(db, 'appSettings', 'jackpot'),
+    (snap) => {
+      if (snap.exists()) {
+        const d = snap.data() as GlobalJackpotBannerState;
+        if (d?.id && d?.winnerName) {
+          handlers.onJackpot(d);
         }
-      },
-      (error) => handleFirestoreError(error, OperationType.GET, 'config/global_jackpot')
-    )
+      }
+    },
+    (error) => logAndSwallow(error, OperationType.GET, 'appSettings/jackpot')
   );
 
   return () => {
-    unsubs.forEach((u) => {
-      try {
-        u();
-      } catch {
-        // ignore unsubscribe errors
-      }
-    });
+    unsubLucky();
+    unsubAgora();
+    unsubJackpot();
   };
 }
 
-export function subscribeToOwnUserAndTransactions(
-  firebaseUser: FirebaseUser,
-  onUserDoc: (user: Partial<User>) => void,
-  onTransactions: (txs: Transaction[]) => void,
-  onInventory?: (records: { itemId: string; purchasedAt: string; expiresAt: string }[]) => void
-): () => void {
-  const uid = safeId(firebaseUser.uid, 'user');
-  const unsubs: Unsubscribe[] = [];
-
-  unsubs.push(
-    onSnapshot(
-      doc(db, 'users', uid),
-      (snap) => {
-        if (snap.exists()) {
-          onUserDoc(snap.data() as Partial<User>);
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.GET, `users/${uid}`)
-    )
-  );
-
-  const txQuery = isVerifiedFirebaseAdmin(firebaseUser)
-    ? query(collection(db, 'transactions'), where('userId', '>', ''), limit(100))
-    : query(collection(db, 'transactions'), where('userId', '==', uid), limit(100));
-
-  unsubs.push(
-    onSnapshot(
-      txQuery,
-      (snap) => {
-        if (!snap.empty) {
-          onTransactions(snap.docs.map((d) => d.data() as Transaction));
-        }
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, 'transactions')
-    )
-  );
-
-  if (onInventory) {
-    unsubs.push(
-      onSnapshot(
-        query(collection(db, 'users', uid, 'inventory'), where('userId', '==', uid), limit(100)),
-        (snap) => {
-          if (!snap.empty) {
-            onInventory(
-              snap.docs.map((d) => {
-                const data = d.data() as {
-                  itemId?: string;
-                  purchasedAt?: string;
-                  expiresAt?: string;
-                };
-                return {
-                  itemId: data.itemId || d.id,
-                  purchasedAt: data.purchasedAt || new Date().toISOString(),
-                  expiresAt: data.expiresAt || new Date().toISOString(),
-                };
-              })
-            );
-          }
-        },
-        (error) => handleFirestoreError(error, OperationType.LIST, `users/${uid}/inventory`)
-      )
-    );
-  }
-
-  return () => {
-    unsubs.forEach((u) => {
-      try {
-        u();
-      } catch {
-        // ignore
-      }
-    });
-  };
-}
-
-export function subscribeToRoomSubcollections(
+export function subscribeRoomMessagesAndEvents(
   roomId: string,
-  callbacks: {
-    onMessages: (msgs: RoomChatMessage[]) => void;
-    onLiveEvent: (ev: RoomLiveEvent) => void;
-  }
-): () => void {
-  const cleanRoomId = safeId(roomId, 'room');
+  onMessages: (messages: RoomChatMessage[]) => void,
+  onLiveEvent: (event: RoomLiveEvent) => void
+): Unsubscribe {
+  const cleanRoomId = sanitizeId(roomId, 'room');
   const seenEventIds = new Set<string>();
-  const mountedAt = Date.now();
-  const unsubs: Unsubscribe[] = [];
+  const joinedAt = Date.now() - 2500;
 
-  unsubs.push(
-    onSnapshot(
-      query(collection(db, 'rooms', cleanRoomId, 'messages'), where('roomId', '==', cleanRoomId), limit(100)),
-      (snap) => {
-        if (!snap.empty) {
-          const msgs = snap.docs
-            .map((d) => d.data() as RoomChatMessage & { createdAt?: number })
-            .sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
-          callbacks.onMessages(msgs);
+  const unsubMsgs = onSnapshot(
+    query(
+      collection(db, 'rooms', cleanRoomId, 'messages'),
+      orderBy('createdAtMs', 'desc'),
+      limit(60)
+    ),
+    (snap) => {
+      const list: RoomChatMessage[] = [];
+      snap.forEach((docSnap) => {
+        const d = docSnap.data();
+        if (d) {
+          list.push({ ...(d as RoomChatMessage), id: docSnap.id });
         }
-      },
-      (error) => handleFirestoreError(error, OperationType.LIST, `rooms/${cleanRoomId}/messages`)
-    )
+      });
+      list.reverse();
+      onMessages(list);
+    },
+    (error) => logAndSwallow(error, OperationType.LIST, `rooms/${cleanRoomId}/messages`)
   );
 
-  unsubs.push(
-    onSnapshot(
-      query(
-        collection(db, 'rooms', cleanRoomId, 'live_events'),
-        where('roomId', '==', cleanRoomId),
-        limit(50)
-      ),
-      (snap) => {
-        snap.docChanges().forEach((change) => {
-          if (change.type === 'added') {
-            const ev = change.doc.data() as RoomLiveEvent;
-            if (
-              ev?.id &&
-              !seenEventIds.has(ev.id) &&
-              typeof ev.createdAt === 'number' &&
-              ev.createdAt >= mountedAt - 15_000
-            ) {
-              seenEventIds.add(ev.id);
-              callbacks.onLiveEvent(ev);
-            }
-          }
-        });
-      },
-      (error) =>
-        handleFirestoreError(error, OperationType.LIST, `rooms/${cleanRoomId}/live_events`)
-    )
+  const unsubEvents = onSnapshot(
+    query(
+      collection(db, 'rooms', cleanRoomId, 'liveEvents'),
+      orderBy('createdAt', 'desc'),
+      limit(25)
+    ),
+    (snap) => {
+      snap.docChanges().forEach((change) => {
+        if (change.type !== 'added') return;
+        const ev = change.doc.data() as RoomLiveEvent;
+        if (!ev?.id || seenEventIds.has(ev.id)) return;
+        seenEventIds.add(ev.id);
+        if (typeof ev.createdAt === 'number' && ev.createdAt >= joinedAt) {
+          onLiveEvent(ev);
+        }
+      });
+    },
+    (error) => logAndSwallow(error, OperationType.LIST, `rooms/${cleanRoomId}/liveEvents`)
   );
 
   return () => {
-    unsubs.forEach((u) => {
-      try {
-        u();
-      } catch {
-        // ignore
-      }
-    });
+    unsubMsgs();
+    unsubEvents();
   };
 }

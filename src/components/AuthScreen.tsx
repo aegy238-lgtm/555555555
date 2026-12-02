@@ -655,30 +655,34 @@ export const AuthScreen: React.FC = () => {
                   </form>
                 )}
 
-                {/* Google Firebase Auth + Guest Preview Options */}
+                {/* Google Firebase Sign-In & Guest Preview Options */}
                 <div className="pt-2 border-t border-white/10 space-y-2.5">
                   <button
                     type="button"
                     disabled={authLoading}
-                    onClick={() => void loginWithGoogle()}
-                    className="min-h-[46px] w-full rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-black text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-md transition-colors"
+                    onClick={() => {
+                      setLocalError(null);
+                      clearAuthError();
+                      void loginWithGoogle();
+                    }}
+                    className="min-h-[46px] w-full rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-60 text-slate-900 font-black text-xs sm:text-sm flex items-center justify-center gap-2.5 shadow-lg transition-colors"
                   >
                     <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                       <path
                         fill="#4285F4"
-                        d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+                        d="M23.49 12.27c0-.79-.07-1.55-.2-2.27H12v4.3h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.87c2.26-2.08 3.57-5.15 3.57-8.64Z"
                       />
                       <path
                         fill="#34A853"
-                        d="M12 24c3.24 0 5.95-1.08 7.93-2.91l-3.88-3.05c-1.08.72-2.45 1.16-4.05 1.16-3.12 0-5.77-2.11-6.72-4.96H1.29v3.14C3.26 21.3 7.31 24 12 24Z"
+                        d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.87-3c-1.07.72-2.44 1.14-4.06 1.14-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
                       />
                       <path
                         fill="#FBBC05"
-                        d="M5.28 14.24c-.24-.72-.38-1.49-.38-2.24s.14-1.52.38-2.24V6.62H1.29C.47 8.24 0 10.06 0 12s.47 3.76 1.29 5.38l3.99-3.14Z"
+                        d="M5.28 14.28A7.2 7.2 0 0 1 4.9 12c0-.79.14-1.56.38-2.28v-3.1H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.38l4-3.1Z"
                       />
                       <path
                         fill="#EA4335"
-                        d="M12 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C17.95 1.19 15.24 0 12 0 7.31 0 3.26 2.7 1.29 6.62l3.99 3.14c.95-2.85 3.6-4.96 6.72-4.96Z"
+                        d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"
                       />
                     </svg>
                     <span>تسجيل الدخول عبر Google (Firebase)</span>

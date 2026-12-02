@@ -1,947 +1,264 @@
 {
   "entities": {
-    "AdminRecord": {
-      "title": "AdminRecord",
-      "description": "Authorized application administrator record stored under /admins/{adminId}.",
-      "type": "object",
-      "properties": {
-        "uid": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "minLength": 3,
-          "maxLength": 180
-        },
-        "role": {
-          "type": "string",
-          "enum": ["superadmin", "admin"]
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 40
-        }
-      },
-      "required": ["uid", "email", "role", "createdAt"]
-    },
-    "UserAccount": {
-      "title": "UserAccount",
-      "description": "Private authenticated user profile, PII, and wallet balances.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "userCode": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32
-        },
-        "username": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "email": {
-          "type": "string",
-          "format": "email",
-          "maxLength": 180
-        },
-        "avatar": {
-          "type": "string",
-          "maxLength": 4096
-        },
-        "coverImage": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "bio": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "age": {
-          "type": "number"
-        },
-        "gender": {
-          "type": "string",
-          "enum": ["male", "female"]
-        },
-        "level": {
-          "type": "number"
-        },
-        "vipLevel": {
-          "type": "number"
-        },
-        "coins": {
-          "type": "number"
-        },
-        "diamonds": {
-          "type": "number"
-        },
-        "country": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "countryFlag": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "followersCount": {
-          "type": "number"
-        },
-        "followingCount": {
-          "type": "number"
-        },
-        "friendsCount": {
-          "type": "number"
-        },
-        "activeFrameId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "activeEntranceId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "activeBadgeId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "activeBubbleId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "role": {
-          "type": "string",
-          "enum": ["user", "host", "moderator", "agent", "admin", "superadmin"]
-        },
-        "isMuted": {
-          "type": "boolean"
-        },
-        "isBanned": {
-          "type": "boolean"
-        },
-        "online": {
-          "type": "boolean"
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
-      },
-      "required": [
-        "id",
-        "userCode",
-        "username",
-        "displayName",
-        "level",
-        "vipLevel",
-        "coins",
-        "diamonds",
-        "country",
-        "countryFlag",
-        "role",
-        "isMuted",
-        "isBanned",
-        "online",
-        "createdAt"
-      ]
-    },
-    "PublicProfile": {
-      "title": "PublicProfile",
-      "description": "Publicly visible voice-room profile containing zero PII.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "userCode": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32
-        },
-        "username": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64
-        },
-        "displayName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "avatar": {
-          "type": "string",
-          "maxLength": 4096
-        },
-        "country": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "countryFlag": {
-          "type": "string",
-          "maxLength": 16
-        },
-        "level": {
-          "type": "number"
-        },
-        "vipLevel": {
-          "type": "number"
-        },
-        "activeFrameId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "activeEntranceId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "activeBadgeId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "activeBubbleId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "online": {
-          "type": "boolean"
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
-      },
-      "required": ["id", "userCode", "username", "displayName", "level", "vipLevel", "online"]
-    },
-    "UserInventoryRecord": {
-      "title": "UserInventoryRecord",
-      "description": "Purchased store cosmetic owned by a user.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "userId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "itemId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "purchasedAt": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "expiresAt": {
-          "type": "string",
-          "maxLength": 40
-        }
-      },
-      "required": ["id", "userId", "itemId", "purchasedAt", "expiresAt"]
-    },
-    "VoiceRoom": {
-      "title": "VoiceRoom",
-      "description": "Live multi-seat voice chat room state.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "roomNo": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 24
-        },
-        "title": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "description": {
-          "type": "string",
-          "maxLength": 240
-        },
-        "coverImage": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "backgroundId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "backgroundUrl": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "category": {
-          "type": "string",
-          "enum": ["all", "chat", "music", "games", "vip", "official", "agency", "celebrity"]
-        },
-        "type": {
-          "type": "string",
-          "enum": ["public", "password", "vip", "official"]
-        },
-        "password": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "ownerName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "ownerAvatar": {
-          "type": "string",
-          "maxLength": 4096
-        },
-        "seatCount": {
-          "type": "number"
-        },
-        "seats": {
-          "type": "array"
-        },
-        "moderators": {
-          "type": "array"
-        },
-        "bannedUserIds": {
-          "type": "array"
-        },
-        "onlineViewersCount": {
-          "type": "number"
-        },
-        "totalDiamondsEarned": {
-          "type": "number"
-        },
-        "tags": {
-          "type": "array"
-        },
-        "isLocked": {
-          "type": "boolean"
-        },
-        "announcement": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
-      },
-      "required": [
-        "id",
-        "roomNo",
-        "title",
-        "category",
-        "type",
-        "ownerId",
-        "ownerName",
-        "seatCount",
-        "seats",
-        "moderators",
-        "bannedUserIds",
-        "onlineViewersCount",
-        "totalDiamondsEarned"
-      ]
-    },
-    "RoomMessage": {
-      "title": "RoomMessage",
-      "description": "Chat or system message inside a voice room.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "roomId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "senderId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "senderName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "senderAvatar": {
-          "type": "string",
-          "maxLength": 4096
-        },
-        "vipLevel": {
-          "type": "number"
-        },
-        "level": {
-          "type": "number"
-        },
-        "text": {
-          "type": "string",
-          "maxLength": 500
-        },
-        "isSystem": {
-          "type": "boolean"
-        },
-        "timestamp": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "createdAt": {
-          "type": "number"
-        }
-      },
-      "required": ["id", "roomId", "senderId", "senderName", "vipLevel", "level", "timestamp"]
-    },
-    "RoomLiveEvent": {
-      "title": "RoomLiveEvent",
-      "description": "Real-time gift throw, lucky bag, rocket explosion, or seat emoji event inside a voice room.",
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "kind": {
-          "type": "string",
-          "enum": ["gift_throw", "lucky_bag", "rocket_explosion", "seat_emoji", "chat_message"]
-        },
-        "roomId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "senderId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "senderName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "createdAt": {
-          "type": "number"
-        }
-      },
-      "required": ["id", "kind", "roomId", "senderId", "senderName", "createdAt"]
-    },
     "GiftItem": {
       "title": "GiftItem",
-      "description": "Catalog gift item managed by administrators.",
+      "description": "Catalog gift item displayed in the live Gift Box across all voice rooms.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "nameAr": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "category": {
-          "type": "string",
-          "enum": ["classic", "luxury", "romantic", "magic", "vip", "lucky", "cp", "celebrity"]
-        },
-        "coinPrice": {
-          "type": "number"
-        },
-        "diamondReward": {
-          "type": "number"
-        },
-        "icon": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "imageUrl": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "videoUrl": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "soundUrl": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "effectDurationSec": {
-          "type": "number"
-        },
-        "accentColor": {
-          "type": "string",
-          "maxLength": 64
-        },
-        "animationType": {
-          "type": "string",
-          "enum": ["particle", "svga", "luxury_banner", "explosion", "lollipop_matrix"]
-        },
-        "soundEffect": {
-          "type": "string",
-          "enum": ["chime", "fanfare", "roar", "magic", "laser", "applause", "slot", "dice"]
-        },
-        "isLucky": {
-          "type": "boolean"
-        },
-        "descriptionAr": {
-          "type": "string",
-          "maxLength": 240
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "maxLength": 120 },
+        "nameAr": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 32 },
+        "coinPrice": { "type": "number" },
+        "diamondReward": { "type": "number" },
+        "icon": { "type": "string", "maxLength": 32 },
+        "imageUrl": { "type": "string", "maxLength": 2048 },
+        "videoUrl": { "type": "string", "maxLength": 2048 },
+        "soundUrl": { "type": "string", "maxLength": 2048 },
+        "effectDurationSec": { "type": "number" },
+        "accentColor": { "type": "string", "maxLength": 32 },
+        "animationType": { "type": "string", "maxLength": 32 },
+        "soundEffect": { "type": "string", "maxLength": 32 },
+        "vipMinLevel": { "type": "number" },
+        "isLucky": { "type": "boolean" },
+        "isStarterDefault": { "type": "boolean" },
+        "descriptionAr": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": [
-        "id",
-        "name",
-        "nameAr",
-        "category",
-        "coinPrice",
-        "diamondReward",
-        "icon",
-        "accentColor",
-        "animationType",
-        "soundEffect",
-        "descriptionAr"
-      ]
+      "required": ["id", "name", "nameAr", "category", "coinPrice", "diamondReward", "icon", "accentColor", "animationType", "soundEffect"]
     },
     "StoreItem": {
       "title": "StoreItem",
-      "description": "Royal store cosmetic item (frame, entrance, badge, bubble).",
+      "description": "Royal Store cosmetic item (frame, entrance, badge, or chat bubble).",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "type": {
-          "type": "string",
-          "enum": ["frame", "entrance", "badge", "bubble"]
-        },
-        "nameAr": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "nameEn": {
-          "type": "string",
-          "maxLength": 80
-        },
-        "priceCoins": {
-          "type": "number"
-        },
-        "durationDays": {
-          "type": "number"
-        },
-        "previewUrl": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "videoUrl": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "effectDurationSec": {
-          "type": "number"
-        },
-        "previewGradient": {
-          "type": "string",
-          "maxLength": 120
-        },
-        "icon": {
-          "type": "string",
-          "maxLength": 32
-        },
-        "descriptionAr": {
-          "type": "string",
-          "maxLength": 240
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["frame", "entrance", "badge", "bubble"] },
+        "nameAr": { "type": "string", "maxLength": 120 },
+        "nameEn": { "type": "string", "maxLength": 120 },
+        "priceCoins": { "type": "number" },
+        "durationDays": { "type": "number" },
+        "previewUrl": { "type": "string", "maxLength": 2048 },
+        "videoUrl": { "type": "string", "maxLength": 2048 },
+        "effectDurationSec": { "type": "number" },
+        "previewGradient": { "type": "string", "maxLength": 160 },
+        "icon": { "type": "string", "maxLength": 32 },
+        "vipLevelReq": { "type": "number" },
+        "descriptionAr": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
       },
-      "required": [
-        "id",
-        "type",
-        "nameAr",
-        "nameEn",
-        "priceCoins",
-        "durationDays",
-        "previewUrl",
-        "previewGradient",
-        "icon",
-        "descriptionAr"
-      ]
+      "required": ["id", "type", "nameAr", "nameEn", "priceCoins", "durationDays", "icon"]
     },
     "RoomBackground": {
       "title": "RoomBackground",
-      "description": "Custom voice room background image managed by admins.",
+      "description": "Selectable room wallpaper managed by Admin Dashboard.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "nameAr": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "imageUrl": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 2048
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "nameAr": { "type": "string", "maxLength": 120 },
+        "imageUrl": { "type": "string", "maxLength": 2048 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["id", "nameAr", "imageUrl"]
     },
-    "Transaction": {
-      "title": "Transaction",
-      "description": "Immutable financial transaction ledger entry.",
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public voice-chat user profile (no PII fields such as email or phone).",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "userId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "userName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "type": {
-          "type": "string",
-          "enum": [
-            "recharge",
-            "gift_sent",
-            "gift_received",
-            "lucky_win",
-            "vip_purchase",
-            "item_purchase",
-            "exchange_diamonds",
-            "withdrawal",
-            "agent_recharge_payout",
-            "agency_commission",
-            "admin_adjustment"
-          ]
-        },
-        "coinsDelta": {
-          "type": "number"
-        },
-        "diamondsDelta": {
-          "type": "number"
-        },
-        "details": {
-          "type": "string",
-          "maxLength": 300
-        },
-        "timestamp": {
-          "type": "string",
-          "maxLength": 40
-        },
-        "status": {
-          "type": "string",
-          "enum": ["completed", "pending", "rejected"]
-        },
-        "referenceId": {
-          "type": "string",
-          "maxLength": 128
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userCode": { "type": "string", "maxLength": 32 },
+        "username": { "type": "string", "maxLength": 80 },
+        "displayName": { "type": "string", "maxLength": 80 },
+        "avatar": { "type": "string", "maxLength": 4096 },
+        "coverImage": { "type": "string", "maxLength": 2048 },
+        "bio": { "type": "string", "maxLength": 400 },
+        "age": { "type": "number" },
+        "gender": { "type": "string", "enum": ["male", "female"] },
+        "level": { "type": "number" },
+        "vipLevel": { "type": "number" },
+        "coins": { "type": "number" },
+        "diamonds": { "type": "number" },
+        "country": { "type": "string", "maxLength": 64 },
+        "countryFlag": { "type": "string", "maxLength": 16 },
+        "activeFrameId": { "type": "string", "maxLength": 128 },
+        "activeEntranceId": { "type": "string", "maxLength": 128 },
+        "activeBadgeId": { "type": "string", "maxLength": 128 },
+        "activeBubbleId": { "type": "string", "maxLength": 128 },
+        "isMuted": { "type": "boolean" },
+        "isBanned": { "type": "boolean" },
+        "online": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 }
       },
-      "required": ["id", "userId", "userName", "type", "coinsDelta", "diamondsDelta", "details", "timestamp", "status"]
+      "required": ["id", "userCode", "username", "displayName", "level", "vipLevel", "coins", "diamonds"]
+    },
+    "UserPrivateInventory": {
+      "title": "UserPrivateInventory",
+      "description": "Owner-isolated backpack gifts and owned store cosmetics.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["userId"]
+    },
+    "VoiceRoom": {
+      "title": "VoiceRoom",
+      "description": "Live interactive 8-mic voice room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomNo": { "type": "string", "maxLength": 32 },
+        "title": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "coverImage": { "type": "string", "maxLength": 2048 },
+        "backgroundId": { "type": "string", "maxLength": 128 },
+        "backgroundUrl": { "type": "string", "maxLength": 2048 },
+        "category": { "type": "string", "maxLength": 32 },
+        "type": { "type": "string", "enum": ["public", "password", "vip", "official"] },
+        "ownerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerName": { "type": "string", "maxLength": 80 },
+        "seatCount": { "type": "number" },
+        "onlineViewersCount": { "type": "number" },
+        "totalDiamondsEarned": { "type": "number" },
+        "isLocked": { "type": "boolean" },
+        "announcement": { "type": "string", "maxLength": 500 }
+      },
+      "required": ["id", "roomNo", "title", "category", "type", "ownerId", "ownerName", "seatCount"]
+    },
+    "RoomChatMessage": {
+      "title": "RoomChatMessage",
+      "description": "Live chat message or gift broadcast inside a voice room.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "roomId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "text": { "type": "string", "maxLength": 1000 },
+        "isSystem": { "type": "boolean" },
+        "timestamp": { "type": "string", "maxLength": 32 },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "roomId", "senderId", "senderName", "createdAtMs"]
+    },
+    "RoomLiveEvent": {
+      "title": "RoomLiveEvent",
+      "description": "Real-time gift throw, lucky bag, rocket explosion, or seat emoji event.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "kind": { "type": "string", "enum": ["gift_throw", "lucky_bag", "rocket_explosion", "seat_emoji", "chat_message"] },
+        "roomId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "senderId": { "type": "string", "maxLength": 128 },
+        "senderName": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "number" }
+      },
+      "required": ["id", "kind", "roomId", "senderId", "senderName", "createdAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Financial ledger record for coins, diamonds, gifts, VIP, and store purchases.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "userName": { "type": "string", "maxLength": 80 },
+        "type": { "type": "string", "maxLength": 40 },
+        "coinsDelta": { "type": "number" },
+        "diamondsDelta": { "type": "number" },
+        "details": { "type": "string", "maxLength": 500 },
+        "timestamp": { "type": "string", "maxLength": 64 },
+        "status": { "type": "string", "enum": ["completed", "pending", "rejected"] },
+        "createdAtMs": { "type": "number" }
+      },
+      "required": ["id", "userId", "userName", "type", "coinsDelta", "diamondsDelta", "status", "createdAtMs"]
     },
     "Agency": {
       "title": "Agency",
-      "description": "Host agency organization record.",
+      "description": "Host agency record managed in Admin Dashboard.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "agencyNo": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 80
-        },
-        "logo": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "ownerId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "ownerName": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "hostCount": {
-          "type": "number"
-        },
-        "activeHostsCount": {
-          "type": "number"
-        },
-        "totalDiamondsEarned": {
-          "type": "number"
-        },
-        "netProfitsUSD": {
-          "type": "number"
-        },
-        "commissionRate": {
-          "type": "number"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["active", "pending", "suspended"]
-        },
-        "targetDiamondsMonthly": {
-          "type": "number"
-        },
-        "createdAt": {
-          "type": "string",
-          "maxLength": 40
-        }
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agencyNo": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 120 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "status": { "type": "string", "enum": ["active", "pending", "suspended"] }
       },
-      "required": [
-        "id",
-        "agencyNo",
-        "name",
-        "ownerId",
-        "ownerName",
-        "hostCount",
-        "activeHostsCount",
-        "totalDiamondsEarned",
-        "netProfitsUSD",
-        "commissionRate",
-        "status",
-        "targetDiamondsMonthly",
-        "createdAt"
-      ]
+      "required": ["id", "agencyNo", "name", "status"]
     },
     "RechargeAgent": {
       "title": "RechargeAgent",
       "description": "Authorized coin recharge agent record.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "agentCode": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 32
-        },
-        "name": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 60
-        },
-        "avatar": {
-          "type": "string",
-          "maxLength": 2048
-        },
-        "balanceCoins": {
-          "type": "number"
-        },
-        "totalRechargedCoins": {
-          "type": "number"
-        },
-        "totalOperations": {
-          "type": "number"
-        },
-        "commissionEarnedCoins": {
-          "type": "number"
-        },
-        "commissionRate": {
-          "type": "number"
-        },
-        "status": {
-          "type": "string",
-          "enum": ["active", "paused"]
-        }
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "agentCode": { "type": "string", "maxLength": 32 },
+        "name": { "type": "string", "maxLength": 120 },
+        "balanceCoins": { "type": "number" },
+        "commissionRate": { "type": "number" },
+        "status": { "type": "string", "enum": ["active", "paused"] }
       },
-      "required": [
-        "id",
-        "agentCode",
-        "name",
-        "balanceCoins",
-        "totalRechargedCoins",
-        "totalOperations",
-        "commissionEarnedCoins",
-        "commissionRate",
-        "status"
-      ]
+      "required": ["id", "agentCode", "name", "balanceCoins", "status"]
     },
-    "AppConfig": {
-      "title": "AppConfig",
-      "description": "Global application settings document (luckyConfig, agoraConfig, globalJackpot).",
+    "AppSetting": {
+      "title": "AppSetting",
+      "description": "Global lucky gift odds, voice config, and jackpot ticker settings.",
       "type": "object",
       "properties": {
-        "id": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[a-zA-Z0-9_\\-]+$"
-        },
-        "updatedAt": {
-          "type": "string",
-          "maxLength": 40
-        }
-      },
-      "required": ["id"]
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      }
     }
   },
   "firestore": {
-    "/admins/{adminId}": {
-      "schema": { "$ref": "#/entities/AdminRecord" },
-      "description": "Explicitly authorized application administrator records."
+    "/gifts/{giftId}": {
+      "schema": { "$ref": "#/entities/GiftItem" },
+      "description": "Global gift catalog synced live into the Gift Box."
+    },
+    "/storeItems/{itemId}": {
+      "schema": { "$ref": "#/entities/StoreItem" },
+      "description": "Royal Store cosmetics catalog."
+    },
+    "/roomBackgrounds/{backgroundId}": {
+      "schema": { "$ref": "#/entities/RoomBackground" },
+      "description": "Selectable room backgrounds catalog."
     },
     "/users/{userId}": {
-      "schema": { "$ref": "#/entities/UserAccount" },
-      "description": "Private user account profiles, email PII, and coin/diamond balances."
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Public voice-chat user profiles (zero PII)."
     },
-    "/public_profiles/{userId}": {
-      "schema": { "$ref": "#/entities/PublicProfile" },
-      "description": "Public voice-room user display profiles without PII."
-    },
-    "/users/{userId}/inventory/{itemId}": {
-      "schema": { "$ref": "#/entities/UserInventoryRecord" },
-      "description": "Purchased store cosmetics owned by the user."
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInventory" },
+      "description": "Owner-restricted backpack gifts and owned store items."
     },
     "/rooms/{roomId}": {
       "schema": { "$ref": "#/entities/VoiceRoom" },
-      "description": "Live multi-seat voice rooms."
+      "description": "Active voice rooms, seats, moderators, and privacy settings."
     },
     "/rooms/{roomId}/messages/{messageId}": {
-      "schema": { "$ref": "#/entities/RoomMessage" },
-      "description": "Chat and system messages within a voice room."
+      "schema": { "$ref": "#/entities/RoomChatMessage" },
+      "description": "Real-time chat messages inside each voice room."
     },
-    "/rooms/{roomId}/live_events/{eventId}": {
+    "/rooms/{roomId}/liveEvents/{eventId}": {
       "schema": { "$ref": "#/entities/RoomLiveEvent" },
-      "description": "Real-time gift throws, lucky bags, rocket explosions, and seat emojis within a voice room."
-    },
-    "/gifts/{giftId}": {
-      "schema": { "$ref": "#/entities/GiftItem" },
-      "description": "Global gift catalog managed by administrators."
-    },
-    "/store_items/{itemId}": {
-      "schema": { "$ref": "#/entities/StoreItem" },
-      "description": "Royal store items (frames, entrances, badges, bubbles) managed by administrators."
-    },
-    "/room_backgrounds/{bgId}": {
-      "schema": { "$ref": "#/entities/RoomBackground" },
-      "description": "Custom room background themes managed by administrators."
+      "description": "Real-time gift throw and stage animation events inside each room."
     },
     "/transactions/{txId}": {
       "schema": { "$ref": "#/entities/Transaction" },
-      "description": "Financial transaction ledger entries."
+      "description": "Coins and diamonds transaction ledger."
     },
     "/agencies/{agencyId}": {
       "schema": { "$ref": "#/entities/Agency" },
-      "description": "Registered host agencies."
+      "description": "Host agencies managed by Admin Dashboard."
     },
     "/agents/{agentId}": {
       "schema": { "$ref": "#/entities/RechargeAgent" },
-      "description": "Authorized coin recharge agents."
+      "description": "Authorized recharge agents."
     },
-    "/config/{configId}": {
-      "schema": { "$ref": "#/entities/AppConfig" },
-      "description": "Shared application configuration documents."
+    "/appSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSetting" },
+      "description": "Global lucky gift config, voice settings, and jackpot banner state."
     }
   }
 }

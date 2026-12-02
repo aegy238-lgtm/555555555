@@ -109,12 +109,13 @@ export const AdminDashboard: React.FC = () => {
     adminEmail,
     adminAuthStatus,
     updateAdminEmailCredentials,
-    cloudMessage,
-    signOutCloud,
-    purgeMockCatalogs,
     firebaseUser,
     firebaseStatus,
     refreshFirebaseConnection,
+    syncAllDataToFirebase,
+    cloudMessage,
+    signOutCloud,
+    purgeMockCatalogs,
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<
@@ -251,6 +252,7 @@ export const AdminDashboard: React.FC = () => {
   const [newAdminPasswordInput, setNewAdminPasswordInput] = useState('');
   const [newAdminPasswordConfirm, setNewAdminPasswordConfirm] = useState('');
   const [isUpdatingAdminCreds, setIsUpdatingAdminCreds] = useState(false);
+  const [isSyncingFirebaseAll, setIsSyncingFirebaseAll] = useState(false);
   const [adminCredsFeedback, setAdminCredsFeedback] = useState<{ ok: boolean; text: string } | null>(
     null
   );
@@ -2556,53 +2558,6 @@ export const AdminDashboard: React.FC = () => {
               </div>
             )}
 
-            {/* Firebase Project Status Panel */}
-            <div className="p-4 rounded-2xl bg-slate-950/75 border border-sky-500/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-black text-white">قاعدة بيانات Firebase Firestore</span>
-                  <span
-                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
-                      firebaseStatus.state === 'connected'
-                        ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40'
-                        : firebaseStatus.state === 'connecting'
-                        ? 'bg-amber-500/15 text-amber-300 border-amber-400/40'
-                        : 'bg-rose-500/15 text-rose-300 border-rose-400/40'
-                    }`}
-                  >
-                    {firebaseStatus.state === 'connected'
-                      ? '● متصل بقاعدة البيانات'
-                      : firebaseStatus.state === 'connecting'
-                      ? '● جاري الاتصال...'
-                      : firebaseStatus.state === 'offline'
-                      ? '● غير متصل'
-                      : '● خطأ في الاتصال'}
-                  </span>
-                </div>
-                <div className="text-[11px] text-slate-400 font-mono" dir="ltr">
-                  Project: {firebaseStatus.projectId} · DB: {firebaseStatus.databaseId}
-                </div>
-                <div className="text-[11px] text-slate-300">
-                  {firebaseUser?.email
-                    ? `حساب Firebase المتصل: ${firebaseUser.email}${firebaseUser.emailVerified ? ' (موثق)' : ''}`
-                    : 'لم يتم ربط جلسة Google/Firebase بعد — سجّل الدخول بحساب Google للمزامنة السحابية المباشرة.'}
-                </div>
-                {firebaseStatus.lastError && (
-                  <div className="text-[11px] text-rose-300 font-mono" dir="ltr">
-                    {firebaseStatus.lastError}
-                  </div>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={() => void refreshFirebaseConnection()}
-                className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-400/40 text-sky-200 font-bold text-xs flex items-center justify-center gap-1.5 shrink-0 transition-colors"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-                <span>فحص اتصال Firebase</span>
-              </button>
-            </div>
-
             {/* Active Data Summary */}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
               <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/8">
@@ -2621,6 +2576,81 @@ export const AdminDashboard: React.FC = () => {
                 <div className="text-slate-400 text-[11px]">المعاملات</div>
                 <div className="text-cyan-300 font-black text-base mt-1">{transactions.length}</div>
               </div>
+            </div>
+          </div>
+
+          {/* Firebase Cloud Firestore Integration Card (Project qweee3-cafb0) */}
+          <div className="p-5 rounded-3xl bg-gradient-to-br from-[#16132b] via-[#101628] to-[#0b101d] border border-amber-500/35 shadow-xl space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                  <Database className="w-6 h-6" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h3 className="text-base font-black text-white">قاعدة بيانات Firebase Firestore</h3>
+                    <span
+                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
+                        firebaseStatus.state === 'connected'
+                          ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40'
+                          : firebaseStatus.state === 'permission_denied'
+                          ? 'bg-amber-500/15 text-amber-300 border-amber-400/40'
+                          : firebaseStatus.state === 'checking'
+                          ? 'bg-sky-500/15 text-sky-300 border-sky-400/40'
+                          : 'bg-rose-500/15 text-rose-300 border-rose-400/40'
+                      }`}
+                    >
+                      {firebaseStatus.state === 'connected'
+                        ? '● متصل بـ Firestore'
+                        : firebaseStatus.state === 'permission_denied'
+                        ? '⚠ يتطلب نشر قواعد Firestore'
+                        : firebaseStatus.state === 'checking'
+                        ? 'جاري الفحص...'
+                        : '● غير متصل'}
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-400 mt-1 font-mono" dir="ltr">
+                    Project: {firebaseStatus.projectId} · DB: {firebaseStatus.databaseId}
+                    {firebaseUser?.email ? ` · Auth: ${firebaseUser.email}` : ''}
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => void refreshFirebaseConnection()}
+                  className="min-h-[38px] px-3.5 py-2 rounded-xl bg-white/8 hover:bg-white/12 border border-white/10 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" />
+                  <span>فحص الاتصال</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isSyncingFirebaseAll}
+                  onClick={async () => {
+                    setIsSyncingFirebaseAll(true);
+                    try {
+                      const res = await syncAllDataToFirebase();
+                      showAdminNotice(res.message);
+                    } finally {
+                      setIsSyncingFirebaseAll(false);
+                    }
+                  }}
+                  className="min-h-[38px] px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-105 disabled:opacity-60 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>
+                    {isSyncingFirebaseAll
+                      ? 'جاري الرفع إلى Firebase...'
+                      : 'مزامنة كل الهدايا والبيانات إلى Firebase الآن'}
+                  </span>
+                </button>
+              </div>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/10 text-xs text-slate-200 leading-relaxed">
+              {firebaseStatus.message}
             </div>
           </div>
 

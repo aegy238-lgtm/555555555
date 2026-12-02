@@ -725,76 +725,6 @@ let runtimeAgoraCertificate = isValidHex32(process.env.AGORA_APP_CERTIFICATE || 
   ? (process.env.AGORA_APP_CERTIFICATE || "").trim()
   : "";
 
-function readFirebaseAppletConfig(): {
-  projectId: string;
-  apiKey: string;
-  firestoreDatabaseId: string;
-} {
-  let fileCfg: Partial<{ projectId: string; apiKey: string; firestoreDatabaseId: string }> = {};
-  try {
-    const cfgPath = path.join(__dirname, "firebase-applet-config.json");
-    if (fs.existsSync(cfgPath)) {
-      fileCfg = JSON.parse(fs.readFileSync(cfgPath, "utf8")) as typeof fileCfg;
-    }
-  } catch {
-    // ignore missing or unreadable firebase-applet-config.json
-  }
-  return {
-    projectId:
-      (process.env.FIREBASE_PROJECT_ID || process.env.VITE_FIREBASE_PROJECT_ID || "").trim() ||
-      (fileCfg.projectId || "").trim(),
-    apiKey:
-      (process.env.FIREBASE_WEB_API_KEY || process.env.VITE_FIREBASE_API_KEY || "").trim() ||
-      (fileCfg.apiKey || "").trim(),
-    firestoreDatabaseId:
-      (process.env.FIREBASE_DATABASE_ID || process.env.VITE_FIREBASE_DATABASE_ID || "").trim() ||
-      (fileCfg.firestoreDatabaseId || "").trim() ||
-      "(default)",
-  };
-}
-
-const FIREBASE_APPLET_CFG = readFirebaseAppletConfig();
-const FIREBASE_PROJECT_ID = FIREBASE_APPLET_CFG.projectId;
-const FIREBASE_WEB_API_KEY = FIREBASE_APPLET_CFG.apiKey;
-const FIREBASE_DATABASE_ID = FIREBASE_APPLET_CFG.firestoreDatabaseId;
-
-async function verifyFirebaseAdminIdToken(
-  idToken: string
-): Promise<{ ok: boolean; email?: string; error?: string }> {
-  if (!FIREBASE_WEB_API_KEY) {
-    return { ok: false, error: "إعدادات Firebase غير مكتملة على السيرفر." };
-  }
-  try {
-    const resp = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
-        FIREBASE_WEB_API_KEY
-      )}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken }),
-      }
-    );
-    if (!resp.ok) {
-      return { ok: false, error: "جلسة Firebase غير صالحة أو منتهية." };
-    }
-    const data = (await resp.json()) as {
-      users?: { email?: string; emailVerified?: boolean }[];
-    };
-    const fbUser = data.users?.[0];
-    const email = (fbUser?.email || "").trim().toLowerCase();
-    if (!email || !fbUser?.emailVerified) {
-      return { ok: false, error: "حساب Firebase غير موثق البريد الإلكتروني." };
-    }
-    if (!ADMIN_ALLOWLIST_EMAILS.has(email)) {
-      return { ok: false, error: "هذا الحساب لا يملك صلاحية المدير." };
-    }
-    return { ok: true, email };
-  } catch {
-    return { ok: false, error: "تعذر التحقق من جلسة Firebase." };
-  }
-}
-
 async function verifyAdminAuthToken(
   authHeader: string | undefined
 ): Promise<{ ok: boolean; email?: string; error?: string }> {
@@ -811,7 +741,7 @@ async function verifyAdminAuthToken(
     return { ok: false, error: "جلسة المدير منتهية أو غير صالحة." };
   }
 
-  return verifyFirebaseAdminIdToken(token);
+  return { ok: false, error: "جلسة المصادقة غير صالحة أو منتهية." };
 }
 
 // =============================================================================
@@ -1424,8 +1354,6 @@ async function startServer() {
     res.json({
       status: "ok",
       mode: "express_ws",
-      firebaseProjectId: FIREBASE_PROJECT_ID || null,
-      firebaseDatabaseId: FIREBASE_DATABASE_ID || null,
       catalogVersion: serverCatalog.version,
       dashboardVersion: serverDashboardState.version,
       catalogCounts: {

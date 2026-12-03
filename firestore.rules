@@ -390,6 +390,14 @@ service cloud.firestore {
           && data.levels.size() <= 10
           && data.levels[0] is map
           && isOptionalStringMax(data, 'updatedAt', 64)
+        ) || (
+          settingId == 'adminRoles'
+          && data.keys().hasAll(['adminUserIds', 'serverUpdatedAt'])
+          && data.keys().hasOnly(['adminUserIds', 'updatedAt', 'serverUpdatedAt'])
+          && data.adminUserIds is list
+          && data.adminUserIds.size() <= 100
+          && (data.adminUserIds.size() == 0 || data.adminUserIds[0] is string)
+          && isOptionalStringMax(data, 'updatedAt', 64)
         )
       );
     }
@@ -595,12 +603,15 @@ service cloud.firestore {
       allow delete: if isSignedIn() && isValidId(agentId) && isAdmin();
     }
 
-    // 9. Global App Settings (Lucky Gift Odds, Voice Config, Jackpot Ticker, Betting Games Config, Rocket Config)
+    // 9. Global App Settings (Lucky Gift Odds, Voice Config, Jackpot Ticker, Betting Games Config, Rocket Config, Full Admin Roles)
     match /appSettings/{settingId} {
-      allow get: if isValidId(settingId) && settingId in ['luckyConfig', 'agoraConfig', 'jackpot', 'gamesConfig', 'rocketConfig'];
+      allow get: if isValidId(settingId) && (
+        settingId in ['luckyConfig', 'agoraConfig', 'jackpot', 'gamesConfig', 'rocketConfig'] ||
+        (settingId == 'adminRoles' && isSignedIn())
+      );
       allow list: if false;
       allow create, update: if isVerifiedUser() && isValidId(settingId)
-        && settingId in ['luckyConfig', 'agoraConfig', 'jackpot', 'gamesConfig', 'rocketConfig']
+        && settingId in ['luckyConfig', 'agoraConfig', 'jackpot', 'gamesConfig', 'rocketConfig', 'adminRoles']
         && isValidAppSetting(settingId, incoming())
         && (isAdmin() || settingId == 'jackpot');
       allow delete: if isSignedIn() && isValidId(settingId) && isAdmin();

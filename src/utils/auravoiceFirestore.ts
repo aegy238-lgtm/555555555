@@ -668,6 +668,33 @@ export async function saveRocketLevelsToFirestore(levels: RocketLevelConfig[]): 
   }
 }
 
+export async function saveAdminUserIdsToFirestore(adminUserIds: string[]): Promise<boolean> {
+  const path = 'appSettings/adminRoles';
+  try {
+    const cleanIds = Array.from(
+      new Set(
+        (adminUserIds || [])
+          .filter((id): id is string => typeof id === 'string')
+          .map((id) => id.trim().replace(/[^a-zA-Z0-9_-]/g, ''))
+          .filter((id) => id.length >= 1 && id.length <= 128)
+      )
+    ).slice(0, 100);
+    await setDoc(
+      doc(db, 'appSettings', 'adminRoles'),
+      stripUndefined({
+        adminUserIds: cleanIds,
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
 export async function saveAgoraConfigToFirestore(cfg: AgoraVoiceConfig): Promise<boolean> {
   const path = 'appSettings/agoraConfig';
   try {
@@ -1119,6 +1146,7 @@ export function subscribeAppSettings(handlers: {
   onJackpot: (banner: GlobalJackpotBannerState) => void;
   onGamesConfig?: (games: BettingGameConfig[]) => void;
   onRocketLevels?: (levels: RocketLevelConfig[]) => void;
+  onAdminUserIds?: (ids: string[]) => void;
 }): Unsubscribe {
   const unsubLucky = onSnapshot(
     doc(db, 'appSettings', 'luckyConfig'),
@@ -1179,12 +1207,29 @@ export function subscribeAppSettings(handlers: {
     (error) => logAndSwallow(error, OperationType.GET, 'appSettings/rocketConfig')
   );
 
+  const unsubAdminRoles = onSnapshot(
+    doc(db, 'appSettings', 'adminRoles'),
+    (snap) => {
+      if (snap.exists() && handlers.onAdminUserIds) {
+        const d = snap.data() as { adminUserIds?: unknown };
+        if (Array.isArray(d?.adminUserIds)) {
+          const clean = d.adminUserIds
+            .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+            .slice(0, 100);
+          handlers.onAdminUserIds(clean);
+        }
+      }
+    },
+    (error) => logAndSwallow(error, OperationType.GET, 'appSettings/adminRoles')
+  );
+
   return () => {
     unsubLucky();
     unsubAgora();
     unsubJackpot();
     unsubGames();
     unsubRocket();
+    unsubAdminRoles();
   };
 }
 

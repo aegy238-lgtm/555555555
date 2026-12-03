@@ -83,6 +83,7 @@ import {
   saveLuckyConfigToFirestore,
   saveBettingGamesToFirestore,
   saveRocketLevelsToFirestore,
+  saveAdminUserIdsToFirestore,
   saveAgoraConfigToFirestore,
   saveGlobalJackpotToFirestore,
   seedAllAppDataToFirestore,
@@ -158,6 +159,9 @@ interface AppContextType {
   isAdminAccount: boolean;
   adminEmail: string;
   adminSession: AdminEmailSession | null;
+  adminUserIds: string[];
+  adminGrantFullAdmin: (userId: string) => { ok: boolean; message: string };
+  adminRevokeFullAdmin: (userId: string) => { ok: boolean; message: string };
   adminAuthStatus: AdminAuthStatus | null;
   refreshAdminAuthStatus: () => Promise<void>;
   claimAdminEmailAccount: (params: {
@@ -930,10 +934,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void refreshFirebaseConnection();
   }, [refreshAdminAuthStatus, refreshFirebaseConnection]);
 
-  // Exclusive Admin Account Check (Server-Verified Admin Session OR Verified Admin Firebase Email)
+  const [adminUserIds, setAdminUserIds] = useState<string[]>(() => {
+    try {
+      const raw = localStorage.getItem('auravoice_admin_users_v1');
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          return Array.from(
+            new Set(
+              parsed
+                .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+                .map((id) => id.trim())
+            )
+          ).slice(0, 100);
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_admin_users_v1', JSON.stringify(adminUserIds));
+    } catch {
+      // ignore
+    }
+  }, [adminUserIds]);
+
+  const resolvedActiveUserId =
+    users.find((u) => u.id === currentUserId)?.id || users[0]?.id || GUEST_FALLBACK_USER.id;
+
+  // Exclusive Admin Account Check (Server-Verified Admin Session, Verified Admin Firebase Email, OR Granted Full Admin Account)
   const isAdminAccount =
     Boolean(adminSession) ||
-    Boolean(firebaseUser?.email && ADMIN_EMAILS.has(firebaseUser.email.trim().toLowerCase()));
+    Boolean(firebaseUser?.email && ADMIN_EMAILS.has(firebaseUser.email.trim().toLowerCase())) ||
+    adminUserIds.includes(resolvedActiveUserId) ||
+    Boolean(firebaseUser?.uid && adminUserIds.includes(firebaseUser.uid));
 
   const setCurrentView = (view: 'user_app' | 'agent_portal' | 'admin_dashboard') => {
     if (view === 'admin_dashboard' && !isAdminAccount) {
@@ -1439,6 +1477,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setRocketLevels(normalizeRocketLevels(levels));
         }
       },
+      onAdminUserIds: (ids) => {
+        if (Array.isArray(ids)) {
+          const delSet = deletedUserIdsRef.current;
+          setAdminUserIds(
+            Array.from(new Set(ids.map((id) => id.trim()).filter((id) => id && !delSet.has(id)))).slice(
+              0,
+              100
+            )
+          );
+        }
+      },
     });
 
     return () => {
@@ -1629,6 +1678,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (Array.isArray(state.rocketLevels) && state.rocketLevels.length > 0) {
       setRocketLevels(normalizeRocketLevels(state.rocketLevels));
+    }
+
+    if (Array.isArray(state.adminUserIds)) {
+      const delSet = deletedUserIdsRef.current;
+      const cleanIds = Array.from(
+        new Set(
+          state.adminUserIds
+            .filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+            .map((id) => id.trim())
+            .filter((id) => !delSet.has(id))
+        )
+      ).slice(0, 100);
+      setAdminUserIds(cleanIds);
     }
 
     if (state.userOverrides && typeof state.userOverrides === 'object' && !Array.isArray(state.userOverrides)) {
@@ -1983,6 +2045,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           // ignore
         }
         setUsers((prev) => prev.filter((u) => u.id !== userId));
+        setAdminUserIds((prev) => prev.filter((id) => id !== userId));
         setRooms((prev) =>
           prev
             .filter((r) => r.ownerId !== userId)
@@ -2016,6 +2079,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setActiveRoomId(null);
           setGuestAccessBypass(false);
         }
+      }
+    } else if (cmdType === 'GRANT_FULL_ADMIN') {
+      const userId = typeof payload.userId === 'string' ? payload.userId.trim() : '';
+      if (userId && !deletedUserIdsRef.current.has(userId)) {
+        setAdminUserIds((prev) =>
+          prev.includes(userId) ? prev : [userId, ...prev].slice(0, 100)
+        );
+      }
+    } else if (cmdType === 'REVOKE_FULL_ADMIN') {
+      const userId = typeof payload.userId === 'string' ? payload.userId.trim() : '';
+      if (userId) {
+        setAdminUserIds((prev) => prev.filter((id) => id !== userId));
       }
     } else if (cmdType === 'UPDATE_BETTING_GAMES') {
       if (Array.isArray(payload.games)) {
@@ -5271,6 +5346,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const remainingUsers = users.filter((u) => u.id !== userId);
     setUsers((prev) => prev.filter((u) => u.id !== userId));
+    setAdminUserIds((prev) => {
+      if (!prev.includes(userId)) return prev;
+      const next = prev.filter((id) => id !== userId);
+      void saveAdminUserIdsToFirestore(next);
+      return next;
+    });
     setRooms((prev) =>
       prev
         .filter((r) => r.ownerId !== userId)
@@ -5308,6 +5389,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void deleteUserFromFirestore(userId);
     void sendAdminCommand('DELETE_USER_ACCOUNT', { userId });
     setCloudMessage('تم حذف الحساب نهائياً من النظام.');
+  };
+
+  const adminGrantFullAdmin = (userId: string): { ok: boolean; message: string } => {
+    const cleanId = (userId || '').trim();
+    if (!cleanId || deletedUserIdsRef.current.has(cleanId)) {
+      return { ok: false, message: 'تعذر العثور على الحساب المطلوب.' };
+    }
+    const targetUser = users.find((u) => u.id === cleanId);
+    if (!targetUser) {
+      return { ok: false, message: 'الحساب غير موجود في قائمة المستخدمين.' };
+    }
+    if (adminUserIds.includes(cleanId)) {
+      return {
+        ok: true,
+        message: `الحساب (${targetUser.displayName}) يمتلك صلاحية الأدمن الكامل بالفعل.`,
+      };
+    }
+    const nextIds = [cleanId, ...adminUserIds].slice(0, 100);
+    setAdminUserIds(nextIds);
+    void saveAdminUserIdsToFirestore(nextIds);
+    void sendAdminCommand('GRANT_FULL_ADMIN', { userId: cleanId });
+    const msg = `تم منح (${targetUser.displayName} - ID: ${targetUser.userCode}) صلاحية الأدمن الكامل في لوحة التحكم!`;
+    setCloudMessage(msg);
+    return { ok: true, message: msg };
+  };
+
+  const adminRevokeFullAdmin = (userId: string): { ok: boolean; message: string } => {
+    const cleanId = (userId || '').trim();
+    if (!cleanId) {
+      return { ok: false, message: 'معرّف الحساب غير صالح.' };
+    }
+    const isMasterSession =
+      Boolean(adminSessionRef.current) ||
+      Boolean(firebaseUser?.email && ADMIN_EMAILS.has(firebaseUser.email.trim().toLowerCase()));
+    if (!isMasterSession && (cleanId === currentUser.id || cleanId === firebaseUser?.uid)) {
+      return {
+        ok: false,
+        message: 'لا يمكنك سحب صلاحية الأدمن الكامل من حسابك النشط حالياً.',
+      };
+    }
+    const targetUser = users.find((u) => u.id === cleanId);
+    const nextIds = adminUserIds.filter((id) => id !== cleanId);
+    setAdminUserIds(nextIds);
+    void saveAdminUserIdsToFirestore(nextIds);
+    void sendAdminCommand('REVOKE_FULL_ADMIN', { userId: cleanId });
+    const msg = `تم سحب صلاحية الأدمن الكامل من (${targetUser?.displayName || cleanId}).`;
+    setCloudMessage(msg);
+    return { ok: true, message: msg };
   };
 
   const adminCreateBettingGame = (gameData: {
@@ -5528,6 +5657,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isAdminAccount,
         adminEmail: adminSession?.email || adminAuthStatus?.emailHint || ADMIN_EMAIL,
         adminSession,
+        adminUserIds,
+        adminGrantFullAdmin,
+        adminRevokeFullAdmin,
         adminAuthStatus,
         refreshAdminAuthStatus,
         claimAdminEmailAccount,

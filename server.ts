@@ -243,6 +243,7 @@ interface ServerDashboardState {
   agoraConfig: Record<string, unknown> | null;
   userOverrides: Record<string, Record<string, unknown>>;
   deletedUserIds: string[];
+  adminUserIds: string[];
   bettingGames: Record<string, unknown>[];
   rocketLevels: Record<string, unknown>[];
   closedRoomIds: string[];
@@ -583,6 +584,14 @@ function loadServerDashboardState(): ServerDashboardState {
             deletedUserIds: Array.isArray(parsed.deletedUserIds)
               ? parsed.deletedUserIds.map(String).slice(-500)
               : [],
+            adminUserIds: Array.isArray(parsed.adminUserIds)
+              ? Array.from(
+                  new Set(
+                    parsed.adminUserIds
+                      .filter((id): id is string => typeof id === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(id))
+                  )
+                ).slice(0, 100)
+              : [],
             bettingGames: Array.isArray(parsed.bettingGames)
               ? parsed.bettingGames.slice(-30)
               : [],
@@ -626,6 +635,7 @@ function loadServerDashboardState(): ServerDashboardState {
     agoraConfig: null,
     userOverrides: {},
     deletedUserIds: [],
+    adminUserIds: [],
     bettingGames: [],
     rocketLevels: [],
     closedRoomIds: [],
@@ -761,16 +771,36 @@ const SERVER_ADMIN_EMAIL_ALLOWLIST = new Set(
     (process.env.VITE_ADMIN_EMAIL || "").trim().toLowerCase(),
   ].filter(Boolean)
 );
-const firebaseTokenCache = new Map<string, { email: string; expMs: number }>();
+const firebaseTokenCache = new Map<string, { email: string; uid: string; expMs: number }>();
+
+function isFirebasePrincipalAuthorized(cleanEmail: string, cleanUid: string): boolean {
+  if (cleanUid && serverDashboardState.deletedUserIds.includes(cleanUid)) {
+    return false;
+  }
+  const activeClaimedEmail = (claimedAdminCredential?.email || "").trim().toLowerCase();
+  const envEmail = (getEnvAdminConfig()?.email || "").trim().toLowerCase();
+  const allowedByEmail =
+    Boolean(cleanEmail) &&
+    (SERVER_ADMIN_EMAIL_ALLOWLIST.has(cleanEmail) ||
+      (Boolean(activeClaimedEmail) && cleanEmail === activeClaimedEmail) ||
+      (Boolean(envEmail) && cleanEmail === envEmail));
+  const allowedByPromotedUid =
+    Boolean(cleanUid) && serverDashboardState.adminUserIds.includes(cleanUid);
+  return allowedByEmail || allowedByPromotedUid;
+}
 
 async function verifyFirebaseAdminIdToken(
   idToken: string
-): Promise<{ ok: boolean; email?: string }> {
+): Promise<{ ok: boolean; email?: string; uid?: string }> {
   if (!idToken || idToken.length < 40 || idToken.length > 8192) return { ok: false };
   const now = Date.now();
   const cached = firebaseTokenCache.get(idToken);
   if (cached && cached.expMs > now) {
-    return { ok: true, email: cached.email };
+    if (!isFirebasePrincipalAuthorized(cached.email, cached.uid)) {
+      firebaseTokenCache.delete(idToken);
+      return { ok: false };
+    }
+    return { ok: true, email: cached.email || cached.uid, uid: cached.uid };
   }
   try {
     const res = await fetch(
@@ -785,25 +815,22 @@ async function verifyFirebaseAdminIdToken(
     );
     if (!res.ok) return { ok: false };
     const data = (await res.json()) as {
-      users?: Array<{ email?: string; emailVerified?: boolean; disabled?: boolean }>;
+      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean; disabled?: boolean }>;
     };
     const fbUser = data.users?.[0];
     const cleanEmail = (fbUser?.email || "").trim().toLowerCase();
-    if (!cleanEmail || fbUser?.disabled) return { ok: false };
+    const cleanUid = (fbUser?.localId || "").trim();
+    if ((!cleanEmail && !cleanUid) || fbUser?.disabled) return { ok: false };
 
-    const activeClaimedEmail = (claimedAdminCredential?.email || "").trim().toLowerCase();
-    const envEmail = (getEnvAdminConfig()?.email || "").trim().toLowerCase();
-    const isAllowedAdmin =
-      SERVER_ADMIN_EMAIL_ALLOWLIST.has(cleanEmail) ||
-      (activeClaimedEmail && cleanEmail === activeClaimedEmail) ||
-      (envEmail && cleanEmail === envEmail);
-    if (!isAllowedAdmin) return { ok: false };
+    if (!isFirebasePrincipalAuthorized(cleanEmail, cleanUid)) {
+      return { ok: false };
+    }
 
     if (firebaseTokenCache.size > 100) {
       firebaseTokenCache.clear();
     }
-    firebaseTokenCache.set(idToken, { email: cleanEmail, expMs: now + 5 * 60 * 1000 });
-    return { ok: true, email: cleanEmail };
+    firebaseTokenCache.set(idToken, { email: cleanEmail, uid: cleanUid, expMs: now + 5 * 60 * 1000 });
+    return { ok: true, email: cleanEmail || cleanUid, uid: cleanUid };
   } catch {
     return { ok: false };
   }
@@ -2209,8 +2236,32 @@ async function startServer() {
           ].slice(-500);
         }
         delete serverDashboardState.userOverrides[userId];
+        serverDashboardState.adminUserIds = serverDashboardState.adminUserIds.filter(
+          (id) => id !== userId
+        );
         serverDashboardState.customRooms = serverDashboardState.customRooms.filter(
           (r) => String(r.ownerId) !== userId
+        );
+      }
+    } else if (cmdType === "GRANT_FULL_ADMIN") {
+      const userId = sanitizeShortString(payload.userId, 128);
+      if (
+        userId &&
+        /^[a-zA-Z0-9_-]{1,128}$/.test(userId) &&
+        !serverDashboardState.deletedUserIds.includes(userId)
+      ) {
+        if (!serverDashboardState.adminUserIds.includes(userId)) {
+          serverDashboardState.adminUserIds = [
+            userId,
+            ...serverDashboardState.adminUserIds,
+          ].slice(0, 100);
+        }
+      }
+    } else if (cmdType === "REVOKE_FULL_ADMIN") {
+      const userId = sanitizeShortString(payload.userId, 128);
+      if (userId) {
+        serverDashboardState.adminUserIds = serverDashboardState.adminUserIds.filter(
+          (id) => id !== userId
         );
       }
     } else if (cmdType === "UPDATE_BETTING_GAMES") {

@@ -134,6 +134,9 @@ export const AdminDashboard: React.FC = () => {
     setCurrentView,
     adminSession,
     adminEmail,
+    adminUserIds,
+    adminGrantFullAdmin,
+    adminRevokeFullAdmin,
     adminAuthStatus,
     updateAdminEmailCredentials,
     firebaseUser,
@@ -306,6 +309,10 @@ export const AdminDashboard: React.FC = () => {
   const [newBgName, setNewBgName] = useState('');
   const [newBgUrl, setNewBgUrl] = useState('');
   const [roomModTargetUserByRoom, setRoomModTargetUserByRoom] = useState<Record<string, string>>({});
+
+  // Full Admin Grant Search & Account Picker
+  const [adminGrantSearch, setAdminGrantSearch] = useState('');
+  const [selectedGrantUserId, setSelectedGrantUserId] = useState('');
 
   // Self-Hosted Voice Server + Optional Agora Live Voice Settings & Hardware Diagnostics
   const [voiceServerSnapshot, setVoiceServerSnapshot] = useState<VoiceServerStatusSnapshot | null>(null);
@@ -2262,8 +2269,14 @@ export const AdminDashboard: React.FC = () => {
                         className="w-9 h-9 rounded-full object-cover shrink-0"
                       />
                       <div className="min-w-0">
-                        <div className="font-bold text-white truncate">
-                          {u.displayName} · <span className="text-amber-300">VIP {u.vipLevel}</span>
+                        <div className="font-bold text-white truncate flex items-center gap-1.5">
+                          <span className="truncate">{u.displayName}</span>
+                          <span className="text-amber-300 shrink-0">· VIP {u.vipLevel}</span>
+                          {adminUserIds.includes(u.id) && (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-300 text-[10px] font-black shrink-0">
+                              أدمن كامل
+                            </span>
+                          )}
                         </div>
                         <div className="text-[11px] text-slate-400 font-mono">ID: {u.userCode}</div>
                       </div>
@@ -2294,9 +2307,16 @@ export const AdminDashboard: React.FC = () => {
                       className="w-12 h-12 rounded-full object-cover ring-2 ring-amber-400 shrink-0"
                     />
                     <div className="min-w-0">
-                      <h3 className="font-black text-base text-white truncate">
-                        {selectedUser.displayName}
-                      </h3>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h3 className="font-black text-base text-white truncate">
+                          {selectedUser.displayName}
+                        </h3>
+                        {adminUserIds.includes(selectedUser.id) && (
+                          <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/45 text-emerald-200 text-[10px] font-black">
+                            أدمن كامل في لوحة التحكم
+                          </span>
+                        )}
+                      </div>
                       <div className="text-xs text-amber-300 font-mono truncate">
                         ID: {selectedUser.userCode} · المستوى {selectedUser.level} · VIP{' '}
                         {selectedUser.vipLevel}
@@ -2305,6 +2325,29 @@ export const AdminDashboard: React.FC = () => {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const isPromoted = adminUserIds.includes(selectedUser.id);
+                        const res = isPromoted
+                          ? adminRevokeFullAdmin(selectedUser.id)
+                          : adminGrantFullAdmin(selectedUser.id);
+                        showAdminNotice(res.message);
+                      }}
+                      className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold border transition-colors flex items-center justify-center gap-1.5 ${
+                        adminUserIds.includes(selectedUser.id)
+                          ? 'bg-emerald-500/20 hover:bg-rose-500/20 border-emerald-400/50 hover:border-rose-400/50 text-emerald-200 hover:text-rose-200'
+                          : 'bg-indigo-500/20 hover:bg-indigo-500/35 border-indigo-400/45 text-indigo-200'
+                      }`}
+                    >
+                      <ShieldCheck className="w-3.5 h-3.5" />
+                      <span>
+                        {adminUserIds.includes(selectedUser.id)
+                          ? 'سحب الأدمن الكامل'
+                          : 'منح أدمن كامل'}
+                      </span>
+                    </button>
+
                     <button
                       onClick={() => adminToggleMute(selectedUser.id)}
                       className={`flex-1 sm:flex-none min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-bold transition-colors ${
@@ -3162,37 +3205,207 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* TAB 7: STAFF ROLES & PERMISSIONS */}
-      {activeTab === 'staff' && (
-        <div className="space-y-4">
-          <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-400/25 text-xs text-indigo-200">
-            نظام الصلاحيات الموزعة (RBAC): لكل مشرف وموظف صلاحيات واضحة ومستقلة.
-          </div>
+      {/* TAB 7: STAFF ROLES & FULL ADMIN PERMISSIONS */}
+      {activeTab === 'staff' && (() => {
+        const cleanQuery = adminGrantSearch.trim().toLowerCase();
+        const candidateUsers = users.filter((u) => {
+          if (!cleanQuery) return true;
+          return (
+            u.displayName.toLowerCase().includes(cleanQuery) ||
+            u.username.toLowerCase().includes(cleanQuery) ||
+            u.userCode.toLowerCase().includes(cleanQuery) ||
+            u.id.toLowerCase().includes(cleanQuery)
+          );
+        });
+        const effectiveSelectedGrantId =
+          selectedGrantUserId && candidateUsers.some((u) => u.id === selectedGrantUserId)
+            ? selectedGrantUserId
+            : candidateUsers[0]?.id || '';
+        const promotedAdminUsers = adminUserIds
+          .map((id) => users.find((u) => u.id === id))
+          .filter((u): u is NonNullable<typeof u> => Boolean(u));
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            {staff.map((member) => (
-              <div
-                key={member.id}
-                className="p-4 rounded-2xl bg-[#101524] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-white/8 flex items-center justify-center font-bold text-amber-400 shrink-0">
-                    <Shield className="w-5 h-5" />
+        return (
+          <div className="space-y-5">
+            {/* Full Admin Dashboard Grant Panel */}
+            <div className="p-4 sm:p-6 rounded-3xl bg-gradient-to-br from-[#131c33] via-[#101524] to-[#0c111f] border border-emerald-400/35 shadow-xl space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-white/10 pb-3.5">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
+                    <ShieldCheck className="w-5 h-5" />
                   </div>
-                  <div className="min-w-0">
-                    <div className="font-bold text-white truncate">{member.name}</div>
-                    <div className="text-slate-400 truncate">
-                      @{member.username} · {member.lastActive}
-                    </div>
+                  <div>
+                    <h3 className="text-sm sm:text-base font-black text-white">
+                      منح أدمن كامل في لوحة التحكم لأي حساب
+                    </h3>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      اختر أي حساب من المستخدمين المسجلين لإعطائه دخولاً وصلاحيات كاملة 100% لجميع أقسام لوحة التحكم.
+                    </p>
                   </div>
                 </div>
-
-                <span className="text-xs font-bold text-indigo-300 shrink-0">{member.role}</span>
+                <span className="px-3 py-1 rounded-full bg-emerald-500/15 border border-emerald-400/35 text-emerald-300 text-[11px] font-black self-start sm:self-auto">
+                  {promotedAdminUsers.length} حساب بصلاحية أدمن كامل
+                </span>
               </div>
-            ))}
+
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 text-xs">
+                <div className="md:col-span-4 relative">
+                  <Search className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={adminGrantSearch}
+                    onChange={(e) => setAdminGrantSearch(e.target.value)}
+                    placeholder="ابحث بالاسم أو ID الحساب..."
+                    className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl pr-9 pl-3 text-white focus:outline-none focus:border-emerald-400"
+                  />
+                </div>
+
+                <div className="md:col-span-5">
+                  <select
+                    value={effectiveSelectedGrantId}
+                    onChange={(e) => setSelectedGrantUserId(e.target.value)}
+                    className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white font-semibold focus:outline-none focus:border-emerald-400"
+                  >
+                    {candidateUsers.length === 0 ? (
+                      <option value="">لا توجد حسابات مطابقة للبحث</option>
+                    ) : (
+                      candidateUsers.map((u) => (
+                        <option key={u.id} value={u.id}>
+                          {u.displayName} (ID: {u.userCode})
+                          {adminUserIds.includes(u.id) ? ' ✓ أدمن كامل' : ''}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </div>
+
+                <div className="md:col-span-3">
+                  <button
+                    type="button"
+                    disabled={!effectiveSelectedGrantId}
+                    onClick={() => {
+                      if (!effectiveSelectedGrantId) return;
+                      const res = adminGrantFullAdmin(effectiveSelectedGrantId);
+                      showAdminNotice(res.message);
+                    }}
+                    className="w-full min-h-[42px] px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-black flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                  >
+                    <UserPlus className="w-4 h-4" />
+                    <span>منح أدمن كامل</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Active Master + Promoted Full Admins List */}
+              <div className="space-y-2.5 pt-2">
+                <div className="text-xs font-bold text-slate-300">
+                  الحسابات التي تمتلك صلاحية الأدمن الكامل حالياً:
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-400/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                      <Shield className="w-4 h-4" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-black text-amber-200 truncate">
+                        حساب المالك الأساسي (Super Admin)
+                      </div>
+                      <div className="text-[11px] text-slate-300 font-mono truncate" dir="ltr">
+                        {adminSession?.email || adminAuthStatus?.emailHint || adminEmail}
+                      </div>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-amber-400/20 border border-amber-400/40 text-amber-200 text-[10px] font-black self-start sm:self-auto">
+                    صلاحية أساسية دائمة
+                  </span>
+                </div>
+
+                {promotedAdminUsers.length === 0 ? (
+                  <div className="p-4 rounded-2xl bg-slate-950/70 border border-white/8 text-xs text-slate-400 text-center">
+                    لم يتم ترقية أي حساب مستخدم إضافي للأدمن الكامل بعد — اختر حساباً من الأعلى واضغط «منح أدمن كامل».
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                    {promotedAdminUsers.map((adminUser) => {
+                      const isSelfActive = adminUser.id === currentUser.id;
+                      return (
+                        <div
+                          key={adminUser.id}
+                          className="p-3.5 rounded-2xl bg-slate-950/85 border border-emerald-400/25 flex items-center justify-between gap-3 text-xs"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <img
+                              src={adminUser.avatar}
+                              alt={adminUser.displayName}
+                              referrerPolicy="no-referrer"
+                              className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-400/60 shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div className="font-bold text-white truncate flex items-center gap-1.5">
+                                <span className="truncate">{adminUser.displayName}</span>
+                                {isSelfActive && (
+                                  <span className="px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-300 text-[10px] font-bold shrink-0">
+                                    أنت
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-slate-400 font-mono truncate">
+                                ID: {adminUser.userCode} · VIP {adminUser.vipLevel}
+                              </div>
+                              <div className="text-[10px] text-emerald-300 font-bold mt-0.5">
+                                صلاحية كاملة لجميع أقسام لوحة التحكم (100%)
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const res = adminRevokeFullAdmin(adminUser.id);
+                              showAdminNotice(res.message);
+                            }}
+                            className="min-h-[36px] px-3 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/30 border border-rose-400/35 text-rose-200 font-bold shrink-0 transition-colors cursor-pointer"
+                          >
+                            سحب الأدمن
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="p-4 rounded-2xl bg-indigo-500/10 border border-indigo-400/25 text-xs text-indigo-200">
+              نظام الصلاحيات الموزعة (RBAC): لكل مشرف وموظف صلاحيات واضحة ومستقلة.
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              {staff.map((member) => (
+                <div
+                  key={member.id}
+                  className="p-4 rounded-2xl bg-[#101524] border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="w-10 h-10 rounded-xl bg-white/8 flex items-center justify-center font-bold text-amber-400 shrink-0">
+                      <Shield className="w-5 h-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="font-bold text-white truncate">{member.name}</div>
+                      <div className="text-slate-400 truncate">
+                        @{member.username} · {member.lastActive}
+                      </div>
+                    </div>
+                  </div>
+
+                  <span className="text-xs font-bold text-indigo-300 shrink-0">{member.role}</span>
+                </div>
+              ))}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* TAB 8: FINANCIAL LEDGER */}
       {activeTab === 'ledger' && (

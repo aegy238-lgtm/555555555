@@ -206,7 +206,7 @@
     },
     "AppSetting": {
       "title": "AppSetting",
-      "description": "Global lucky gift odds, voice config, jackpot ticker, betting games config, and rocket level thresholds.",
+      "description": "Global lucky gift odds, voice config, jackpot ticker, betting games config, rocket level thresholds, and full admin role assignments.",
       "type": "object",
       "properties": {
         "updatedAt": { "type": "string", "maxLength": 64 }

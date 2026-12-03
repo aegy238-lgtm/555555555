@@ -4268,6 +4268,7 @@ export const VoiceRoomView: React.FC = () => {
               <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-3" />
               <InteractiveGamesHub
                 compact={true}
+                onExitGame={() => setActiveBottomDrawer('none')}
                 onOpenWallet={() => {
                   setActiveBottomDrawer('none');
                   setActiveModal('wallet');

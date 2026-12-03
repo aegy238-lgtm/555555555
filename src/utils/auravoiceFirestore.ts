@@ -618,7 +618,7 @@ export async function saveBettingGamesToFirestore(games: BettingGameConfig[]): P
         coverUrl: clampString(g.coverUrl || '', 180000, ''),
         winRatePercent: clampNumber(g.winRatePercent, 0, 100, 35),
         enabled: Boolean(g.enabled),
-        engine: 'fruit_wheel_77' as const,
+        engine: g.engine === 'fish_hunter' ? ('fish_hunter' as const) : ('fruit_wheel_77' as const),
         createdAt: clampString(g.createdAt || new Date().toISOString().slice(0, 10), 64, ''),
         updatedAt: clampString(g.updatedAt || new Date().toISOString(), 64, ''),
       })

@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { sound } from '../utils/audio';
 import { BettingGameConfig } from '../types';
+import { Trophy } from 'lucide-react';
+import { FishHunterGame } from './FishHunterGame';
 
 type SymbolType = 'watermelon' | 'plum' | '77';
 
@@ -207,13 +209,14 @@ function describeSector(cx: number, cy: number, r: number, startAngleDeg: number
 export const InteractiveGamesHub: React.FC<{
   compact?: boolean;
   onOpenWallet?: () => void;
+  onExitGame?: () => void;
   onWinAnnouncement?: (
     gameName: string,
     gameIcon: string,
     winCoins: number,
     mult: number
   ) => void;
-}> = ({ compact = false, onOpenWallet, onWinAnnouncement }) => {
+}> = ({ compact = false, onOpenWallet, onExitGame, onWinAnnouncement }) => {
   const {
     currentUser,
     users,
@@ -272,15 +275,37 @@ export const InteractiveGamesHub: React.FC<{
     plum: 0,
   });
   const [placedChips, setPlacedChips] = useState<PlacedChip[]>([]);
-  const [history, setHistory] = useState<SymbolType[]>(INITIAL_HISTORY_49);
+  const [history, setHistory] = useState<SymbolType[]>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_game_77_history_v2');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return INITIAL_HISTORY_49;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_game_77_history_v2', JSON.stringify(history));
+    } catch {
+      // ignore
+    }
+  }, [history]);
+
   const [lastWinningSymbol, setLastWinningSymbol] = useState<SymbolType>('plum');
   const [lastRoundSummary, setLastRoundSummary] = useState<{ cost: number; win: number }>({
     cost: 0,
     win: 0,
   });
 
-  // Popups ('help' = How to play, 'history' = Game History, 'winners' = Good Luck)
-  const [activePopup, setActivePopup] = useState<'none' | 'help' | 'history' | 'winners'>('none');
+  // Popups ('help' = How to play, 'history' = Game History, 'winners' = Good Luck, 'leaderboard' = Trophy Top Winners)
+  const [activePopup, setActivePopup] = useState<
+    'none' | 'help' | 'history' | 'winners' | 'leaderboard'
+  >('none');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
 
   // Refs for accurate timer closure & leak-free spin settlement
@@ -653,7 +678,13 @@ export const InteractiveGamesHub: React.FC<{
               onClick={() => setSelectedGameId(g.id)}
               className="group relative rounded-2xl overflow-hidden border-2 border-amber-400/50 hover:border-amber-300 bg-[#1a0738] text-right shadow-xl transition-transform active:scale-[0.98]"
             >
-              <div className="h-36 w-full bg-gradient-to-br from-[#3b1278] via-[#22074d] to-[#0c021f] relative overflow-hidden">
+              <div
+                className={`h-36 w-full relative overflow-hidden ${
+                  g.engine === 'fish_hunter'
+                    ? 'bg-gradient-to-br from-[#074285] via-[#0b5ea8] to-[#08275c]'
+                    : 'bg-gradient-to-br from-[#3b1278] via-[#22074d] to-[#0c021f]'
+                }`}
+              >
                 {g.coverUrl ? (
                   <img
                     src={g.coverUrl}
@@ -661,6 +692,25 @@ export const InteractiveGamesHub: React.FC<{
                     referrerPolicy="no-referrer"
                     className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                   />
+                ) : g.engine === 'fish_hunter' ? (
+                  <div className="w-full h-full flex items-center justify-center gap-3 relative px-3">
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_65%,rgba(251,146,60,0.38),transparent_60%)]" />
+                    <img
+                      src="/assets/fish-hunter/fish_swordfish.png"
+                      alt=""
+                      className="w-14 h-12 object-contain relative z-10 drop-shadow-[0_4px_8px_rgba(0,0,0,0.45)]"
+                    />
+                    <img
+                      src="/assets/fish-hunter/fish_golden_turtle.png"
+                      alt=""
+                      className="w-16 h-14 object-contain relative z-10 drop-shadow-[0_4px_10px_rgba(245,158,11,0.45)]"
+                    />
+                    <img
+                      src="/assets/fish-hunter/fish_golden_whale.png"
+                      alt=""
+                      className="w-16 h-12 object-contain relative z-10 drop-shadow-[0_4px_8px_rgba(0,0,0,0.45)]"
+                    />
+                  </div>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center gap-3">
                     <WatermelonArtwork className="w-12 h-12" />
@@ -680,6 +730,26 @@ export const InteractiveGamesHub: React.FC<{
           ))}
         </div>
       </div>
+    );
+  }
+
+  if (activeGame?.engine === 'fish_hunter') {
+    return (
+      <FishHunterGame
+        gameConfig={activeGame}
+        onOpenWallet={onOpenWallet}
+        onWinAnnouncement={onWinAnnouncement}
+        onExit={() => {
+          if (enabledGames.length > 1) {
+            setSelectedGameId(null);
+          } else if (onExitGame) {
+            onExitGame();
+          } else {
+            setActiveModal('none');
+            if (!compact) setActiveTab('room');
+          }
+        }}
+      />
     );
   }
 
@@ -819,6 +889,15 @@ export const InteractiveGamesHub: React.FC<{
               title="How to play"
             >
               ?
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActivePopup('leaderboard')}
+              className="w-10 h-10 rounded-full bg-gradient-to-b from-[#e879f9] via-[#a21caf] to-[#6b21a8] border-[2.5px] border-[#e9d5ff] shadow-[0_4px_12px_rgba(0,0,0,0.6)] flex items-center justify-center active:scale-95 transition-transform"
+              title="لوحة المتصدرين (كأس 77)"
+            >
+              <Trophy className="w-5 h-5 text-amber-300" />
             </button>
 
             <button
@@ -1493,6 +1572,70 @@ export const InteractiveGamesHub: React.FC<{
                 <div>Cost: {lastRoundSummary.cost}</div>
                 <div>Win: {lastRoundSummary.win}</div>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* POPUP: LEADERBOARD TROPHY (كأس 77 المتصدرين) */}
+      {activePopup === 'leaderboard' && (
+        <div
+          className="absolute inset-0 z-50 bg-black/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+          onClick={() => setActivePopup('none')}
+        >
+          <div
+            className="relative w-full max-w-[340px] rounded-2xl bg-[#230b4a] border-2 border-[#eab308] p-4 pt-12 text-white shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Top Golden Trophy Medallion */}
+            <div className="absolute -top-12 left-1/2 -translate-x-1/2 flex flex-col items-center pointer-events-none">
+              <div className="w-20 h-14 rounded-t-full bg-gradient-to-b from-[#fef08a] to-[#eab308] border-[3px] border-[#facc15] shadow-lg flex items-center justify-center">
+                <Trophy className="w-8 h-8 text-slate-950" />
+              </div>
+              <div
+                className="w-[240px] -mt-2 py-1.5 rounded-t-xl rounded-b-md text-center font-black text-base text-[#1e293b] shadow-lg border border-[#78350f]"
+                style={{
+                  background: 'linear-gradient(180deg, #fef08a 0%, #eab308 100%)',
+                }}
+              >
+                كأس المتصدرين 77
+              </div>
+            </div>
+
+            <p className="text-center text-xs font-semibold text-slate-200 mt-2 mb-3">
+              قائمة أفضل الرابحين في عجلة الفواكه 77
+            </p>
+
+            <div className="space-y-2 max-h-[260px] overflow-y-auto pr-1">
+              {users.slice(0, 8).map((u, idx) => (
+                <div
+                  key={u.id}
+                  className="rounded-xl bg-[#34156b] border border-white/10 px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className={`w-6 h-6 rounded-full font-black text-xs flex items-center justify-center shrink-0 ${
+                      idx === 0 ? 'bg-amber-400 text-slate-950' : idx === 1 ? 'bg-slate-300 text-slate-950' : idx === 2 ? 'bg-orange-500 text-white' : 'bg-slate-800 text-slate-300'
+                    }`}>
+                      {idx + 1}
+                    </span>
+                    <img
+                      src={u.avatar}
+                      alt={u.displayName}
+                      referrerPolicy="no-referrer"
+                      className="w-9 h-9 rounded-full object-cover border border-amber-400/50 shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold text-white truncate">{u.displayName}</div>
+                      <div className="text-[10px] text-amber-300 font-mono">السطوة الملكية</div>
+                    </div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="text-xs font-black text-amber-300 tabular-nums">
+                      {formatCompactNum((u.coins || 1000) * (idx + 2))} 🪙
+                    </div>
+                  </div>
+                </div>
+              ))}
             </div>
           </div>
         </div>

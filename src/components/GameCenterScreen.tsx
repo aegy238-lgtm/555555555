@@ -177,7 +177,7 @@ export const GameCenterScreen: React.FC = () => {
                 ألعاب الرهان التفاعلية الملكية
               </h2>
               <p className="text-xs sm:text-sm text-slate-300">
-                عجلة الفواكه 77 المباشرة مع مضاعفات فورية ومكافآت عملات حقيقية داخل الغرف.
+                عجلة الفواكه 77 وصائد الأسماك الملكي المباشر مع مضاعفات فورية ومكافآت عملات حقيقية.
               </p>
             </div>
             <span className="text-4xl shrink-0">🎰</span>

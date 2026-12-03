@@ -108,9 +108,10 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
     }
     const ok = convertDiamondsToCoins(exchangeAmount);
     if (ok) {
+      const convertedCoins = Math.round(exchangeAmount);
       showToast(
         'success',
-        `تم تحويل ${exchangeAmount.toLocaleString()} ألماسة إلى ${Math.round(exchangeAmount * 2.1).toLocaleString()} كوينز فوراً`
+        `تم استبدال ${exchangeAmount.toLocaleString()} ألماسة إلى ${convertedCoins.toLocaleString()} كوينز (1:1) فوراً`
       );
     }
   };
@@ -136,7 +137,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
+    <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
       <div className="w-full max-w-md sm:max-w-2xl bg-[#110d1b] border-t-2 sm:border-2 border-amber-400/50 rounded-t-[32px] sm:rounded-3xl shadow-[0_0_50px_rgba(245,158,11,0.25)] overflow-hidden flex flex-col max-h-[94vh] text-white">
 
         {/* Top Luxury Header */}
@@ -448,7 +449,7 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
             <div className="space-y-4">
               <div className="p-3.5 rounded-2xl bg-fuchsia-500/15 border border-fuchsia-400/40 text-xs text-fuchsia-200 flex items-center justify-end gap-2 text-right">
                 <span>
-                  استبدل الألماس المكتسب من الهدايا بكوينزات ذهبية فوراً مع مكافأة إضافية +10% مجاناً!
+                  استبدل الألماس المكتسب من الدعم والهدايا بكوينزات ذهبية فوراً بنسبة 1:1 (كل 1 ألماس = 1 كوينز) أو اطلب سحبه نقداً.
                 </span>
                 <Sparkles className="w-5 h-5 text-fuchsia-400 shrink-0" />
               </div>
@@ -486,16 +487,12 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
 
                 <div className="p-3.5 rounded-2xl bg-black/40 border border-white/10 space-y-1.5 text-xs">
                   <div className="flex items-center justify-between text-stone-300">
-                    <span className="font-mono">{(exchangeAmount * 2).toLocaleString()} 🪙</span>
-                    <span>القيمة الأساسية (1 ألماس = 2 كوينز):</span>
-                  </div>
-                  <div className="flex items-center justify-between text-emerald-400 font-bold">
-                    <span className="font-mono">+{Math.round(exchangeAmount * 0.1).toLocaleString()} 🪙</span>
-                    <span>بونص المحفظة الملكية (+10%):</span>
+                    <span className="font-mono">1 ألماس = 1 كوينز</span>
+                    <span>سعر الاستبدال المعتمد:</span>
                   </div>
                   <div className="pt-2 border-t border-white/10 flex items-center justify-between text-sm font-black text-amber-300">
                     <span className="font-mono text-base">
-                      {Math.round(exchangeAmount * 2.1).toLocaleString()} 🪙
+                      {Math.max(0, Math.round(exchangeAmount)).toLocaleString()} 🪙
                     </span>
                     <span>الإجمالي المضاف لرصيد الكوينز:</span>
                   </div>
@@ -567,14 +564,16 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
           {/* =============================================================== */}
           {/* TAB 4: TRANSACTIONS HISTORY                                     */}
           {/* =============================================================== */}
-          {activeTab === 'history' && (
+          {activeTab === 'history' && (() => {
+            const myTransactions = transactions.filter((tx) => tx.userId === currentUser.id);
+            return (
             <div className="space-y-3">
-              {transactions.length === 0 ? (
+              {myTransactions.length === 0 ? (
                 <div className="text-center py-8 text-stone-400 text-xs">
                   لا توجد عمليات مسجلة بعد
                 </div>
               ) : (
-                transactions.slice(0, 35).map((tx) => (
+                myTransactions.slice(0, 35).map((tx) => (
                   <div
                     key={tx.id}
                     className="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between gap-2 text-xs"
@@ -615,7 +614,8 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
                 ))
               )}
             </div>
-          )}
+            );
+          })()}
         </div>
       </div>
     </div>

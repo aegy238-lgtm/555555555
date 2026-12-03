@@ -275,7 +275,7 @@ export interface BettingGameConfig {
   coverUrl?: string;
   winRatePercent: number; // 0-100 single slider controlled by admin
   enabled: boolean;
-  engine: 'fruit_wheel_77';
+  engine: 'fruit_wheel_77' | 'fish_hunter';
   createdAt?: string;
   updatedAt?: string;
 }

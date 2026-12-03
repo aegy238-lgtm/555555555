@@ -313,7 +313,7 @@ interface AppContextType {
   adminZeroUserAccount: (userId: string) => void;
   adminDeleteUserAccount: (userId: string) => void;
   bettingGames: BettingGameConfig[];
-  adminCreateBettingGame: (game: { nameAr: string; nameEn?: string; coverUrl?: string; winRatePercent: number; enabled?: boolean }) => BettingGameConfig;
+  adminCreateBettingGame: (game: { nameAr: string; nameEn?: string; coverUrl?: string; winRatePercent: number; enabled?: boolean; engine?: 'fruit_wheel_77' | 'fish_hunter' }) => BettingGameConfig;
   adminUpdateBettingGame: (gameId: string, updates: Partial<BettingGameConfig>) => void;
   adminDeleteBettingGame: (gameId: string) => void;
   applyGameRoundResult: (params: { betCoins: number; winCoins: number; gameName: string }) => { coins: number };
@@ -791,7 +791,42 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: '2026-01-01',
       updatedAt: '2026-01-01T00:00:00.000Z',
     },
+    {
+      id: 'game_fish_hunter',
+      nameAr: 'صائد الأسماك الملكي',
+      nameEn: 'Fish Hunter',
+      coverUrl: '',
+      winRatePercent: 15,
+      enabled: true,
+      engine: 'fish_hunter',
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
   ];
+
+  const deletedGameIdsRef = React.useRef<Set<string>>(
+    (() => {
+      try {
+        const raw = localStorage.getItem('auravoice_deleted_games_v1');
+        const arr = raw ? JSON.parse(raw) : [];
+        return new Set(Array.isArray(arr) ? arr.map(String) : []);
+      } catch {
+        return new Set<string>();
+      }
+    })()
+  );
+
+  const mergeBuiltInBettingGames = React.useCallback((list: BettingGameConfig[]): BettingGameConfig[] => {
+    const normalized = list.map((g) => ({
+      ...g,
+      engine: g.engine === 'fish_hunter' || g.id === 'game_fish_hunter' ? ('fish_hunter' as const) : ('fruit_wheel_77' as const),
+    }));
+    const hasFish = normalized.some((g) => g.engine === 'fish_hunter' || g.id === 'game_fish_hunter');
+    if (!hasFish && !deletedGameIdsRef.current.has('game_fish_hunter')) {
+      return [...normalized, DEFAULT_BETTING_GAMES[1]];
+    }
+    return normalized;
+  }, []);
 
   const [bettingGames, setBettingGames] = useState<BettingGameConfig[]>(() => {
     try {
@@ -799,7 +834,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed as BettingGameConfig[];
+          return mergeBuiltInBettingGames(parsed as BettingGameConfig[]);
         }
       }
     } catch {
@@ -1469,7 +1504,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       onGamesConfig: (games) => {
         if (Array.isArray(games) && games.length > 0) {
-          setBettingGames(games);
+          setBettingGames(mergeBuiltInBettingGames(games));
         }
       },
       onRocketLevels: (levels) => {
@@ -3411,10 +3446,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         persistAutoLockedRoomIds(autoLockedRoomIdsRef.current);
       }
 
-      // Free up any seat held by currentUser and close room outside if owner left
+      // Free up any seat held by currentUser, reset its charisma, and close room outside if owner left
       setRooms((prev) =>
         prev.map((r) => {
           if (r.id === targetRoomId) {
+            const wasSeated = r.seats.some((s) => s.userId === currentUser.id);
             const updated: VoiceRoom = {
               ...r,
               onlineViewersCount: Math.max(1, r.onlineViewersCount - 1),
@@ -3428,14 +3464,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                       userAvatar: undefined,
                       vipLevel: undefined,
                       level: undefined,
+                      activeFrameId: undefined,
+                      heartPoints: 0,
                       isSpeaking: false,
                       audioLevel: 0,
                     }
                   : s
               ),
             };
-            if (shouldLockForOwner) {
+            if (shouldLockForOwner || wasSeated) {
               void saveRoomToFirestore(updated);
+            }
+            if (shouldLockForOwner) {
               void sendRoomLifecycleUpdate({
                 action: 'lock',
                 roomId: targetRoomId,
@@ -3462,11 +3502,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (seat?.isLocked) {
       return;
     }
-    if (seat?.userId && seat.userId !== currentUser.id) {
+    if (seat?.userId === currentUser.id) {
       return;
     }
 
     sound.playMicClick(true);
+
+    const previousSeat = currentSeats.find((s) => s.userId === currentUser.id);
+    const carriedCharisma = previousSeat?.heartPoints || 0;
 
     const expandedSeatsForSync: RoomSeat[] = Array.from({ length: 8 }, (_, idx) => {
       if (activeRoom.seats && activeRoom.seats[idx]) return activeRoom.seats[idx];
@@ -3489,6 +3532,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           userAvatar: undefined,
           vipLevel: undefined,
           level: undefined,
+          activeFrameId: undefined,
+          heartPoints: 0,
           isSpeaking: false,
           audioLevel: 0,
         };
@@ -3502,6 +3547,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           vipLevel: currentUser.vipLevel,
           level: currentUser.level,
           activeFrameId: currentUser.activeFrameId,
+          heartPoints: carriedCharisma,
           isMuted: false,
           isSpeaking: true,
           audioLevel: 65,
@@ -3552,6 +3598,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             userAvatar: undefined,
             vipLevel: undefined,
             level: undefined,
+            activeFrameId: undefined,
+            heartPoints: 0,
             isSpeaking: false,
             audioLevel: 0,
           }
@@ -3750,12 +3798,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     vipLevel: undefined,
                     level: undefined,
                     activeFrameId: undefined,
+                    heartPoints: 0,
                     isSpeaking: false,
                     audioLevel: 0,
                   }
                 : s
             ),
           };
+          void saveRoomToFirestore(updated);
           return updated;
         }
         return r;
@@ -4132,13 +4182,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     triggerFlyingGift(gift, count, targets.map((t) => t.name).join(', '));
 
     // 2. FAST IN-MEMORY BALANCE & ROOM STATE UPDATE + BACKGROUND CLOUD SYNC
+    const effectiveDiamondPerUnit = gift.diamondReward > 0 ? gift.diamondReward : gift.coinPrice;
     const modifiedUsersForBgSync: User[] = [];
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === currentUser.id) {
+          const isSelfTarget = targets.some((t) => t.id === u.id);
+          const selfDiamondsReward = isSelfTarget ? effectiveDiamondPerUnit * count : 0;
           const updated = {
             ...u,
             coins: Math.max(0, u.coins - totalCoinsNeeded),
+            diamonds: u.diamonds + selfDiamondsReward,
             level: Math.min(100, u.level + Math.floor(totalCoinsNeeded / 20000)),
           };
           modifiedUsersForBgSync.push(updated);
@@ -4146,7 +4200,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
         const isTarget = targets.some((t) => t.id === u.id);
         if (isTarget) {
-          const diamondsReward = gift.diamondReward * count;
+          const diamondsReward = effectiveDiamondPerUnit * count;
           const updated = {
             ...u,
             diamonds: u.diamonds + diamondsReward,
@@ -4159,7 +4213,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
 
-    const diamondsTotal = gift.diamondReward * count * targets.length;
+    const diamondsTotal = effectiveDiamondPerUnit * count * targets.length;
     const heartPointsPerSeat = gift.coinPrice * count;
     const targetSeatSet = new Set(
       targets.map((t) => t.seatIndex).filter((x): x is number => x !== undefined)
@@ -4186,6 +4240,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
 
+    const formattedNow = new Date(now).toISOString().replace('T', ' ').slice(0, 16);
     const newTx: Transaction = {
       id: `tx_${now}_${Math.random().toString(36).slice(2, 5)}`,
       userId: currentUser.id,
@@ -4194,11 +4249,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       coinsDelta: -totalCoinsNeeded,
       diamondsDelta: 0,
       details: `إرسال هدية (${gift.nameAr}) x${count} إلى ${targets.map((t) => t.name).join(', ')}`,
-      timestamp: new Date(now).toISOString().replace('T', ' ').slice(0, 16),
+      timestamp: formattedNow,
       status: 'completed',
       referenceId: activeRoom.id,
     };
-    setTransactions((prev) => [newTx, ...prev]);
+    const recipientTxs: Transaction[] = targets.map((target, idx) => ({
+      id: `tx_rcv_${now}_${idx}_${Math.random().toString(36).slice(2, 5)}`,
+      userId: target.id,
+      userName: target.name,
+      type: 'gift_received',
+      coinsDelta: 0,
+      diamondsDelta: effectiveDiamondPerUnit * count,
+      details: `استلام دعم (${gift.nameAr}) x${count} من ${currentUser.displayName}`,
+      timestamp: formattedNow,
+      status: 'completed',
+      referenceId: activeRoom.id,
+    }));
+    setTransactions((prev) => [...recipientTxs, newTx, ...prev]);
+    recipientTxs.forEach((rtx) => {
+      void saveTransactionToFirestore(rtx);
+    });
 
     const chatGiftMsg: RoomChatMessage = {
       id: `msg_${now}_${Math.random().toString(36).slice(2, 6)}`,
@@ -4223,7 +4293,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setActiveRoomMessages((prev) => [...prev, chatGiftMsg]);
 
-    // 3. DEFERRED BACKGROUND PERSISTENCE (zero UI/animation blocking even during rapid 99x combos)
+    // 3. IMMEDIATE & BACKGROUND PERSISTENCE
+    if (updatedRoomForBgSync) {
+      void saveRoomToFirestore(updatedRoomForBgSync);
+    }
+    modifiedUsersForBgSync.forEach((u) => {
+      void saveUserToFirestore(u);
+    });
+
     queueBackgroundGiftSync({
       users: modifiedUsersForBgSync,
       room: updatedRoomForBgSync,
@@ -4651,14 +4728,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // Convert Diamonds to Coins
+  // Convert Diamonds to Coins (1:1 exact exchange rate)
   const convertDiamondsToCoins = (diamondsToExchange: number): boolean => {
-    if (currentUser.diamonds < diamondsToExchange) {
+    if (diamondsToExchange <= 0 || currentUser.diamonds < diamondsToExchange) {
       return false;
     }
 
-    // Exchange rate: 1 Diamond = 2 Coins + 10% bonus
-    const coinsReceived = Math.round(diamondsToExchange * 2.1);
+    // Exchange rate: 1 Diamond = 1 Coin
+    const coinsReceived = Math.round(diamondsToExchange);
 
     setUsers((prev) =>
       prev.map((u) => {
@@ -5445,16 +5522,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     coverUrl?: string;
     winRatePercent: number;
     enabled?: boolean;
+    engine?: 'fruit_wheel_77' | 'fish_hunter';
   }): BettingGameConfig => {
     const nowIso = new Date().toISOString();
+    const chosenEngine = gameData.engine === 'fish_hunter' ? 'fish_hunter' : 'fruit_wheel_77';
     const newGame: BettingGameConfig = {
       id: `game_${Date.now()}`,
-      nameAr: gameData.nameAr.trim() || 'عجلة الفواكه 77',
-      nameEn: gameData.nameEn?.trim() || 'Fruit Wheel 77',
+      nameAr: gameData.nameAr.trim() || (chosenEngine === 'fish_hunter' ? 'صائد الأسماك الملكي' : 'عجلة الفواكه 77'),
+      nameEn: gameData.nameEn?.trim() || (chosenEngine === 'fish_hunter' ? 'Fish Hunter' : 'Fruit Wheel 77'),
       coverUrl: gameData.coverUrl?.trim() || '',
       winRatePercent: Math.min(100, Math.max(0, Math.round(gameData.winRatePercent))),
       enabled: gameData.enabled !== false,
-      engine: 'fruit_wheel_77',
+      engine: chosenEngine,
       createdAt: nowIso.slice(0, 10),
       updatedAt: nowIso,
     };
@@ -5489,6 +5568,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const adminDeleteBettingGame = (gameId: string) => {
+    deletedGameIdsRef.current.add(gameId);
+    try {
+      localStorage.setItem(
+        'auravoice_deleted_games_v1',
+        JSON.stringify(Array.from(deletedGameIdsRef.current).slice(-50))
+      );
+    } catch {
+      // ignore
+    }
     setBettingGames((prev) => {
       const next = prev.filter((g) => g.id !== gameId);
       void saveBettingGamesToFirestore(next);

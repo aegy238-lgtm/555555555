@@ -298,6 +298,7 @@ export const AdminDashboard: React.FC = () => {
   const [newGameNameAr, setNewGameNameAr] = useState('');
   const [newGameCoverUrl, setNewGameCoverUrl] = useState('');
   const [newGameWinRate, setNewGameWinRate] = useState(35);
+  const [newGameEngine, setNewGameEngine] = useState<'fruit_wheel_77' | 'fish_hunter'>('fish_hunter');
   const [uploadingGameCoverTarget, setUploadingGameCoverTarget] = useState<'new' | string | null>(null);
   const [gameCoverFeedback, setGameCoverFeedback] = useState<{
     target: 'new' | string;
@@ -671,13 +672,14 @@ export const AdminDashboard: React.FC = () => {
       coverUrl: newGameCoverUrl.trim(),
       winRatePercent: newGameWinRate,
       enabled: true,
+      engine: newGameEngine,
     });
     showAdminNotice(
       `تمت إضافة لعبة (${created.nameAr}) بنسبة ربح ${created.winRatePercent}% إلى قسم الألعاب.`
     );
     setNewGameNameAr('');
     setNewGameCoverUrl('');
-    setNewGameWinRate(35);
+    setNewGameWinRate(newGameEngine === 'fish_hunter' ? 15 : 35);
     setGameCoverFeedback(null);
   };
 
@@ -2939,13 +2941,47 @@ export const AdminDashboard: React.FC = () => {
 
             <div className="space-y-3 text-xs">
               <div>
+                <label className="block text-slate-300 mb-1 font-semibold">نوع محرك اللعبة:</label>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewGameEngine('fish_hunter');
+                      setNewGameWinRate(15);
+                    }}
+                    className={`min-h-[40px] rounded-xl px-3 font-bold border text-xs transition-colors ${
+                      newGameEngine === 'fish_hunter'
+                        ? 'bg-sky-500/20 border-sky-400 text-sky-200'
+                        : 'bg-slate-950 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    🐠 صائد الأسماك (Fish Hunter)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewGameEngine('fruit_wheel_77');
+                      setNewGameWinRate(35);
+                    }}
+                    className={`min-h-[40px] rounded-xl px-3 font-bold border text-xs transition-colors ${
+                      newGameEngine === 'fruit_wheel_77'
+                        ? 'bg-purple-500/20 border-purple-400 text-purple-200'
+                        : 'bg-slate-950 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    🎰 عجلة الفواكه 77
+                  </button>
+                </div>
+              </div>
+
+              <div>
                 <label className="block text-slate-300 mb-1 font-semibold">اسم اللعبة:</label>
                 <input
                   type="text"
                   required
                   value={newGameNameAr}
                   onChange={(e) => setNewGameNameAr(e.target.value)}
-                  placeholder="مثال: عجلة الفواكه 77 الملكية"
+                  placeholder={newGameEngine === 'fish_hunter' ? 'مثال: صائد الأسماك الملكي' : 'مثال: عجلة الفواكه 77 الملكية'}
                   className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white focus:outline-none focus:border-purple-400"
                 />
               </div>
@@ -3062,13 +3098,15 @@ export const AdminDashboard: React.FC = () => {
                           className="w-full h-full object-cover"
                         />
                       ) : (
-                        <span className="text-2xl">🎰</span>
+                        <span className="text-2xl">
+                          {game.engine === 'fish_hunter' ? '🐠' : '🎰'}
+                        </span>
                       )}
                     </div>
                     <div className="min-w-0">
                       <div className="font-black text-sm text-white truncate">{game.nameAr}</div>
                       <div className="text-[11px] font-mono text-amber-300 mt-0.5">
-                        نسبة الربح الحالية: {game.winRatePercent}%
+                        {game.engine === 'fish_hunter' ? 'صائد الأسماك' : 'عجلة الفواكه 77'} · نسبة الربح: {game.winRatePercent}%
                       </div>
                     </div>
                   </div>

@@ -43,6 +43,7 @@ import {
 import { BettingGameConfig, GiftCategory, GiftItem, RocketLevelConfig, SoundEffectType, StoreItem } from '../types';
 import { DEFAULT_ROCKET_LEVELS } from '../data/appDefaults';
 import { processGiftImageFile } from '../utils/giftImageUpload';
+import { FoodWheelAdminPanel } from './foodWheel/FoodWheelAdminPanel';
 import { SmartMediaView } from './SmartMediaView';
 import {
   clampEffectDurationSec,
@@ -298,7 +299,7 @@ export const AdminDashboard: React.FC = () => {
   const [newGameNameAr, setNewGameNameAr] = useState('');
   const [newGameCoverUrl, setNewGameCoverUrl] = useState('');
   const [newGameWinRate, setNewGameWinRate] = useState(35);
-  const [newGameEngine, setNewGameEngine] = useState<'fruit_wheel_77' | 'fish_hunter'>('fish_hunter');
+  const [newGameEngine, setNewGameEngine] = useState<'fruit_wheel_77' | 'fish_hunter' | 'golden_food_wheel'>('fish_hunter');
   const [uploadingGameCoverTarget, setUploadingGameCoverTarget] = useState<'new' | string | null>(null);
   const [gameCoverFeedback, setGameCoverFeedback] = useState<{
     target: 'new' | string;
@@ -2942,20 +2943,20 @@ export const AdminDashboard: React.FC = () => {
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block text-slate-300 mb-1 font-semibold">نوع محرك اللعبة:</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() => {
                       setNewGameEngine('fish_hunter');
                       setNewGameWinRate(15);
                     }}
-                    className={`min-h-[40px] rounded-xl px-3 font-bold border text-xs transition-colors ${
+                    className={`min-h-[40px] rounded-xl px-2.5 font-bold border text-xs transition-colors ${
                       newGameEngine === 'fish_hunter'
                         ? 'bg-sky-500/20 border-sky-400 text-sky-200'
                         : 'bg-slate-950 border-white/10 text-slate-400'
                     }`}
                   >
-                    🐠 صائد الأسماك (Fish Hunter)
+                    🐠 صائد الأسماك
                   </button>
                   <button
                     type="button"
@@ -2963,13 +2964,27 @@ export const AdminDashboard: React.FC = () => {
                       setNewGameEngine('fruit_wheel_77');
                       setNewGameWinRate(35);
                     }}
-                    className={`min-h-[40px] rounded-xl px-3 font-bold border text-xs transition-colors ${
+                    className={`min-h-[40px] rounded-xl px-2.5 font-bold border text-xs transition-colors ${
                       newGameEngine === 'fruit_wheel_77'
                         ? 'bg-purple-500/20 border-purple-400 text-purple-200'
                         : 'bg-slate-950 border-white/10 text-slate-400'
                     }`}
                   >
                     🎰 عجلة الفواكه 77
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setNewGameEngine('golden_food_wheel');
+                      setNewGameWinRate(35);
+                    }}
+                    className={`min-h-[40px] rounded-xl px-2.5 font-bold border text-xs transition-colors ${
+                      newGameEngine === 'golden_food_wheel'
+                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
+                        : 'bg-slate-950 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    🍗 عجلة الأطعمة
                   </button>
                 </div>
               </div>
@@ -2981,7 +2996,13 @@ export const AdminDashboard: React.FC = () => {
                   required
                   value={newGameNameAr}
                   onChange={(e) => setNewGameNameAr(e.target.value)}
-                  placeholder={newGameEngine === 'fish_hunter' ? 'مثال: صائد الأسماك الملكي' : 'مثال: عجلة الفواكه 77 الملكية'}
+                  placeholder={
+                    newGameEngine === 'fish_hunter'
+                      ? 'مثال: صائد الأسماك الملكي'
+                      : newGameEngine === 'golden_food_wheel'
+                      ? 'مثال: عجلة الأطعمة الذهبية'
+                      : 'مثال: عجلة الفواكه 77 الملكية'
+                  }
                   className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white focus:outline-none focus:border-purple-400"
                 />
               </div>
@@ -3097,6 +3118,14 @@ export const AdminDashboard: React.FC = () => {
                           referrerPolicy="no-referrer"
                           className="w-full h-full object-cover"
                         />
+                      ) : game.engine === 'golden_food_wheel' ? (
+                        <div className="w-full h-full fw-canvas-bg flex items-center justify-center p-2">
+                          <img
+                            src="/assets/food-wheel/icons/pizza.png"
+                            alt={game.nameAr}
+                            className="w-full h-full object-contain drop-shadow-sm"
+                          />
+                        </div>
                       ) : (
                         <span className="text-2xl">
                           {game.engine === 'fish_hunter' ? '🐠' : '🎰'}
@@ -3106,7 +3135,12 @@ export const AdminDashboard: React.FC = () => {
                     <div className="min-w-0">
                       <div className="font-black text-sm text-white truncate">{game.nameAr}</div>
                       <div className="text-[11px] font-mono text-amber-300 mt-0.5">
-                        {game.engine === 'fish_hunter' ? 'صائد الأسماك' : 'عجلة الفواكه 77'} · نسبة الربح: {game.winRatePercent}%
+                        {game.engine === 'fish_hunter'
+                          ? 'صائد الأسماك'
+                          : game.engine === 'golden_food_wheel'
+                          ? 'عجلة الأطعمة الذهبية'
+                          : 'عجلة الفواكه 77'}{' '}
+                        · نسبة الربح: {game.winRatePercent}%
                       </div>
                     </div>
                   </div>
@@ -3192,6 +3226,14 @@ export const AdminDashboard: React.FC = () => {
                     <span>100% (ربح دائم)</span>
                   </div>
                 </div>
+
+                {game.engine === 'golden_food_wheel' && (
+                  <FoodWheelAdminPanel
+                    game={game}
+                    onUpdate={(updates) => adminUpdateBettingGame(game.id, updates)}
+                    onNotice={showAdminNotice}
+                  />
+                )}
               </div>
             ))}
           </div>

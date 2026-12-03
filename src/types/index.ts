@@ -268,6 +268,24 @@ export interface RechargeAgent {
   ownerUserCode?: string;
 }
 
+export interface FoodWheelAdminSettings {
+  bettingDurationSec?: number;
+  chips?: [number, number, number, number];
+  specialEnabled?: boolean;
+  pizzaWeight?: number;
+  saladWeight?: number;
+  multipliers?: {
+    sausage?: number;
+    chicken?: number;
+    shrimp?: number;
+    steak?: number;
+    tomato?: number;
+    radish?: number;
+    mushroom?: number;
+    corn?: number;
+  };
+}
+
 export interface BettingGameConfig {
   id: string;
   nameAr: string;
@@ -275,7 +293,8 @@ export interface BettingGameConfig {
   coverUrl?: string;
   winRatePercent: number; // 0-100 single slider controlled by admin
   enabled: boolean;
-  engine: 'fruit_wheel_77' | 'fish_hunter';
+  engine: 'fruit_wheel_77' | 'fish_hunter' | 'golden_food_wheel';
+  foodWheelConfig?: FoodWheelAdminSettings;
   createdAt?: string;
   updatedAt?: string;
 }

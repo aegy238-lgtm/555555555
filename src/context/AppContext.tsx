@@ -313,7 +313,7 @@ interface AppContextType {
   adminZeroUserAccount: (userId: string) => void;
   adminDeleteUserAccount: (userId: string) => void;
   bettingGames: BettingGameConfig[];
-  adminCreateBettingGame: (game: { nameAr: string; nameEn?: string; coverUrl?: string; winRatePercent: number; enabled?: boolean; engine?: 'fruit_wheel_77' | 'fish_hunter' }) => BettingGameConfig;
+  adminCreateBettingGame: (game: { nameAr: string; nameEn?: string; coverUrl?: string; winRatePercent: number; enabled?: boolean; engine?: 'fruit_wheel_77' | 'fish_hunter' | 'golden_food_wheel'; foodWheelConfig?: BettingGameConfig['foodWheelConfig'] }) => BettingGameConfig;
   adminUpdateBettingGame: (gameId: string, updates: Partial<BettingGameConfig>) => void;
   adminDeleteBettingGame: (gameId: string) => void;
   applyGameRoundResult: (params: { betCoins: number; winCoins: number; gameName: string }) => { coins: number };
@@ -802,6 +802,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: '2026-01-01',
       updatedAt: '2026-01-01T00:00:00.000Z',
     },
+    {
+      id: 'game_golden_food_wheel',
+      nameAr: 'عجلة الأطعمة الذهبية',
+      nameEn: 'Golden Food Wheel',
+      coverUrl: '',
+      winRatePercent: 35,
+      enabled: true,
+      engine: 'golden_food_wheel',
+      foodWheelConfig: {
+        bettingDurationSec: 20,
+        chips: [2000, 10000, 50000, 100000],
+        specialEnabled: true,
+        pizzaWeight: 1.5,
+        saladWeight: 2.2,
+        multipliers: {
+          sausage: 10,
+          chicken: 15,
+          shrimp: 25,
+          steak: 45,
+          tomato: 5,
+          radish: 5,
+          mushroom: 5,
+          corn: 5,
+        },
+      },
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
   ];
 
   const deletedGameIdsRef = React.useRef<Set<string>>(
@@ -819,13 +847,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const mergeBuiltInBettingGames = React.useCallback((list: BettingGameConfig[]): BettingGameConfig[] => {
     const normalized = list.map((g) => ({
       ...g,
-      engine: g.engine === 'fish_hunter' || g.id === 'game_fish_hunter' ? ('fish_hunter' as const) : ('fruit_wheel_77' as const),
+      engine:
+        g.engine === 'golden_food_wheel' || g.id === 'game_golden_food_wheel'
+          ? ('golden_food_wheel' as const)
+          : g.engine === 'fish_hunter' || g.id === 'game_fish_hunter'
+          ? ('fish_hunter' as const)
+          : ('fruit_wheel_77' as const),
     }));
-    const hasFish = normalized.some((g) => g.engine === 'fish_hunter' || g.id === 'game_fish_hunter');
+    const result = [...normalized];
+    const hasFish = result.some((g) => g.engine === 'fish_hunter' || g.id === 'game_fish_hunter');
     if (!hasFish && !deletedGameIdsRef.current.has('game_fish_hunter')) {
-      return [...normalized, DEFAULT_BETTING_GAMES[1]];
+      result.push(DEFAULT_BETTING_GAMES[1]);
     }
-    return normalized;
+    const hasFoodWheel = result.some(
+      (g) => g.engine === 'golden_food_wheel' || g.id === 'game_golden_food_wheel'
+    );
+    if (!hasFoodWheel && !deletedGameIdsRef.current.has('game_golden_food_wheel')) {
+      result.push(DEFAULT_BETTING_GAMES[2]);
+    }
+    return result;
   }, []);
 
   const [bettingGames, setBettingGames] = useState<BettingGameConfig[]>(() => {
@@ -1708,7 +1748,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     if (Array.isArray(state.bettingGames) && state.bettingGames.length > 0) {
-      setBettingGames(state.bettingGames as BettingGameConfig[]);
+      setBettingGames(mergeBuiltInBettingGames(state.bettingGames as BettingGameConfig[]));
     }
 
     if (Array.isArray(state.rocketLevels) && state.rocketLevels.length > 0) {
@@ -5522,18 +5562,57 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     coverUrl?: string;
     winRatePercent: number;
     enabled?: boolean;
-    engine?: 'fruit_wheel_77' | 'fish_hunter';
+    engine?: 'fruit_wheel_77' | 'fish_hunter' | 'golden_food_wheel';
+    foodWheelConfig?: BettingGameConfig['foodWheelConfig'];
   }): BettingGameConfig => {
     const nowIso = new Date().toISOString();
-    const chosenEngine = gameData.engine === 'fish_hunter' ? 'fish_hunter' : 'fruit_wheel_77';
+    const chosenEngine: BettingGameConfig['engine'] =
+      gameData.engine === 'golden_food_wheel'
+        ? 'golden_food_wheel'
+        : gameData.engine === 'fish_hunter'
+        ? 'fish_hunter'
+        : 'fruit_wheel_77';
+    const defaultNameAr =
+      chosenEngine === 'golden_food_wheel'
+        ? 'عجلة الأطعمة الذهبية'
+        : chosenEngine === 'fish_hunter'
+        ? 'صائد الأسماك الملكي'
+        : 'عجلة الفواكه 77';
+    const defaultNameEn =
+      chosenEngine === 'golden_food_wheel'
+        ? 'Golden Food Wheel'
+        : chosenEngine === 'fish_hunter'
+        ? 'Fish Hunter'
+        : 'Fruit Wheel 77';
     const newGame: BettingGameConfig = {
       id: `game_${Date.now()}`,
-      nameAr: gameData.nameAr.trim() || (chosenEngine === 'fish_hunter' ? 'صائد الأسماك الملكي' : 'عجلة الفواكه 77'),
-      nameEn: gameData.nameEn?.trim() || (chosenEngine === 'fish_hunter' ? 'Fish Hunter' : 'Fruit Wheel 77'),
+      nameAr: gameData.nameAr.trim() || defaultNameAr,
+      nameEn: gameData.nameEn?.trim() || defaultNameEn,
       coverUrl: gameData.coverUrl?.trim() || '',
       winRatePercent: Math.min(100, Math.max(0, Math.round(gameData.winRatePercent))),
       enabled: gameData.enabled !== false,
       engine: chosenEngine,
+      ...(chosenEngine === 'golden_food_wheel'
+        ? {
+            foodWheelConfig: gameData.foodWheelConfig || {
+              bettingDurationSec: 20,
+              chips: [2000, 10000, 50000, 100000],
+              specialEnabled: true,
+              pizzaWeight: 1.5,
+              saladWeight: 2.2,
+              multipliers: {
+                sausage: 10,
+                chicken: 15,
+                shrimp: 25,
+                steak: 45,
+                tomato: 5,
+                radish: 5,
+                mushroom: 5,
+                corn: 5,
+              },
+            },
+          }
+        : {}),
       createdAt: nowIso.slice(0, 10),
       updatedAt: nowIso,
     };

@@ -4,6 +4,7 @@ import { sound } from '../utils/audio';
 import { BettingGameConfig } from '../types';
 import { Trophy } from 'lucide-react';
 import { FishHunterGame } from './FishHunterGame';
+import { GoldenFoodWheelGame } from './foodWheel/GoldenFoodWheelGame';
 
 type SymbolType = 'watermelon' | 'plum' | '77';
 
@@ -682,6 +683,8 @@ export const InteractiveGamesHub: React.FC<{
                 className={`h-36 w-full relative overflow-hidden ${
                   g.engine === 'fish_hunter'
                     ? 'bg-gradient-to-br from-[#074285] via-[#0b5ea8] to-[#08275c]'
+                    : g.engine === 'golden_food_wheel'
+                    ? 'fw-canvas-bg'
                     : 'bg-gradient-to-br from-[#3b1278] via-[#22074d] to-[#0c021f]'
                 }`}
               >
@@ -711,6 +714,31 @@ export const InteractiveGamesHub: React.FC<{
                       className="w-16 h-12 object-contain relative z-10 drop-shadow-[0_4px_8px_rgba(0,0,0,0.45)]"
                     />
                   </div>
+                ) : g.engine === 'golden_food_wheel' ? (
+                  <div className="w-full h-full flex items-center justify-center gap-2.5 relative px-3">
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(255,212,46,0.52),transparent_68%)]" />
+                    <div className="w-12 h-12 rounded-full bg-[#fffef2] border-[2.5px] border-[#29b63c] p-1.5 flex items-center justify-center shadow-md relative z-10">
+                      <img
+                        src="/assets/food-wheel/icons/chicken.png"
+                        alt="دجاج"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="w-16 h-16 rounded-full bg-[#fff7a8] border-[3px] border-[#ff9800] p-2 flex items-center justify-center shadow-lg relative z-10">
+                      <img
+                        src="/assets/food-wheel/icons/pizza.png"
+                        alt="بيتزا"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                    <div className="w-12 h-12 rounded-full bg-[#fffef2] border-[2.5px] border-[#29b63c] p-1.5 flex items-center justify-center shadow-md relative z-10">
+                      <img
+                        src="/assets/food-wheel/icons/shrimp.png"
+                        alt="جمبري"
+                        className="w-full h-full object-contain"
+                      />
+                    </div>
+                  </div>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center gap-3">
                     <WatermelonArtwork className="w-12 h-12" />
@@ -737,6 +765,27 @@ export const InteractiveGamesHub: React.FC<{
     return (
       <FishHunterGame
         gameConfig={activeGame}
+        onOpenWallet={onOpenWallet}
+        onWinAnnouncement={onWinAnnouncement}
+        onExit={() => {
+          if (enabledGames.length > 1) {
+            setSelectedGameId(null);
+          } else if (onExitGame) {
+            onExitGame();
+          } else {
+            setActiveModal('none');
+            if (!compact) setActiveTab('room');
+          }
+        }}
+      />
+    );
+  }
+
+  if (activeGame?.engine === 'golden_food_wheel') {
+    return (
+      <GoldenFoodWheelGame
+        gameConfig={activeGame}
+        compact={compact}
         onOpenWallet={onOpenWallet}
         onWinAnnouncement={onWinAnnouncement}
         onExit={() => {

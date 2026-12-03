@@ -618,7 +618,45 @@ export async function saveBettingGamesToFirestore(games: BettingGameConfig[]): P
         coverUrl: clampString(g.coverUrl || '', 180000, ''),
         winRatePercent: clampNumber(g.winRatePercent, 0, 100, 35),
         enabled: Boolean(g.enabled),
-        engine: g.engine === 'fish_hunter' ? ('fish_hunter' as const) : ('fruit_wheel_77' as const),
+        engine:
+          g.engine === 'golden_food_wheel'
+            ? ('golden_food_wheel' as const)
+            : g.engine === 'fish_hunter'
+            ? ('fish_hunter' as const)
+            : ('fruit_wheel_77' as const),
+        foodWheelConfig: g.foodWheelConfig
+          ? stripUndefined({
+              bettingDurationSec: clampNumber(g.foodWheelConfig.bettingDurationSec, 8, 60, 20),
+              chips:
+                Array.isArray(g.foodWheelConfig.chips) && g.foodWheelConfig.chips.length === 4
+                  ? g.foodWheelConfig.chips.map((c) => clampNumber(c, 10, 100000000, 2000))
+                  : undefined,
+              specialEnabled:
+                typeof g.foodWheelConfig.specialEnabled === 'boolean'
+                  ? g.foodWheelConfig.specialEnabled
+                  : undefined,
+              pizzaWeight:
+                typeof g.foodWheelConfig.pizzaWeight === 'number'
+                  ? clampNumber(g.foodWheelConfig.pizzaWeight, 0, 20, 1.5)
+                  : undefined,
+              saladWeight:
+                typeof g.foodWheelConfig.saladWeight === 'number'
+                  ? clampNumber(g.foodWheelConfig.saladWeight, 0, 20, 2.2)
+                  : undefined,
+              multipliers: g.foodWheelConfig.multipliers
+                ? stripUndefined({
+                    sausage: clampNumber(g.foodWheelConfig.multipliers.sausage, 2, 200, 10),
+                    chicken: clampNumber(g.foodWheelConfig.multipliers.chicken, 2, 200, 15),
+                    shrimp: clampNumber(g.foodWheelConfig.multipliers.shrimp, 2, 200, 25),
+                    steak: clampNumber(g.foodWheelConfig.multipliers.steak, 2, 200, 45),
+                    tomato: clampNumber(g.foodWheelConfig.multipliers.tomato, 2, 200, 5),
+                    radish: clampNumber(g.foodWheelConfig.multipliers.radish, 2, 200, 5),
+                    mushroom: clampNumber(g.foodWheelConfig.multipliers.mushroom, 2, 200, 5),
+                    corn: clampNumber(g.foodWheelConfig.multipliers.corn, 2, 200, 5),
+                  })
+                : undefined,
+            })
+          : undefined,
         createdAt: clampString(g.createdAt || new Date().toISOString().slice(0, 10), 64, ''),
         updatedAt: clampString(g.updatedAt || new Date().toISOString(), 64, ''),
       })

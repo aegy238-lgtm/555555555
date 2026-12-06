@@ -115,12 +115,16 @@ const MainLayout: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#070a12] text-slate-100 flex flex-col font-tajawal selection:bg-amber-500 selection:text-slate-950">
+    <div
+      className={`${
+        activeRoom ? 'h-[100dvh] overflow-hidden overscroll-none' : 'min-h-[100dvh]'
+      } bg-[#070a12] text-slate-100 flex flex-col font-tajawal selection:bg-amber-500 selection:text-slate-950`}
+    >
       <GlobalJackpotBanner />
 
       {currentView !== 'user_app' && !activeRoom && <Navbar />}
 
-      <main className="flex-1">
+      <main className={activeRoom ? 'flex-1 h-full overflow-hidden' : 'flex-1'}>
         <Suspense fallback={<ScreenLoader />}>
           {activeRoom ? (
             <VoiceRoomView />

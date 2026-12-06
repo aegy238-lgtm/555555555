@@ -471,6 +471,41 @@ export const VoiceRoomView: React.FC = () => {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const luxuryTimeoutRef = useRef<number | null>(null);
 
+  // Lock page scroll & snap viewport strictly to mobile screen bounds while inside a voice room
+  useEffect(() => {
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevHtmlHeight = html.style.height;
+    const prevBodyOverflow = body.style.overflow;
+    const prevBodyHeight = body.style.height;
+    const prevBodyPosition = body.style.position;
+    const prevBodyInset = body.style.inset;
+    const prevBodyWidth = body.style.width;
+    const prevOverscroll = body.style.overscrollBehavior;
+
+    window.scrollTo(0, 0);
+    html.style.overflow = 'hidden';
+    html.style.height = '100%';
+    body.style.overflow = 'hidden';
+    body.style.height = '100%';
+    body.style.position = 'fixed';
+    body.style.inset = '0';
+    body.style.width = '100%';
+    body.style.overscrollBehavior = 'none';
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      html.style.height = prevHtmlHeight;
+      body.style.overflow = prevBodyOverflow;
+      body.style.height = prevBodyHeight;
+      body.style.position = prevBodyPosition;
+      body.style.inset = prevBodyInset;
+      body.style.width = prevBodyWidth;
+      body.style.overscrollBehavior = prevOverscroll;
+    };
+  }, []);
+
   // Sync room notice & privacy drafts when active room changes
   useEffect(() => {
     if (!activeRoom) return;
@@ -1273,10 +1308,14 @@ export const VoiceRoomView: React.FC = () => {
       triggerSubtleGiftGlide(gift, targetSeats, count, isGiftLucky);
     }
 
-    // 1b. Play full-room transparent stage gift overlay ONLY for non-lucky gifts
+    // 1b. Play custom uploaded gift audio immediately inside user gesture + stage gift overlay
     const pulseKey = ++stagePulseCounterRef.current;
-    if (gift.soundUrl) {
+    if (gift.soundUrl?.trim()) {
       sound.preloadAudioUrl(gift.soundUrl);
+      if (!isRoomSoundMuted) {
+        lastPlayedStageSoundKeyRef.current = pulseKey;
+        sound.playGiftHitAudio(gift.soundEffect, gift.soundUrl, isRoomSoundMuted);
+      }
     }
     const stageMedia = resolveGiftStageMedia(gift);
     if (!isGiftLucky && stageMedia.mediaUrl) {
@@ -1797,7 +1836,7 @@ export const VoiceRoomView: React.FC = () => {
         sound.unlockAudio();
         agoraVoice.resumeRemoteAudio();
       }}
-      className="relative h-dvh w-full bg-[#090c14] flex items-center justify-center font-tajawal select-none overflow-hidden"
+      className="fixed inset-0 z-30 w-full h-full bg-[#090c14] flex items-center justify-center font-tajawal select-none overflow-hidden overscroll-none"
     >
       {/* Desktop Ambient Backdrop so wide viewports never look like an empty void */}
       <div className="hidden sm:block fixed inset-0 pointer-events-none">
@@ -1810,9 +1849,9 @@ export const VoiceRoomView: React.FC = () => {
         <div className="absolute inset-0 bg-gradient-to-b from-[#070a12]/80 via-[#0a0e1a]/75 to-[#060810]/90" />
       </div>
 
-      {/* Main Voice Room Shell (Mobile full-viewport, Desktop refined wide stage frame) */}
+      {/* Main Voice Room Shell (Mobile exact full-viewport inset-0, Desktop refined stage frame) */}
       <div
-        className={`relative w-full max-w-[460px] h-full sm:h-[min(900px,calc(100dvh-2rem))] sm:rounded-[30px] sm:border sm:border-white/10 bg-gradient-to-b ${activeTheme.fallbackGradient} text-white flex flex-col overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.75)]`}
+        className={`relative w-full max-w-[460px] h-full max-h-full sm:h-[min(900px,calc(100dvh-2rem))] sm:rounded-[30px] sm:border sm:border-white/10 bg-gradient-to-b ${activeTheme.fallbackGradient} text-white flex flex-col overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.75)]`}
       >
         {/* Room Theme Wallpaper + Measured Readability Scrim */}
         <img
@@ -1834,7 +1873,7 @@ export const VoiceRoomView: React.FC = () => {
             fallbackUrl={activeStageGift.fallbackUrl}
             preferVideo={activeStageGift.preferVideo}
             alt={activeStageGift.giftName}
-            muted
+            muted={isRoomSoundMuted}
             durationMs={activeStageGift.durationMs}
             hasExplicitDuration={activeStageGift.hasExplicitDuration}
             resetKey={activeStageGift.comboPulseKey}
@@ -1843,6 +1882,19 @@ export const VoiceRoomView: React.FC = () => {
               displayName: activeStageGift.senderName,
               secondaryAvatarUrl: activeStageGift.targetAvatar,
               secondaryName: activeStageGift.targetName,
+            }}
+            onReady={() => {
+              if (
+                activeStageGift.soundUrl?.trim() &&
+                lastPlayedStageSoundKeyRef.current !== activeStageGift.comboPulseKey
+              ) {
+                lastPlayedStageSoundKeyRef.current = activeStageGift.comboPulseKey;
+                sound.playGiftHitAudio(
+                  activeStageGift.soundEffect,
+                  activeStageGift.soundUrl,
+                  isRoomSoundMuted
+                );
+              }
             }}
             onEnded={() => {
               setActiveStageGift(null);
@@ -2774,7 +2826,7 @@ export const VoiceRoomView: React.FC = () => {
         {/* ================================================================= */}
         {/* 5. ERGONOMIC BOTTOM ACTION BAR (Yalla / SoulChill Thumb Zone)     */}
         {/* ================================================================= */}
-        <footer className="relative z-30 shrink-0 px-3.5 py-2.5 bg-[#080b14]/90 backdrop-blur-md border-t border-white/10">
+        <footer className="relative z-30 shrink-0 px-3.5 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-[#080b14]/90 backdrop-blur-md border-t border-white/10">
           {showChatInputBar ? (
             <form onSubmit={handleSendChat} className="flex items-center gap-2">
               <button

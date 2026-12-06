@@ -401,9 +401,22 @@ const TransparentStageVideo: React.FC<TransparentStageVideoProps> = ({
         // ignore seek error before metadata
       }
     }
+    if (!muted) {
+      vid.muted = false;
+      vid.volume = 1;
+    } else {
+      vid.muted = true;
+    }
+    if (!restart && !vid.paused && !vid.ended && vid.muted === muted) {
+      if (!muted) setAutoplayMutedFallback(false);
+      return;
+    }
     const p = vid.play();
     if (p && typeof p.then === 'function') {
       p.then(() => {
+        if (!muted) {
+          setAutoplayMutedFallback(false);
+        }
         if (fallbackRawVideo && vid.readyState >= 2 && !vid.paused) {
           emitReadyOnce();
         }
@@ -423,6 +436,43 @@ const TransparentStageVideo: React.FC<TransparentStageVideoProps> = ({
       });
     }
   };
+
+  // Trigger unmuted play immediately on mount / source swap (important for RAM-cached Blob videos)
+  useEffect(() => {
+    ensureVideoPlay(false);
+  }, [videoSrc, useCrossOrigin]);
+
+  // Sync mute state immediately when room mute toggles, and unmute on next tap if autoplay forced mute
+  useEffect(() => {
+    const vid = videoRef.current;
+    if (vid) {
+      vid.muted = muted;
+      if (!muted) {
+        vid.volume = 1;
+        setAutoplayMutedFallback(false);
+      }
+    }
+  }, [muted]);
+
+  useEffect(() => {
+    if (!autoplayMutedFallback || muted) return;
+    const handleUnlock = () => {
+      const vid = videoRef.current;
+      if (!vid) return;
+      vid.muted = false;
+      vid.volume = 1;
+      setAutoplayMutedFallback(false);
+      void vid.play().catch(() => {});
+    };
+    window.addEventListener('pointerdown', handleUnlock, { once: true, passive: true });
+    window.addEventListener('touchstart', handleUnlock, { once: true, passive: true });
+    window.addEventListener('click', handleUnlock, { once: true, passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleUnlock);
+      window.removeEventListener('touchstart', handleUnlock);
+      window.removeEventListener('click', handleUnlock);
+    };
+  }, [autoplayMutedFallback, muted]);
 
   useEffect(() => {
     if (prevResetKeyRef.current === resetKey) return;
@@ -473,7 +523,7 @@ const TransparentStageVideo: React.FC<TransparentStageVideoProps> = ({
             ? `w-full h-full object-cover object-center mix-blend-screen brightness-[1.06] contrast-[1.12] ${
                 canvasReady ? 'opacity-100' : 'opacity-0'
               }`
-            : 'absolute w-px h-px opacity-0 pointer-events-none'
+            : 'absolute top-0 left-0 w-2 h-2 opacity-[0.001] pointer-events-none'
         }
       />
 

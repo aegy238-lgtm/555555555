@@ -1,12 +1,33 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { X, Crown, MessageCircle, Gift, UserPlus, Check, Sparkles, Edit3, ShieldCheck, Shield, Ban } from 'lucide-react';
+import {
+  X,
+  MessageCircle,
+  Gift,
+  Heart,
+  Check,
+  Edit3,
+  ShieldCheck,
+  Shield,
+  Ban,
+  Copy,
+  Volume2,
+  VolumeX,
+  Info,
+  AtSign,
+  ChevronLeft,
+  Award,
+  ShoppingBag,
+  Sparkles,
+} from 'lucide-react';
 import { GiftModal } from './GiftModal';
 
 interface UserProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
 }
+
+type ShowcaseSection = 'none' | 'achievements' | 'medals' | 'collectibles';
 
 export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onClose }) => {
   const {
@@ -20,235 +41,817 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     canManageRoom,
     toggleRoomModerator,
     banUserFromRoom,
+    sendRoomMessage,
+    updateUserProfile,
   } = useApp();
 
   const [isFollowing, setIsFollowing] = useState(false);
   const [isEditingBio, setIsEditingBio] = useState(false);
   const [bioText, setBioText] = useState('');
   const [roomActionMsg, setRoomActionMsg] = useState<string | null>(null);
+  const [copiedId, setCopiedId] = useState(false);
+  const [mutedPreview, setMutedPreview] = useState(false);
+  const [showInfoPanel, setShowInfoPanel] = useState(false);
+  const [activeShowcase, setActiveShowcase] = useState<ShowcaseSection>('none');
+  const [showGiftModal, setShowGiftModal] = useState(false);
+
+  // Always resolve freshest user record from state so newly equipped profile cards/medals appear immediately
+  const liveUser = useMemo(() => {
+    if (!viewingProfileUser) return null;
+    if (viewingProfileUser.id === currentUser.id) return currentUser;
+    return users.find((u) => u.id === viewingProfileUser.id) || viewingProfileUser;
+  }, [viewingProfileUser, currentUser, users]);
 
   useEffect(() => {
     setRoomActionMsg(null);
+    setCopiedId(false);
+    setShowInfoPanel(false);
+    setActiveShowcase('none');
+    setIsEditingBio(false);
+    setShowGiftModal(false);
   }, [viewingProfileUser?.id, isOpen]);
 
-  if (!isOpen || !viewingProfileUser) return null;
+  if (!isOpen || !liveUser) return null;
 
-  const userFrame = viewingProfileUser.activeFrameId
-    ? storeItems.find((i) => i.type === 'frame' && i.id === viewingProfileUser.activeFrameId)
+  const isMe = liveUser.id === currentUser.id;
+
+  const userProfileCard = liveUser.activeProfileCardId
+    ? storeItems.find((i) => i.type === 'profile_card' && i.id === liveUser.activeProfileCardId)
     : undefined;
 
-  const isMe = viewingProfileUser.id === currentUser.id;
+  const userFrame = liveUser.activeFrameId
+    ? storeItems.find((i) => i.type === 'frame' && i.id === liveUser.activeFrameId)
+    : undefined;
 
-  const handleSaveBio = () => {
-    viewingProfileUser.bio = bioText;
-    setIsEditingBio(false);
+  const userBadge = liveUser.activeBadgeId
+    ? storeItems.find((i) => i.type === 'badge' && i.id === liveUser.activeBadgeId)
+    : undefined;
+
+  const userEntrance = liveUser.activeEntranceId
+    ? storeItems.find((i) => i.type === 'entrance' && i.id === liveUser.activeEntranceId)
+    : undefined;
+
+  const isOwnerOfActiveRoom = Boolean(activeRoom && activeRoom.ownerId === liveUser.id);
+  const isModOfActiveRoom = Boolean(activeRoom && activeRoom.moderators.includes(liveUser.id));
+  const roleLabel = isOwnerOfActiveRoom
+    ? 'القائد'
+    : isModOfActiveRoom
+    ? 'مشرف'
+    : liveUser.agencyRole === 'owner'
+    ? 'مالك وكالة'
+    : liveUser.agencyName
+    ? liveUser.agencyName
+    : liveUser.vipLevel >= 6
+    ? 'إمبراطور'
+    : 'عضو مميز';
+
+  const medalRank = Math.max(1, 30 - Math.min(29, liveUser.vipLevel * 2 + Math.floor(liveUser.level / 10)));
+  const charmLevel = Math.max(1, Math.min(99, Math.round(liveUser.level * 0.45 + liveUser.vipLevel * 3)));
+
+  const canModerateTarget = Boolean(
+    activeRoom &&
+      !isMe &&
+      liveUser.id !== activeRoom.ownerId &&
+      (isRoomOwner(activeRoom) || canManageRoom(activeRoom))
+  );
+
+  const handleCopyId = () => {
+    try {
+      void navigator.clipboard?.writeText(liveUser.userCode);
+    } catch {
+      // ignore
+    }
+    setCopiedId(true);
+    window.setTimeout(() => setCopiedId(false), 1800);
   };
 
+  const handleSaveBio = () => {
+    const trimmed = bioText.trim();
+    if (isMe) {
+      updateUserProfile({ bio: trimmed });
+    }
+    setIsEditingBio(false);
+    setRoomActionMsg('تم حفظ النبذة الشخصية بنجاح.');
+  };
+
+  const handleTagUser = () => {
+    if (activeRoom) {
+      sendRoomMessage(`@${liveUser.displayName} `);
+      onClose();
+    } else {
+      try {
+        void navigator.clipboard?.writeText(`@${liveUser.displayName}`);
+      } catch {
+        // ignore
+      }
+      setRoomActionMsg(`تم نسخ منشن @${liveUser.displayName}`);
+    }
+  };
+
+  const handleOpenGift = () => {
+    setShowGiftModal(true);
+  };
+
+  const toggleShowcase = (sec: ShowcaseSection) => {
+    setActiveShowcase((prev) => (prev === sec ? 'none' : sec));
+  };
+
+  const hasCustomProfileCard = Boolean(userProfileCard?.previewUrl);
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden relative">
-        
-        {/* Cover Photo */}
-        <div className="relative h-28 w-full bg-slate-950">
-          <img
-            src={viewingProfileUser.coverImage}
-            alt=""
-            className="w-full h-full object-cover opacity-60"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-slate-900 via-transparent to-transparent" />
-          
-          <button
-            onClick={onClose}
-            className="absolute top-3 left-3 p-1.5 rounded-full bg-slate-950/70 text-slate-300 hover:text-white"
+    <>
+      <div
+        dir="rtl"
+        onClick={onClose}
+        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/68 backdrop-blur-[3px] animate-in fade-in duration-200 font-tajawal"
+      >
+        {/* Outer wrapper: borderless top-aligned layout for custom uploaded profile cards, winged crest for default */}
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className={`relative w-full max-w-[440px] animate-in slide-in-from-bottom-6 duration-250 ${
+            hasCustomProfileCard ? 'pt-0' : 'pt-14 sm:pt-16'
+          }`}
+        >
+          {/* Floating Avatar Crest */}
+          <div
+            className={`pointer-events-none absolute inset-x-0 z-30 flex items-center justify-center ${
+              hasCustomProfileCard ? 'top-4' : 'top-0'
+            }`}
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        {/* Profile Content */}
-        <div className="px-6 pb-6 pt-0 relative -mt-12 text-center">
-          
-          {/* Avatar with Frame */}
-          <div className="relative inline-flex items-center justify-center w-28 h-28 mx-auto mb-2">
             <div
-              className={
-                userFrame?.previewUrl
-                  ? 'w-[72px] h-[72px] rounded-full overflow-hidden shadow-2xl'
-                  : `w-24 h-24 rounded-full p-1 border-4 ${
-                      viewingProfileUser.activeFrameId
-                        ? 'border-amber-400'
-                        : 'border-white/20'
-                    } shadow-2xl`
-              }
+              className={`relative flex items-center justify-center ${
+                hasCustomProfileCard ? 'w-32 h-[96px]' : 'w-48 h-32'
+              }`}
             >
-              <img
-                src={viewingProfileUser.avatar}
-                alt=""
-                referrerPolicy="no-referrer"
-                className="w-full h-full rounded-full object-cover"
-              />
+              {/* Imperial Golden Wings Emblem only on default card (hidden when custom profile card or frame is active) */}
+              {!userFrame?.previewUrl && !hasCustomProfileCard && (
+                <svg
+                  viewBox="0 0 260 140"
+                  className="absolute inset-0 w-full h-full drop-shadow-[0_6px_16px_rgba(120,53,15,0.65)]"
+                  aria-hidden="true"
+                >
+                  <defs>
+                    <linearGradient id="wingGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#fff7c2" />
+                      <stop offset="38%" stopColor="#f5c542" />
+                      <stop offset="72%" stopColor="#d97706" />
+                      <stop offset="100%" stopColor="#92400e" />
+                    </linearGradient>
+                    <linearGradient id="wingCrimson" x1="0%" y1="0%" x2="100%" y2="0%">
+                      <stop offset="0%" stopColor="#7f1d1d" />
+                      <stop offset="50%" stopColor="#dc2626" />
+                      <stop offset="100%" stopColor="#991b1b" />
+                    </linearGradient>
+                  </defs>
+                  {/* Left sweeping golden-crimson wings */}
+                  <path
+                    d="M98 76 L14 34 L34 62 L18 74 L56 84 L38 100 L96 96 Z"
+                    fill="url(#wingGold)"
+                    stroke="#78350f"
+                    strokeWidth="2"
+                  />
+                  <path
+                    d="M95 82 L30 50 L46 72 L94 92 Z"
+                    fill="url(#wingCrimson)"
+                    opacity="0.88"
+                  />
+                  {/* Right sweeping golden-crimson wings */}
+                  <path
+                    d="M162 76 L246 34 L226 62 L242 74 L204 84 L222 100 L164 96 Z"
+                    fill="url(#wingGold)"
+                    stroke="#78350f"
+                    strokeWidth="2"
+                  />
+                  <path
+                    d="M165 82 L230 50 L214 72 L166 92 Z"
+                    fill="url(#wingCrimson)"
+                    opacity="0.88"
+                  />
+                  {/* Top crown spikes */}
+                  <path
+                    d="M104 34 L118 14 L130 28 L142 14 L156 34 Z"
+                    fill="url(#wingGold)"
+                    stroke="#78350f"
+                    strokeWidth="1.5"
+                  />
+                  {/* Bottom ruby heraldic pedestal */}
+                  <path
+                    d="M92 106 L168 106 L178 124 L82 124 Z"
+                    fill="url(#wingCrimson)"
+                    stroke="url(#wingGold)"
+                    strokeWidth="2.5"
+                  />
+                </svg>
+              )}
+
+              {/* Circular User Avatar */}
+              <div className="relative z-20 w-[84px] h-[84px] rounded-full p-[2.5px] bg-gradient-to-b from-white/95 via-amber-200/85 to-amber-500/80 shadow-[0_8px_24px_rgba(0,0,0,0.55)]">
+                <img
+                  src={liveUser.avatar}
+                  alt={liveUser.displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full rounded-full object-cover bg-slate-900"
+                />
+              </div>
+
+              {/* Equipped Custom Avatar Frame Overlay */}
+              {userFrame?.previewUrl && (
+                <img
+                  src={userFrame.previewUrl}
+                  alt={userFrame.nameAr}
+                  referrerPolicy="no-referrer"
+                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[124px] h-[124px] object-contain z-30 drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+                />
+              )}
             </div>
-            {userFrame?.previewUrl && (
-              <img
-                src={userFrame.previewUrl}
-                alt={userFrame.nameAr}
-                referrerPolicy="no-referrer"
-                className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[122px] h-[122px] object-contain z-20"
-              />
-            )}
-            {viewingProfileUser.vipLevel > 0 && !userFrame?.previewUrl && (
-              <div className="absolute -top-3 inset-x-0 flex justify-center">
-                <span className="text-xl">👑</span>
+          </div>
+
+          {/* Main Profile Card Body (borderless — no yellow outer frame) */}
+          <div
+            className={`relative overflow-hidden text-white ${
+              hasCustomProfileCard
+                ? 'rounded-none sm:rounded-[24px] bg-transparent min-h-[72dvh] sm:min-h-[580px] flex flex-col'
+                : 'rounded-t-[30px] sm:rounded-[30px] shadow-[0_-12px_45px_rgba(0,0,0,0.68)]'
+            }`}
+          >
+            {/* Layer 1: Background Image (Custom Uploaded Profile Card Theme OR Royal Golden Imperial Paper) */}
+            {hasCustomProfileCard && userProfileCard?.previewUrl ? (
+              <div className="absolute inset-0 z-0 pointer-events-none select-none">
+                <img
+                  src={userProfileCard.previewUrl}
+                  alt={userProfileCard.nameAr}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover object-top"
+                />
+                {/* Bottom-only soft readability fade so transparent PNG top crests stay crisp & unobstructed */}
+                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
+              </div>
+            ) : (
+              <div
+                className="absolute inset-0 z-0"
+                style={{
+                  background:
+                    'radial-gradient(ellipse at 50% 12%, #fff1a8 0%, #eab93c 26%, #c68816 58%, #8f5709 86%, #5f3404 100%)',
+                }}
+              >
+                {/* Ornate Golden Filigree / Dragon Motif Overlay */}
+                <svg
+                  viewBox="0 0 440 420"
+                  preserveAspectRatio="none"
+                  className="absolute inset-0 w-full h-full opacity-25 mix-blend-overlay pointer-events-none"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M0 70 Q55 30 95 95 T135 200 Q90 250 40 310 L0 350 Z"
+                    fill="#fff8d6"
+                  />
+                  <path
+                    d="M440 70 Q385 30 345 95 T305 200 Q350 250 400 310 L440 350 Z"
+                    fill="#fff8d6"
+                  />
+                  <circle cx="220" cy="40" r="130" fill="none" stroke="#fff7c2" strokeWidth="2" strokeDasharray="6 6" />
+                </svg>
+                <div className="absolute inset-x-0 top-0 h-20 bg-gradient-to-b from-[#fff5be]/45 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-[#3a1f02]/90 via-[#5a3204]/55 to-transparent" />
               </div>
             )}
-            <div className="absolute -bottom-1 -right-1 z-30 px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 text-slate-950 font-black text-[10px]">
-              VIP {viewingProfileUser.vipLevel}
-            </div>
-          </div>
 
-          <h3 className="font-black text-lg text-slate-100 flex items-center justify-center gap-1.5">
-            <span>{viewingProfileUser.displayName}</span>
-            <span>{viewingProfileUser.countryFlag}</span>
-          </h3>
+            {/* Top Left & Right Floating Utility Buttons */}
+            <div
+              className={`z-30 flex items-center justify-between px-4 ${
+                hasCustomProfileCard ? 'absolute top-14 inset-x-0' : 'relative pt-3.5'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => setShowInfoPanel((v) => !v)}
+                aria-label="معلومات وإدارة"
+                title="معلومات المستخدم"
+                className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
+              >
+                <Info className="w-4 h-4" />
+              </button>
 
-          <div className="flex items-center justify-center gap-2 text-xs font-mono text-amber-400 mt-0.5">
-            <span>ID: {viewingProfileUser.userCode}</span>
-            <span>·</span>
-            <span className="text-slate-400">المستوى {viewingProfileUser.level}</span>
-          </div>
-
-          {/* Agency badge */}
-          {viewingProfileUser.agencyName && (
-            <div className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-slate-800 border border-slate-700 text-xs text-amber-300">
-              <span>⭐</span>
-              <span>{viewingProfileUser.agencyName}</span>
-            </div>
-          )}
-
-          {/* Social Stats Strip */}
-          <div className="grid grid-cols-3 gap-2 my-4 p-3 rounded-2xl bg-slate-950/80 border border-slate-800 text-xs">
-            <div>
-              <div className="font-mono font-bold text-slate-100 text-sm">
-                {viewingProfileUser.followersCount.toLocaleString()}
-              </div>
-              <span className="text-[10px] text-slate-400">المتابعون</span>
-            </div>
-            <div>
-              <div className="font-mono font-bold text-slate-100 text-sm">
-                {viewingProfileUser.followingCount}
-              </div>
-              <span className="text-[10px] text-slate-400">يتابع</span>
-            </div>
-            <div>
-              <div className="font-mono font-bold text-slate-100 text-sm">
-                {viewingProfileUser.friendsCount}
-              </div>
-              <span className="text-[10px] text-slate-400">الأصدقاء</span>
-            </div>
-          </div>
-
-          {/* Bio */}
-          <div className="p-3 rounded-2xl bg-slate-950/60 border border-slate-800/80 text-xs text-slate-300 text-right">
-            <div className="text-[10px] text-slate-400 mb-1 font-bold">النبذة التعريفية (Bio):</div>
-            <p className="leading-relaxed">{viewingProfileUser.bio || 'لا توجد نبذة شخصية بعد.'}</p>
-          </div>
-
-          {/* Action Buttons */}
-          <div className="mt-5 flex items-center gap-2">
-            {!isMe ? (
-              <>
+              <div className="flex items-center gap-1.5">
                 <button
-                  onClick={() => setIsFollowing(!isFollowing)}
-                  className={`flex-1 py-2.5 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 transition-all ${
-                    isFollowing
-                      ? 'bg-slate-800 text-slate-300 border border-slate-700'
-                      : 'bg-gradient-to-r from-amber-500 to-rose-500 text-white shadow-md'
+                  type="button"
+                  onClick={() => setMutedPreview((v) => !v)}
+                  aria-label="الصوت"
+                  title={mutedPreview ? 'تشغيل الصوت' : 'كتم الصوت'}
+                  className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
+                >
+                  {mutedPreview ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="إغلاق"
+                  className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Main Foreground Content */}
+            <div
+              className={`relative z-20 px-4 pb-5 text-center max-h-[82dvh] overflow-y-auto flex-1 flex flex-col justify-between gap-4 ${
+                hasCustomProfileCard ? 'pt-[118px]' : 'pt-9'
+              }`}
+            >
+              <div className="space-y-3.5">
+              {/* Name + Gender + Role Tag */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <h3 className="text-xl font-black text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.65)] tracking-tight">
+                    {liveUser.displayName}
+                  </h3>
+
+                  {/* Gender Emblem */}
+                  <span
+                    className={`w-6 h-6 rounded-full inline-flex items-center justify-center text-xs font-black shadow-md border border-white/50 ${
+                      liveUser.gender === 'female'
+                        ? 'bg-gradient-to-tr from-pink-500 to-rose-400 text-white'
+                        : 'bg-gradient-to-tr from-sky-500 to-blue-400 text-white'
+                    }`}
+                  >
+                    {liveUser.gender === 'female' ? '♀' : '♂'}
+                  </span>
+
+                  {/* Role / Clan Ribbon */}
+                  <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#172554]/90 via-[#1e3a8a]/90 to-[#1e40af]/90 border border-amber-300/65 text-[11px] font-black text-amber-200 shadow-md">
+                    {roleLabel}
+                  </span>
+                </div>
+
+                {/* Copyable ID + SID Row */}
+                <div className="flex items-center justify-center gap-2 text-xs">
+                  <span className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-indigo-600 to-violet-600 border border-amber-300/60 text-[10px] font-black font-mono text-white shadow">
+                    SID
+                  </span>
+                  <button
+                    type="button"
+                    onClick={handleCopyId}
+                    className="inline-flex items-center gap-1.5 font-mono tabular-nums font-black text-sm text-white drop-shadow-[0_1px_4px_rgba(0,0,0,0.75)] hover:text-amber-200 transition-colors"
+                  >
+                    <span>{liveUser.userCode}</span>
+                    {copiedId ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-300" />
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 text-white/85" />
+                    )}
+                  </button>
+                  {copiedId && (
+                    <span className="text-[10px] font-bold text-emerald-200 bg-black/45 px-2 py-0.5 rounded-md">
+                      تم النسخ
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Medals, VIP & Level Badges Strip (الأوسمة والشارات) */}
+              <div className="flex items-center justify-center gap-1.5 flex-wrap">
+                {/* VIP Level Shield */}
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#3a0f08] via-[#7c1d10] to-[#3a0f08] border border-amber-300/80 text-[11px] font-black font-mono text-amber-200 shadow-md">
+                  <span>👑</span>
+                  <span>VIP{liveUser.vipLevel}</span>
+                </span>
+
+                {/* Wealth / User Level Shield */}
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#1e3a8a] to-[#3730a3] border border-amber-300/70 text-[11px] font-black font-mono tabular-nums text-white shadow-md">
+                  <span>⚜️</span>
+                  <span>{liveUser.level}</span>
+                </span>
+
+                {/* Charm / Heart Level Shield */}
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#9d174d] to-[#be185d] border border-pink-300/75 text-[11px] font-black font-mono tabular-nums text-white shadow-md">
+                  <span>💖</span>
+                  <span>{charmLevel}</span>
+                </span>
+
+                {/* Equipped Store Medal / Badge (الوسام المرتدى) */}
+                {userBadge && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#2e1065] via-[#4c1d95] to-[#2e1065] border border-amber-300/80 text-[11px] font-black text-amber-200 shadow-md">
+                    {userBadge.previewUrl ? (
+                      <img
+                        src={userBadge.previewUrl}
+                        alt={userBadge.nameAr}
+                        referrerPolicy="no-referrer"
+                        className="w-4 h-4 object-contain"
+                      />
+                    ) : (
+                      <span>{userBadge.icon}</span>
+                    )}
+                    <span className="max-w-[90px] truncate">{userBadge.nameAr}</span>
+                  </span>
+                )}
+
+                {liveUser.countryFlag && (
+                  <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-black/35 border border-white/20 text-[11px] font-bold">
+                    {liveUser.countryFlag}
+                  </span>
+                )}
+              </div>
+
+              {/* Medal Rank Emerald Banner (ترتيب الوسام) */}
+              <div className="flex items-center justify-center gap-2 flex-wrap">
+                <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-gradient-to-r from-[#064e3b] via-[#047857] to-[#065f46] border border-emerald-300/70 shadow-lg text-xs font-black text-emerald-100">
+                  <Award className="w-3.5 h-3.5 text-amber-300" />
+                  <span>ترتيب الوسام: {medalRank}</span>
+                </div>
+                {liveUser.agencyName && (
+                  <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-r from-[#271b0d] to-[#3f2b12] border border-amber-300/65 shadow-lg text-[11px] font-black text-amber-200">
+                    <span>💎</span>
+                    <span>{liveUser.agencyName}</span>
+                  </div>
+                )}
+              </div>
+
+              {/* 3 Showcase Cards Row (إنجازات / وسام / المقتنيات) matching reference screenshot */}
+              <div className="grid grid-cols-3 gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => toggleShowcase('achievements')}
+                  className={`min-h-[46px] px-2.5 rounded-2xl border flex items-center justify-between gap-1 shadow-md transition-all ${
+                    activeShowcase === 'achievements'
+                      ? 'bg-[#fff8d8] border-amber-500 text-amber-950 scale-[1.02]'
+                      : 'bg-[#fff9e6]/95 hover:bg-[#fff9e6] border-amber-300/80 text-[#593305]'
                   }`}
                 >
-                  {isFollowing ? <Check className="w-3.5 h-3.5" /> : <UserPlus className="w-3.5 h-3.5" />}
-                  <span>{isFollowing ? 'تتابعه حالياً' : 'متابعة'}</span>
+                  <span className="text-xs font-black truncate">إنجازات</span>
+                  <ChevronLeft className="w-4 h-4 text-amber-700 shrink-0" />
                 </button>
 
                 <button
+                  type="button"
+                  onClick={() => toggleShowcase('medals')}
+                  className={`min-h-[46px] px-2 rounded-2xl border flex items-center justify-between gap-1 shadow-md transition-all ${
+                    activeShowcase === 'medals'
+                      ? 'bg-[#e0f2fe] border-sky-400 text-slate-900 scale-[1.02]'
+                      : 'bg-gradient-to-r from-[#d6eeff] to-[#f0f9ff] border-sky-300/80 text-[#0c4a6e]'
+                  }`}
+                >
+                  <span className="text-xs font-black truncate">وسام</span>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    {userBadge?.previewUrl ? (
+                      <img
+                        src={userBadge.previewUrl}
+                        alt={userBadge.nameAr}
+                        referrerPolicy="no-referrer"
+                        className="w-6 h-6 object-contain"
+                      />
+                    ) : (
+                      <span className="text-base">{userBadge?.icon || '🏅'}</span>
+                    )}
+                    <ChevronLeft className="w-3.5 h-3.5 text-sky-700" />
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => toggleShowcase('collectibles')}
+                  className={`min-h-[46px] px-2 rounded-2xl border flex items-center justify-between gap-1 shadow-md transition-all ${
+                    activeShowcase === 'collectibles'
+                      ? 'bg-white border-amber-400 text-slate-900 scale-[1.02]'
+                      : 'bg-white/95 hover:bg-white border-white/80 text-slate-800'
+                  }`}
+                >
+                  <span className="text-xs font-black truncate">المقتنيات</span>
+                  <div className="flex items-center gap-0.5 shrink-0">
+                    {userProfileCard?.previewUrl ? (
+                      <img
+                        src={userProfileCard.previewUrl}
+                        alt={userProfileCard.nameAr}
+                        referrerPolicy="no-referrer"
+                        className="w-6 h-6 rounded-md object-cover border border-amber-400"
+                      />
+                    ) : (
+                      <span className="text-base">👑</span>
+                    )}
+                    <ChevronLeft className="w-3.5 h-3.5 text-slate-500" />
+                  </div>
+                </button>
+              </div>
+
+              {/* Expandable Showcase Drawer (Achievements / Medals / Collectibles / Info) */}
+              {(activeShowcase !== 'none' || showInfoPanel) && (
+                <div className="p-3 rounded-2xl bg-black/55 backdrop-blur-md border border-amber-300/35 text-right space-y-2.5 text-xs animate-in fade-in duration-150">
+                  {(activeShowcase === 'achievements' || showInfoPanel) && (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="p-2 rounded-xl bg-white/8 border border-white/10">
+                          <div className="font-mono font-black text-amber-300 tabular-nums">
+                            {liveUser.followersCount.toLocaleString('en-US')}
+                          </div>
+                          <div className="text-[10px] text-slate-200">المتابعون</div>
+                        </div>
+                        <div className="p-2 rounded-xl bg-white/8 border border-white/10">
+                          <div className="font-mono font-black text-amber-300 tabular-nums">
+                            {liveUser.followingCount.toLocaleString('en-US')}
+                          </div>
+                          <div className="text-[10px] text-slate-200">يتابع</div>
+                        </div>
+                        <div className="p-2 rounded-xl bg-white/8 border border-white/10">
+                          <div className="font-mono font-black text-amber-300 tabular-nums">
+                            {liveUser.friendsCount.toLocaleString('en-US')}
+                          </div>
+                          <div className="text-[10px] text-slate-200">الأصدقاء</div>
+                        </div>
+                      </div>
+                      <div className="p-2.5 rounded-xl bg-white/8 border border-white/10">
+                        <div className="text-[10px] font-bold text-amber-200 mb-1">النبذة التعريفية:</div>
+                        <p className="text-white/90 leading-relaxed">
+                          {liveUser.bio || 'لا توجد نبذة شخصية بعد.'}
+                        </p>
+                      </div>
+                    </div>
+                  )}
+
+                  {activeShowcase === 'medals' && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-amber-300">الأوسمة المفعلة</span>
+                        {isMe && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              setActiveModal('store');
+                            }}
+                            className="text-[11px] font-bold text-sky-300 hover:text-sky-200 inline-flex items-center gap-1"
+                          >
+                            <ShoppingBag className="w-3 h-3" />
+                            <span>تصفح ورفع الأوسمة</span>
+                          </button>
+                        )}
+                      </div>
+                      {userBadge ? (
+                        <div className="flex items-center gap-3 p-2.5 rounded-xl bg-white/10 border border-amber-300/30">
+                          {userBadge.previewUrl ? (
+                            <img
+                              src={userBadge.previewUrl}
+                              alt={userBadge.nameAr}
+                              referrerPolicy="no-referrer"
+                              className="w-11 h-11 rounded-xl object-contain bg-black/40 p-1"
+                            />
+                          ) : (
+                            <span className="text-3xl">{userBadge.icon}</span>
+                          )}
+                          <div className="min-w-0">
+                            <div className="font-black text-white truncate">{userBadge.nameAr}</div>
+                            <div className="text-[10px] text-amber-200/80 truncate">
+                              {userBadge.descriptionAr}
+                            </div>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="text-[11px] text-slate-300 text-center py-2">
+                          لا يوجد وسام مخصص مرتدى حالياً — يمكن الحصول على الأوسمة أو رفعها من المتجر.
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {activeShowcase === 'collectibles' && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <span className="font-black text-amber-300">مقتنيات البروفايل الحالية</span>
+                        {isMe && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onClose();
+                              setActiveModal('store');
+                            }}
+                            className="text-[11px] font-bold text-amber-200 hover:text-white inline-flex items-center gap-1"
+                          >
+                            <Sparkles className="w-3 h-3" />
+                            <span>تغيير ورق البروفايل</span>
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-3 gap-2 text-center">
+                        <div className="p-2 rounded-xl bg-white/8 border border-white/10 space-y-1">
+                          <div className="text-[10px] text-amber-200">ورق البروفايل</div>
+                          <div className="font-bold text-white truncate text-[11px]">
+                            {userProfileCard?.nameAr || 'الذهبي الملكي'}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-xl bg-white/8 border border-white/10 space-y-1">
+                          <div className="text-[10px] text-amber-200">الإطار</div>
+                          <div className="font-bold text-white truncate text-[11px]">
+                            {userFrame?.nameAr || 'الأجنحة الذهبية'}
+                          </div>
+                        </div>
+                        <div className="p-2 rounded-xl bg-white/8 border border-white/10 space-y-1">
+                          <div className="text-[10px] text-amber-200">الدخولية</div>
+                          <div className="font-bold text-white truncate text-[11px]">
+                            {userEntrance?.nameAr || `VIP ${liveUser.vipLevel}`}
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Inline Bio Editor (When editing own bio) */}
+              {isMe && isEditingBio && (
+                <div className="p-3 rounded-2xl bg-black/60 border border-amber-300/40 space-y-2 text-right">
+                  <textarea
+                    rows={2}
+                    value={bioText}
+                    onChange={(e) => setBioText(e.target.value)}
+                    placeholder="اكتب نبذتك التعريفية هنا..."
+                    className="w-full rounded-xl bg-slate-950/90 border border-white/15 p-2.5 text-xs text-white focus:outline-none focus:border-amber-400"
+                  />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={handleSaveBio}
+                      className="flex-1 min-h-[36px] rounded-xl bg-amber-400 text-slate-950 font-black text-xs"
+                    >
+                      حفظ النبذة
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIsEditingBio(false)}
+                      className="px-4 min-h-[36px] rounded-xl bg-white/10 text-white font-bold text-xs"
+                    >
+                      إلغاء
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Self Profile Quick Customization Bar */}
+              {isMe && !isEditingBio && (
+                <div className="grid grid-cols-2 gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose();
+                      setActiveModal('store');
+                    }}
+                    className="min-h-[40px] rounded-xl bg-black/40 hover:bg-black/55 border border-amber-300/50 text-amber-100 font-black text-xs flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5 text-amber-300" />
+                    <span>تخصيص ورق البروفايل والأوسمة</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBioText(liveUser.bio || '');
+                      setIsEditingBio(true);
+                    }}
+                    className="min-h-[40px] rounded-xl bg-black/40 hover:bg-black/55 border border-white/25 text-white font-bold text-xs flex items-center justify-center gap-1.5 transition-colors"
+                  >
+                    <Edit3 className="w-3.5 h-3.5 text-amber-300" />
+                    <span>تعديل نبذتي</span>
+                  </button>
+                </div>
+              )}
+
+              {/* Room Owner / Moderator Quick Controls inside Active Room (Preserved) */}
+              {canModerateTarget && activeRoom && (
+                <div className="p-2.5 rounded-2xl bg-black/55 border border-amber-300/30 space-y-2 text-right">
+                  <div className="text-[10px] font-bold text-amber-200">
+                    إدارة العضو داخل الغرفة ({activeRoom.title})
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {isRoomOwner(activeRoom) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const res = toggleRoomModerator(activeRoom.id, liveUser.id);
+                          setRoomActionMsg(res.message);
+                        }}
+                        className={`flex-1 min-h-[38px] px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border transition-colors ${
+                          activeRoom.moderators.includes(liveUser.id)
+                            ? 'bg-rose-500/20 border-rose-400/50 text-rose-200'
+                            : 'bg-sky-500/25 border-sky-400/50 text-sky-200'
+                        }`}
+                      >
+                        {activeRoom.moderators.includes(liveUser.id) ? (
+                          <>
+                            <Shield className="w-3.5 h-3.5" />
+                            <span>سحب الإشراف</span>
+                          </>
+                        ) : (
+                          <>
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>منح إشراف</span>
+                          </>
+                        )}
+                      </button>
+                    )}
+
+                    {canManageRoom(activeRoom) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          banUserFromRoom(activeRoom.id, liveUser.id);
+                          setRoomActionMsg(`تم حظر ${liveUser.displayName} من الغرفة`);
+                        }}
+                        className="min-h-[38px] px-3.5 rounded-xl bg-rose-950/80 border border-rose-400/50 text-rose-200 font-bold text-xs flex items-center justify-center gap-1.5"
+                      >
+                        <Ban className="w-3.5 h-3.5" />
+                        <span>حظر</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {roomActionMsg && (
+                <div className="text-[11px] font-bold text-emerald-200 bg-black/50 border border-emerald-400/40 rounded-xl py-1.5 px-3">
+                  {roomActionMsg}
+                </div>
+              )}
+              </div>
+
+              {/* Bottom 4-Action Royal Bar (متابعة / محادثة خاصة / @Tag / إهداء) matching screenshot */}
+              <div className="grid grid-cols-4 gap-2 pt-3 border-t border-white/20">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isMe) {
+                      onClose();
+                      setActiveModal('backpack');
+                      return;
+                    }
+                    setIsFollowing((v) => !v);
+                  }}
+                  className="min-h-[56px] flex flex-col items-center justify-center gap-1 rounded-2xl hover:bg-black/25 transition-colors"
+                >
+                  <div
+                    className={`w-10 h-10 rounded-full flex items-center justify-center transition-all ${
+                      isFollowing
+                        ? 'bg-rose-500 text-white shadow-md'
+                        : 'bg-black/25 border border-white/30 text-white'
+                    }`}
+                  >
+                    <Heart className={`w-5 h-5 ${isFollowing ? 'fill-white' : ''}`} />
+                  </div>
+                  <span className="text-[11px] font-black text-white drop-shadow">
+                    {isMe ? 'حقيبتي' : isFollowing ? 'متابَع' : 'متابعة'}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
                   onClick={() => {
                     onClose();
                     setActiveModal('messages');
                   }}
-                  className="py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center gap-1.5"
+                  className="min-h-[56px] flex flex-col items-center justify-center gap-1 rounded-2xl hover:bg-black/25 transition-colors"
                 >
-                  <MessageCircle className="w-3.5 h-3.5 text-cyan-400" />
-                  <span>محادثة</span>
+                  <div className="w-10 h-10 rounded-full bg-black/25 border border-white/30 text-white flex items-center justify-center">
+                    <MessageCircle className="w-5 h-5" />
+                  </div>
+                  <span className="text-[11px] font-black text-white drop-shadow">
+                    محادثة خاصة
+                  </span>
                 </button>
-              </>
-            ) : (
-              <button
-                onClick={() => {
-                  setBioText(viewingProfileUser.bio);
-                  setIsEditingBio(true);
-                }}
-                className="w-full py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 font-bold text-xs flex items-center justify-center gap-1.5"
-              >
-                <Edit3 className="w-3.5 h-3.5 text-amber-400" />
-                <span>تعديل نبذتي الشخصية</span>
-              </button>
-            )}
-          </div>
 
-          {/* Room Owner / Moderator Quick Controls inside Active Room */}
-          {activeRoom && !isMe && viewingProfileUser.id !== activeRoom.ownerId && (isRoomOwner(activeRoom) || canManageRoom(activeRoom)) && (
-            <div className="mt-3 pt-3 border-t border-slate-800 space-y-2 text-right">
-              <div className="text-[11px] font-bold text-slate-400">
-                إدارة العضو داخل الغرفة الحالية ({activeRoom.title})
-              </div>
-              <div className="flex items-center gap-2">
-                {isRoomOwner(activeRoom) && (
-                  <button
-                    onClick={() => {
-                      const res = toggleRoomModerator(activeRoom.id, viewingProfileUser.id);
-                      setRoomActionMsg(res.message);
-                    }}
-                    className={`flex-1 py-2.5 px-3 rounded-xl font-bold text-xs flex items-center justify-center gap-1.5 border transition-colors ${
-                      activeRoom.moderators.includes(viewingProfileUser.id)
-                        ? 'bg-rose-500/15 border-rose-500/40 text-rose-300'
-                        : 'bg-sky-500/20 border-sky-400/40 text-sky-300'
-                    }`}
-                  >
-                    {activeRoom.moderators.includes(viewingProfileUser.id) ? (
-                      <>
-                        <Shield className="w-3.5 h-3.5" />
-                        <span>سحب إشراف الغرفة</span>
-                      </>
-                    ) : (
-                      <>
-                        <ShieldCheck className="w-3.5 h-3.5" />
-                        <span>منح إشراف الغرفة</span>
-                      </>
-                    )}
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleTagUser}
+                  className="min-h-[56px] flex flex-col items-center justify-center gap-1 rounded-2xl hover:bg-black/25 transition-colors"
+                >
+                  <div className="w-10 h-10 rounded-full bg-black/25 border border-white/30 text-white flex items-center justify-center">
+                    <AtSign className="w-5 h-5" />
+                  </div>
+                  <span className="text-[11px] font-black text-white drop-shadow">
+                    Tag@
+                  </span>
+                </button>
 
-                {canManageRoom(activeRoom) && (
-                  <button
-                    onClick={() => {
-                      banUserFromRoom(activeRoom.id, viewingProfileUser.id);
-                      setRoomActionMsg(`تم حظر ${viewingProfileUser.displayName} من الغرفة`);
-                    }}
-                    className="py-2.5 px-3.5 rounded-xl bg-rose-950/70 border border-rose-500/40 text-rose-300 font-bold text-xs flex items-center justify-center gap-1.5"
-                  >
-                    <Ban className="w-3.5 h-3.5" />
-                    <span>حظر</span>
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={handleOpenGift}
+                  className="min-h-[56px] flex flex-col items-center justify-center gap-1 rounded-2xl hover:bg-black/25 transition-colors"
+                >
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-fuchsia-500 via-purple-500 to-pink-500 border border-amber-200/70 text-white flex items-center justify-center shadow-lg">
+                    <Gift className="w-5 h-5" />
+                  </div>
+                  <span className="text-[11px] font-black text-white drop-shadow">
+                    إهداء
+                  </span>
+                </button>
               </div>
-              {roomActionMsg && (
-                <div className="text-[11px] text-emerald-300 font-bold">{roomActionMsg}</div>
-              )}
             </div>
-          )}
-
+          </div>
         </div>
-
       </div>
-    </div>
+
+      {/* Direct Gift Modal when tapping "إهداء" */}
+      {showGiftModal && (
+        <GiftModal
+          isOpen={showGiftModal}
+          onClose={() => setShowGiftModal(false)}
+        />
+      )}
+    </>
   );
 };

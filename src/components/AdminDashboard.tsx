@@ -40,10 +40,19 @@ import {
   Gamepad2,
   Rocket,
 } from 'lucide-react';
-import { BettingGameConfig, GiftCategory, GiftItem, RocketLevelConfig, SoundEffectType, StoreItem } from '../types';
+import {
+  BettingGameConfig,
+  BettingGameEngine,
+  GiftCategory,
+  GiftItem,
+  RocketLevelConfig,
+  SoundEffectType,
+  StoreItem,
+} from '../types';
 import { DEFAULT_ROCKET_LEVELS } from '../data/appDefaults';
 import { processGiftImageFile } from '../utils/giftImageUpload';
 import { FoodWheelAdminPanel } from './foodWheel/FoodWheelAdminPanel';
+import { BettingGameAdminControls } from './games/BettingGameAdminControls';
 import { SmartMediaView } from './SmartMediaView';
 import {
   clampEffectDurationSec,
@@ -167,6 +176,12 @@ export const AdminDashboard: React.FC = () => {
   const [newStoreEffectSec, setNewStoreEffectSec] = useState('');
   const [newStoreDesc, setNewStoreDesc] = useState('');
   const [previewingEntrance, setPreviewingEntrance] = useState<StoreItem | null>(null);
+  const [uploadingStoreImageTarget, setUploadingStoreImageTarget] = useState<'new' | string | null>(null);
+  const [storeImageFeedback, setStoreImageFeedback] = useState<{
+    target: 'new' | string;
+    ok: boolean;
+    text: string;
+  } | null>(null);
 
   type StoreDraft = {
     nameAr: string;
@@ -299,7 +314,7 @@ export const AdminDashboard: React.FC = () => {
   const [newGameNameAr, setNewGameNameAr] = useState('');
   const [newGameCoverUrl, setNewGameCoverUrl] = useState('');
   const [newGameWinRate, setNewGameWinRate] = useState(35);
-  const [newGameEngine, setNewGameEngine] = useState<'fruit_wheel_77' | 'fish_hunter' | 'golden_food_wheel'>('fish_hunter');
+  const [newGameEngine, setNewGameEngine] = useState<BettingGameEngine>('fish_hunter');
   const [uploadingGameCoverTarget, setUploadingGameCoverTarget] = useState<'new' | string | null>(null);
   const [gameCoverFeedback, setGameCoverFeedback] = useState<{
     target: 'new' | string;
@@ -684,6 +699,47 @@ export const AdminDashboard: React.FC = () => {
     setGameCoverFeedback(null);
   };
 
+  const handleStoreImageFileSelect = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+    target: 'new' | StoreItem
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    const targetKey = target === 'new' ? 'new' : target.id;
+    const itemType: StoreItem['type'] = target === 'new' ? newStoreType : target.type;
+    setUploadingStoreImageTarget(targetKey);
+    setStoreImageFeedback(null);
+    try {
+      const result = await processGiftImageFile(file, {
+        maxDim: itemType === 'profile_card' ? 640 : 320,
+      });
+      if (result.ok && result.dataUrl) {
+        if (target === 'new') {
+          setNewStorePreviewUrl(result.dataUrl);
+        } else {
+          setStoreField(target, { previewUrl: result.dataUrl });
+          adminUpdateStoreItem(target.id, { previewUrl: result.dataUrl });
+          showAdminNotice(`تم تحديث صورة (${target.nameAr}) ومزامنتها فوراً.`);
+        }
+        setStoreImageFeedback({
+          target: targetKey,
+          ok: true,
+          text: `تم رفع الصورة بنجاح (${result.formatLabel || 'IMG'} · ${Math.max(1, Math.round((result.sizeBytes || 0) / 1024))}KB).`,
+        });
+      } else {
+        setStoreImageFeedback({
+          target: targetKey,
+          ok: false,
+          text: result.error || 'تعذر قراءة ملف الصورة.',
+        });
+      }
+    } finally {
+      setUploadingStoreImageTarget(null);
+    }
+  };
+
   const handleCreateStoreItem = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newStoreName.trim()) return;
@@ -693,6 +749,7 @@ export const AdminDashboard: React.FC = () => {
       entrance: 'from-cyan-500 via-indigo-500 to-purple-600',
       badge: 'from-yellow-400 via-amber-500 to-orange-600',
       bubble: 'from-fuchsia-500 via-purple-500 to-indigo-600',
+      profile_card: 'from-amber-500 via-yellow-400 to-amber-700',
     };
 
     const defaultIconByType: Record<StoreItem['type'], string> = {
@@ -700,6 +757,7 @@ export const AdminDashboard: React.FC = () => {
       entrance: '🚘',
       badge: '🎖️',
       bubble: '💬',
+      profile_card: '🪪',
     };
 
     const newItem: StoreItem = {
@@ -722,7 +780,9 @@ export const AdminDashboard: React.FC = () => {
           : newStoreType === 'frame'
           ? 'إطار فاخر يحيط بصورتك على المايك وفي الملف الشخصي'
           : newStoreType === 'badge'
-          ? 'وسام شرف مميز يظهر بجانب اسمك في المتجر والغرف'
+          ? 'وسام شرف مميز يظهر بجانب اسمك وفي بطاقة الملف الشخصي'
+          : newStoreType === 'profile_card'
+          ? 'خلفية ورق ملف شخصي ملكي تظهر عند فتح بطاقتك داخل الغرف والتطبيق'
           : 'فقاعة دردشة مخصصة لرسائلك داخل الغرف'),
     };
 
@@ -733,6 +793,7 @@ export const AdminDashboard: React.FC = () => {
     setNewStoreVideoUrl('');
     setNewStoreEffectSec('');
     setNewStoreDesc('');
+    setStoreImageFeedback(null);
   };
 
   // Aggregated KPIs
@@ -1657,9 +1718,10 @@ export const AdminDashboard: React.FC = () => {
               {/* Type Selector Pills */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
                 {[
-                  { id: 'entrance', label: 'تأثير دخولية', emoji: '🚘' },
-                  { id: 'frame', label: 'إطار صورة/مايك', emoji: '🪽' },
+                  { id: 'profile_card', label: 'ورق البروفايل', emoji: '🪪' },
                   { id: 'badge', label: 'وسام / شارة', emoji: '🎖️' },
+                  { id: 'frame', label: 'إطار صورة/مايك', emoji: '🪽' },
+                  { id: 'entrance', label: 'تأثير دخولية', emoji: '🚘' },
                   { id: 'bubble', label: 'فقاعة دردشة', emoji: '💬' },
                 ].map((opt) => (
                   <button
@@ -1691,7 +1753,11 @@ export const AdminDashboard: React.FC = () => {
                     value={newStoreName}
                     onChange={(e) => setNewStoreName(e.target.value)}
                     placeholder={
-                      newStoreType === 'entrance'
+                      newStoreType === 'profile_card'
+                        ? 'مثال: ورق بروفايل التنين الذهبي الملكي'
+                        : newStoreType === 'badge'
+                        ? 'مثال: وسام القائد الذهبي VIP'
+                        : newStoreType === 'entrance'
                         ? 'مثال: دخولية الأسد الذهبي VIP'
                         : newStoreType === 'frame'
                         ? 'مثال: إطار التاج الإمبراطوري'
@@ -1737,16 +1803,20 @@ export const AdminDashboard: React.FC = () => {
               </div>
 
               <div className="space-y-2.5 text-xs">
-                <div>
-                  <label className="block text-slate-300 mb-1 font-semibold flex items-center justify-between gap-1.5">
+                <div className="space-y-1.5">
+                  <label className="block text-slate-300 font-semibold flex items-center justify-between gap-1.5">
                     <span className="flex items-center gap-1.5">
                       <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
                       <span>
-                        {newStoreType === 'frame'
-                          ? 'رابط صورة الإطار (PNG / GIF / WebP / أي رابط):'
+                        {newStoreType === 'profile_card'
+                          ? 'خلفية ورق الملف الشخصي (رفع من الجهاز أو رابط PNG/GIF/WebP):'
+                          : newStoreType === 'badge'
+                          ? 'صورة الوسام (رفع من الجهاز أو رابط PNG/GIF/WebP):'
+                          : newStoreType === 'frame'
+                          ? 'رابط أو رفع صورة الإطار (PNG / GIF / WebP):'
                           : newStoreType === 'entrance'
                           ? 'رابط صورة أو GIF / WebP الدخولية:'
-                          : 'رابط صورة العنصر (PNG / GIF / WebP):'}
+                          : 'صورة العنصر (رفع من الجهاز أو رابط PNG / GIF / WebP):'}
                       </span>
                     </span>
                     {newStorePreviewUrl.trim() && (
@@ -1755,14 +1825,41 @@ export const AdminDashboard: React.FC = () => {
                       </span>
                     )}
                   </label>
+                  <label className="w-full min-h-[40px] px-3 rounded-xl bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/35 text-amber-200 font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors">
+                    <Upload className="w-4 h-4" />
+                    <span>
+                      {uploadingStoreImageTarget === 'new'
+                        ? 'جاري تجهيز الصورة...'
+                        : newStoreType === 'profile_card'
+                        ? 'رفع خلفية ورق البروفايل من الجهاز'
+                        : newStoreType === 'badge'
+                        ? 'رفع صورة الوسام من الجهاز'
+                        : 'رفع صورة من الجهاز'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => void handleStoreImageFileSelect(e, 'new')}
+                    />
+                  </label>
                   <input
                     type="text"
                     dir="ltr"
                     value={newStorePreviewUrl}
                     onChange={(e) => setNewStorePreviewUrl(e.target.value)}
-                    placeholder="https://example.com/item.png أو .gif أو .webp"
+                    placeholder="أو الصق رابط مباشر: https://example.com/item.png أو .gif أو .webp"
                     className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left focus:outline-none focus:border-sky-400"
                   />
+                  {storeImageFeedback?.target === 'new' && (
+                    <p
+                      className={`text-[11px] font-semibold ${
+                        storeImageFeedback.ok ? 'text-emerald-300' : 'text-rose-300'
+                      }`}
+                    >
+                      {storeImageFeedback.text}
+                    </p>
+                  )}
                 </div>
 
                 {newStoreType === 'entrance' && (
@@ -1904,9 +2001,10 @@ export const AdminDashboard: React.FC = () => {
                 <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar text-[11px]">
                   {[
                     { id: 'all', label: `الكل (${storeItems.length})` },
+                    { id: 'profile_card', label: `ورق البروفايل (${storeItems.filter((i) => i.type === 'profile_card').length})` },
+                    { id: 'badge', label: `الأوسمة (${storeItems.filter((i) => i.type === 'badge').length})` },
                     { id: 'frame', label: `الإطارات (${storeItems.filter((i) => i.type === 'frame').length})` },
                     { id: 'entrance', label: `الدخوليات (${storeItems.filter((i) => i.type === 'entrance').length})` },
-                    { id: 'badge', label: `الأوسمة (${storeItems.filter((i) => i.type === 'badge').length})` },
                     { id: 'bubble', label: `الفقاعات (${storeItems.filter((i) => i.type === 'bubble').length})` },
                   ].map((tab) => (
                     <button
@@ -1929,7 +2027,7 @@ export const AdminDashboard: React.FC = () => {
               {storeItems.filter((item) => storeFilter === 'all' || item.type === storeFilter).length === 0 ? (
                 <div className="p-10 rounded-2xl bg-slate-950/60 border border-white/8 text-center text-xs text-slate-400 space-y-2">
                   <div className="text-3xl">🛍️</div>
-                  <div>لا توجد عناصر متجر مرفوعة حالياً — استخدم النموذج الجانبي لإضافة إطارات أو دخوليات أو أوسمة من السيرفر.</div>
+                  <div>لا توجد عناصر متجر مرفوعة حالياً — استخدم النموذج الجانبي لإضافة ورق بروفايل أو أوسمة أو إطارات أو دخوليات.</div>
                 </div>
               ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 max-h-[700px] overflow-y-auto pr-1">
@@ -1941,12 +2039,14 @@ export const AdminDashboard: React.FC = () => {
                       (item.type === 'frame' && currentUser.activeFrameId === item.id) ||
                       (item.type === 'entrance' && currentUser.activeEntranceId === item.id) ||
                       (item.type === 'badge' && currentUser.activeBadgeId === item.id) ||
-                      (item.type === 'bubble' && currentUser.activeBubbleId === item.id);
+                      (item.type === 'bubble' && currentUser.activeBubbleId === item.id) ||
+                      (item.type === 'profile_card' && currentUser.activeProfileCardId === item.id);
                     const typeLabel: Record<StoreItem['type'], string> = {
                       frame: 'إطار',
                       entrance: 'دخولية',
                       badge: 'وسام',
                       bubble: 'فقاعة',
+                      profile_card: 'ورق بروفايل',
                     };
 
                     return (
@@ -2020,14 +2120,29 @@ export const AdminDashboard: React.FC = () => {
                               onChange={(e) => setStoreField(item, { nameAr: e.target.value })}
                               className="w-full min-h-[36px] bg-slate-900 border border-white/10 rounded-xl px-2.5 text-white font-bold focus:outline-none focus:border-amber-400"
                             />
-                            <input
-                              type="text"
-                              dir="ltr"
-                              value={draft.previewUrl}
-                              onChange={(e) => setStoreField(item, { previewUrl: e.target.value })}
-                              placeholder="رابط الصورة / GIF / WebP / PNG"
-                              className="w-full min-h-[36px] bg-slate-900 border border-white/10 rounded-xl px-2.5 text-sky-300 font-mono text-left text-[11px] focus:outline-none focus:border-sky-400"
-                            />
+                            <div className="flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                dir="ltr"
+                                value={draft.previewUrl}
+                                onChange={(e) => setStoreField(item, { previewUrl: e.target.value })}
+                                placeholder="رابط الصورة / GIF / WebP / PNG"
+                                className="flex-1 min-w-0 min-h-[36px] bg-slate-900 border border-white/10 rounded-xl px-2.5 text-sky-300 font-mono text-left text-[11px] focus:outline-none focus:border-sky-400"
+                              />
+                              <label
+                                className="min-h-[36px] px-2.5 rounded-xl bg-amber-500/18 hover:bg-amber-500/28 border border-amber-400/35 text-amber-200 text-[11px] font-bold flex items-center gap-1 cursor-pointer shrink-0"
+                                title="رفع صورة من الجهاز"
+                              >
+                                <Upload className="w-3.5 h-3.5" />
+                                <span>{uploadingStoreImageTarget === item.id ? '...' : 'رفع'}</span>
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  className="hidden"
+                                  onChange={(e) => void handleStoreImageFileSelect(e, item)}
+                                />
+                              </label>
+                            </div>
                             {item.type === 'entrance' && (
                               <>
                                 <input
@@ -2943,49 +3058,32 @@ export const AdminDashboard: React.FC = () => {
             <div className="space-y-3 text-xs">
               <div>
                 <label className="block text-slate-300 mb-1 font-semibold">نوع محرك اللعبة:</label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewGameEngine('fish_hunter');
-                      setNewGameWinRate(15);
-                    }}
-                    className={`min-h-[40px] rounded-xl px-2.5 font-bold border text-xs transition-colors ${
-                      newGameEngine === 'fish_hunter'
-                        ? 'bg-sky-500/20 border-sky-400 text-sky-200'
-                        : 'bg-slate-950 border-white/10 text-slate-400'
-                    }`}
-                  >
-                    🐠 صائد الأسماك
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewGameEngine('fruit_wheel_77');
-                      setNewGameWinRate(35);
-                    }}
-                    className={`min-h-[40px] rounded-xl px-2.5 font-bold border text-xs transition-colors ${
-                      newGameEngine === 'fruit_wheel_77'
-                        ? 'bg-purple-500/20 border-purple-400 text-purple-200'
-                        : 'bg-slate-950 border-white/10 text-slate-400'
-                    }`}
-                  >
-                    🎰 عجلة الفواكه 77
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setNewGameEngine('golden_food_wheel');
-                      setNewGameWinRate(35);
-                    }}
-                    className={`min-h-[40px] rounded-xl px-2.5 font-bold border text-xs transition-colors ${
-                      newGameEngine === 'golden_food_wheel'
-                        ? 'bg-emerald-500/20 border-emerald-400 text-emerald-200'
-                        : 'bg-slate-950 border-white/10 text-slate-400'
-                    }`}
-                  >
-                    🍗 عجلة الأطعمة
-                  </button>
+                <div className="grid grid-cols-2 sm:grid-cols-2 gap-2">
+                  {[
+                    { id: 'fish_hunter' as const, label: '🐠 صائد الأسماك', rate: 15, activeCls: 'bg-sky-500/20 border-sky-400 text-sky-200' },
+                    { id: 'fruit_wheel_77' as const, label: '🎰 عجلة الفواكه 77', rate: 35, activeCls: 'bg-purple-500/20 border-purple-400 text-purple-200' },
+                    { id: 'golden_food_wheel' as const, label: '🍗 عجلة الأطعمة', rate: 35, activeCls: 'bg-emerald-500/20 border-emerald-400 text-emerald-200' },
+                    { id: 'fruit_jackpot_arcade' as const, label: '🍒 جاكبوت الفواكه', rate: 35, activeCls: 'bg-fuchsia-500/20 border-fuchsia-400 text-fuchsia-200' },
+                    { id: 'world_cup_arena' as const, label: '🏆 كأس العالم', rate: 35, activeCls: 'bg-teal-500/20 border-teal-400 text-teal-200' },
+                    { id: 'lucky_fruit_wheel_77' as const, label: '👑 عجلة الحظ 77 HD', rate: 35, activeCls: 'bg-violet-500/20 border-violet-400 text-violet-200' },
+                    { id: 'royal_roulette' as const, label: '🎡 الروليت الملكي', rate: 35, activeCls: 'bg-amber-500/20 border-amber-400 text-amber-200' },
+                  ].map((eng) => (
+                    <button
+                      key={eng.id}
+                      type="button"
+                      onClick={() => {
+                        setNewGameEngine(eng.id);
+                        setNewGameWinRate(eng.rate);
+                      }}
+                      className={`min-h-[40px] rounded-xl px-2.5 font-bold border text-xs transition-colors ${
+                        newGameEngine === eng.id
+                          ? eng.activeCls
+                          : 'bg-slate-950 border-white/10 text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {eng.label}
+                    </button>
+                  ))}
                 </div>
               </div>
 
@@ -3001,6 +3099,14 @@ export const AdminDashboard: React.FC = () => {
                       ? 'مثال: صائد الأسماك الملكي'
                       : newGameEngine === 'golden_food_wheel'
                       ? 'مثال: عجلة الأطعمة الذهبية'
+                      : newGameEngine === 'fruit_jackpot_arcade'
+                      ? 'مثال: جاكبوت الفواكه'
+                      : newGameEngine === 'world_cup_arena'
+                      ? 'مثال: بطولة كأس العالم'
+                      : newGameEngine === 'lucky_fruit_wheel_77'
+                      ? 'مثال: عجلة الحظ 77 الملكية'
+                      : newGameEngine === 'royal_roulette'
+                      ? 'مثال: الروليت الملكي'
                       : 'مثال: عجلة الفواكه 77 الملكية'
                   }
                   className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white focus:outline-none focus:border-purple-400"
@@ -3126,6 +3232,38 @@ export const AdminDashboard: React.FC = () => {
                             className="w-full h-full object-contain drop-shadow-sm"
                           />
                         </div>
+                      ) : game.engine === 'fruit_jackpot_arcade' ? (
+                        <div className="w-full h-full bg-gradient-to-br from-[#4a0d6e] to-[#1a0433] flex items-center justify-center p-2">
+                          <img
+                            src="/assets/games/fruit-jackpot/sprites/fruit_cherry.png"
+                            alt={game.nameAr}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                      ) : game.engine === 'world_cup_arena' ? (
+                        <div className="w-full h-full bg-gradient-to-br from-[#064e3b] to-[#022c22] flex items-center justify-center p-2">
+                          <img
+                            src="/assets/games/world-cup/trophy.png"
+                            alt={game.nameAr}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                      ) : game.engine === 'lucky_fruit_wheel_77' ? (
+                        <div className="w-full h-full bg-gradient-to-br from-[#581c87] to-[#15042d] flex items-center justify-center p-2">
+                          <img
+                            src="/assets/games/lucky-77/icon_77_large.png"
+                            alt={game.nameAr}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
+                      ) : game.engine === 'royal_roulette' ? (
+                        <div className="w-full h-full bg-gradient-to-br from-[#064e2b] to-[#051e12] flex items-center justify-center p-1.5">
+                          <img
+                            src="/assets/games/royal-roulette/wheel_outer.png"
+                            alt={game.nameAr}
+                            className="w-full h-full object-contain"
+                          />
+                        </div>
                       ) : (
                         <span className="text-2xl">
                           {game.engine === 'fish_hunter' ? '🐠' : '🎰'}
@@ -3139,6 +3277,14 @@ export const AdminDashboard: React.FC = () => {
                           ? 'صائد الأسماك'
                           : game.engine === 'golden_food_wheel'
                           ? 'عجلة الأطعمة الذهبية'
+                          : game.engine === 'fruit_jackpot_arcade'
+                          ? 'جاكبوت الفواكه'
+                          : game.engine === 'world_cup_arena'
+                          ? 'بطولة كأس العالم'
+                          : game.engine === 'lucky_fruit_wheel_77'
+                          ? 'عجلة الحظ 77 الملكية'
+                          : game.engine === 'royal_roulette'
+                          ? 'الروليت الملكي'
                           : 'عجلة الفواكه 77'}{' '}
                         · نسبة الربح: {game.winRatePercent}%
                       </div>
@@ -3229,6 +3375,17 @@ export const AdminDashboard: React.FC = () => {
 
                 {game.engine === 'golden_food_wheel' && (
                   <FoodWheelAdminPanel
+                    game={game}
+                    onUpdate={(updates) => adminUpdateBettingGame(game.id, updates)}
+                    onNotice={showAdminNotice}
+                  />
+                )}
+
+                {(game.engine === 'fruit_jackpot_arcade' ||
+                  game.engine === 'world_cup_arena' ||
+                  game.engine === 'lucky_fruit_wheel_77' ||
+                  game.engine === 'royal_roulette') && (
+                  <BettingGameAdminControls
                     game={game}
                     onUpdate={(updates) => adminUpdateBettingGame(game.id, updates)}
                     onNotice={showAdminNotice}

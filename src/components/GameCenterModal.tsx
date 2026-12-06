@@ -30,7 +30,7 @@ export const GameCenterModal: React.FC<GameCenterModalProps> = ({ isOpen, onClos
                 ألعاب الرهان المباشرة
               </h2>
               <p className="text-[11px] text-amber-100/80">
-                عجلة الفواكه 77، صائد الأسماك، وعجلة الأطعمة الذهبية مع ربح فوري
+                جاكبوت الفواكه، كأس العالم، الروليت الملكي، وعجلات الحظ مع ربح فوري
               </p>
             </div>
             <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-orange-600 text-slate-950 flex items-center justify-center shadow-lg">

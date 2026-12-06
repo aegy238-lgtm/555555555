@@ -144,7 +144,7 @@ export function sanitizeStoreItemPayload(item: StoreItem): Record<string, unknow
     nameEn: clampString(item.nameEn || item.nameAr, 120, 'Store Item'),
     priceCoins: clampNumber(item.priceCoins, 0, 1000000000, 1000),
     durationDays: clampNumber(item.durationDays, 1, 3650, 30),
-    previewUrl: clampString(item.previewUrl || '', 2048),
+    previewUrl: clampString(item.previewUrl || '', 180000),
     videoUrl: clampString(item.videoUrl || '', 2048),
     effectDurationSec:
       typeof item.effectDurationSec === 'number' && Number.isFinite(item.effectDurationSec)
@@ -202,6 +202,7 @@ export function sanitizeUserPayload(user: User): Record<string, unknown> {
     activeEntranceId: clampString(user.activeEntranceId || '', 128),
     activeBadgeId: clampString(user.activeBadgeId || '', 128),
     activeBubbleId: clampString(user.activeBubbleId || '', 128),
+    activeProfileCardId: clampString(user.activeProfileCardId || '', 128),
     isMuted: Boolean(user.isMuted),
     isBanned: Boolean(user.isBanned),
     online: Boolean(user.online),
@@ -623,6 +624,14 @@ export async function saveBettingGamesToFirestore(games: BettingGameConfig[]): P
             ? ('golden_food_wheel' as const)
             : g.engine === 'fish_hunter'
             ? ('fish_hunter' as const)
+            : g.engine === 'fruit_jackpot_arcade'
+            ? ('fruit_jackpot_arcade' as const)
+            : g.engine === 'world_cup_arena'
+            ? ('world_cup_arena' as const)
+            : g.engine === 'lucky_fruit_wheel_77'
+            ? ('lucky_fruit_wheel_77' as const)
+            : g.engine === 'royal_roulette'
+            ? ('royal_roulette' as const)
             : ('fruit_wheel_77' as const),
         foodWheelConfig: g.foodWheelConfig
           ? stripUndefined({
@@ -655,6 +664,54 @@ export async function saveBettingGamesToFirestore(games: BettingGameConfig[]): P
                     corn: clampNumber(g.foodWheelConfig.multipliers.corn, 2, 200, 5),
                   })
                 : undefined,
+            })
+          : undefined,
+        fruitJackpotConfig: g.fruitJackpotConfig
+          ? stripUndefined({
+              maxFruitSelections: clampNumber(g.fruitJackpotConfig.maxFruitSelections, 1, 8, 6),
+              bonusChance: clampNumber(g.fruitJackpotConfig.bonusChance, 0, 50, 15),
+              roundDuration: clampNumber(g.fruitJackpotConfig.roundDuration, 8, 35, 15),
+              jackpotBasePool: clampNumber(g.fruitJackpotConfig.jackpotBasePool, 10000, 1000000000, 2893571),
+            })
+          : undefined,
+        worldCupConfig: g.worldCupConfig
+          ? stripUndefined({
+              roundDuration: clampNumber(g.worldCupConfig.roundDuration, 10, 35, 20),
+              jackpotChance: clampNumber(g.worldCupConfig.jackpotChance, 0, 30, 9),
+              jackpotBasePool: clampNumber(g.worldCupConfig.jackpotBasePool, 10000, 1000000000, 13526242),
+              multipliers: g.worldCupConfig.multipliers
+                ? stripUndefined({
+                    es: clampNumber(g.worldCupConfig.multipliers.es, 2, 100, 4),
+                    br: clampNumber(g.worldCupConfig.multipliers.br, 2, 100, 4),
+                    pt: clampNumber(g.worldCupConfig.multipliers.pt, 2, 100, 6),
+                    ma: clampNumber(g.worldCupConfig.multipliers.ma, 2, 100, 6),
+                    fr: clampNumber(g.worldCupConfig.multipliers.fr, 2, 100, 10),
+                    ar: clampNumber(g.worldCupConfig.multipliers.ar, 2, 100, 10),
+                    de: clampNumber(g.worldCupConfig.multipliers.de, 2, 100, 20),
+                    sa: clampNumber(g.worldCupConfig.multipliers.sa, 2, 100, 20),
+                  })
+                : undefined,
+            })
+          : undefined,
+        lucky77Config: g.lucky77Config
+          ? stripUndefined({
+              bettingDurationSec: clampNumber(g.lucky77Config.bettingDurationSec, 8, 30, 15),
+              lucky77BonusChance: clampNumber(g.lucky77Config.lucky77BonusChance, 0, 50, 15),
+              multipliers: g.lucky77Config.multipliers
+                ? stripUndefined({
+                    watermelon: clampNumber(g.lucky77Config.multipliers.watermelon, 2, 50, 2),
+                    seven: clampNumber(g.lucky77Config.multipliers.seven, 2, 100, 8),
+                    plum: clampNumber(g.lucky77Config.multipliers.plum, 2, 50, 2),
+                  })
+                : undefined,
+            })
+          : undefined,
+        rouletteConfig: g.rouletteConfig
+          ? stripUndefined({
+              bettingDurationSec: clampNumber(g.rouletteConfig.bettingDurationSec, 10, 35, 15),
+              zeroMultiplier: clampNumber(g.rouletteConfig.zeroMultiplier, 5, 100, 36),
+              dozenMultiplier: clampNumber(g.rouletteConfig.dozenMultiplier, 2, 20, 3),
+              evenMoneyMultiplier: clampNumber(g.rouletteConfig.evenMoneyMultiplier, 2, 10, 2),
             })
           : undefined,
         createdAt: clampString(g.createdAt || new Date().toISOString().slice(0, 10), 64, ''),

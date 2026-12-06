@@ -57,7 +57,10 @@ async function isAnimatedPngBuffer(file: File): Promise<boolean> {
  * - Preserves transparency and animation (for GIF / APNG <= 115 KB).
  * - Automatically compresses and scales static photos/icons to crisp 256px WebP/PNG.
  */
-export async function processGiftImageFile(file: File): Promise<ProcessedGiftImageResult> {
+export async function processGiftImageFile(
+  file: File,
+  options?: { maxDim?: number }
+): Promise<ProcessedGiftImageResult> {
   if (!file) {
     return { ok: false, error: 'لم يتم اختيار ملف صورة.' };
   }
@@ -105,10 +108,12 @@ export async function processGiftImageFile(file: File): Promise<ProcessedGiftIma
       return { ok: false, error: 'تعذر قراءة الصورة المختارة.' };
     }
 
+    const maxDim = Math.max(128, Math.min(960, options?.maxDim ?? 256));
+
     // If static PNG/WebP/JPG is already compact, keep it crisp without re-encoding
     if (file.size <= 55_000 && rawDataUrl.length <= MAX_DATA_URL_CHARS) {
       const img = await loadImageElement(rawDataUrl);
-      if (img.width <= 320 && img.height <= 320) {
+      if (img.width <= maxDim + 64 && img.height <= maxDim + 64) {
         return {
           ok: true,
           dataUrl: rawDataUrl,
@@ -122,7 +127,6 @@ export async function processGiftImageFile(file: File): Promise<ProcessedGiftIma
 
     // Optimize static images using HTML5 Canvas (preserves alpha transparency)
     const img = await loadImageElement(rawDataUrl);
-    const maxDim = 256;
     const scale = Math.min(1, maxDim / Math.max(img.width || 1, img.height || 1));
     const targetW = Math.max(1, Math.round((img.width || maxDim) * scale));
     const targetH = Math.max(1, Math.round((img.height || maxDim) * scale));

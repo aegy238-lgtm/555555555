@@ -42,6 +42,7 @@ export interface User {
   activeEntranceId?: string;
   activeBadgeId?: string;
   activeBubbleId?: string;
+  activeProfileCardId?: string;
   isMuted: boolean;
   isBanned: boolean;
   online: boolean;
@@ -182,7 +183,7 @@ export interface VipTier {
 
 export interface StoreItem {
   id: string;
-  type: 'frame' | 'entrance' | 'badge' | 'bubble';
+  type: 'frame' | 'entrance' | 'badge' | 'bubble' | 'profile_card';
   nameAr: string;
   nameEn: string;
   priceCoins: number;
@@ -200,7 +201,7 @@ export interface StoreItem {
 export interface UserInventoryItem {
   id: string;
   itemId: string;
-  type: 'frame' | 'entrance' | 'badge' | 'vip';
+  type: 'frame' | 'entrance' | 'badge' | 'bubble' | 'profile_card' | 'vip';
   nameAr: string;
   icon: string;
   gradient?: string;
@@ -286,6 +287,55 @@ export interface FoodWheelAdminSettings {
   };
 }
 
+export interface FruitJackpotAdminSettings {
+  maxFruitSelections?: number; // 1..8 (default 6)
+  bonusChance?: number; // 0..50% (default 15)
+  roundDuration?: number; // 10..30s (default 15)
+  jackpotBasePool?: number; // default 2893571
+}
+
+export interface WorldCupAdminSettings {
+  roundDuration?: number; // 10..35s (default 20)
+  jackpotChance?: number; // 0..30% (default 9)
+  jackpotBasePool?: number; // default 13526242
+  multipliers?: {
+    es?: number;
+    br?: number;
+    pt?: number;
+    ma?: number;
+    fr?: number;
+    ar?: number;
+    de?: number;
+    sa?: number;
+  };
+}
+
+export interface Lucky77AdminSettings {
+  bettingDurationSec?: number; // 8..30s (default 15)
+  lucky77BonusChance?: number; // 0..50% (default 15)
+  multipliers?: {
+    watermelon?: number; // default 2
+    seven?: number; // default 8
+    plum?: number; // default 2
+  };
+}
+
+export interface RoyalRouletteAdminSettings {
+  bettingDurationSec?: number; // 10..35s (default 15)
+  zeroMultiplier?: number; // default 36
+  dozenMultiplier?: number; // default 3
+  evenMoneyMultiplier?: number; // default 2
+}
+
+export type BettingGameEngine =
+  | 'fruit_wheel_77'
+  | 'fish_hunter'
+  | 'golden_food_wheel'
+  | 'fruit_jackpot_arcade'
+  | 'world_cup_arena'
+  | 'lucky_fruit_wheel_77'
+  | 'royal_roulette';
+
 export interface BettingGameConfig {
   id: string;
   nameAr: string;
@@ -293,8 +343,12 @@ export interface BettingGameConfig {
   coverUrl?: string;
   winRatePercent: number; // 0-100 single slider controlled by admin
   enabled: boolean;
-  engine: 'fruit_wheel_77' | 'fish_hunter' | 'golden_food_wheel';
+  engine: BettingGameEngine;
   foodWheelConfig?: FoodWheelAdminSettings;
+  fruitJackpotConfig?: FruitJackpotAdminSettings;
+  worldCupConfig?: WorldCupAdminSettings;
+  lucky77Config?: Lucky77AdminSettings;
+  rouletteConfig?: RoyalRouletteAdminSettings;
   createdAt?: string;
   updatedAt?: string;
 }

@@ -20,6 +20,7 @@ import {
   AgoraVoiceConfig,
   RoomLiveEvent,
   BettingGameConfig,
+  BettingGameEngine,
   RocketLevelConfig,
 } from '../types';
 import { translations, Translations } from '../utils/i18n';
@@ -274,7 +275,7 @@ interface AppContextType {
   isStoreItemOwned: (itemId: string) => boolean;
   purchaseStoreItem: (itemId: string) => boolean;
   equipInventoryItem: (
-    type: 'frame' | 'entrance' | 'badge' | 'bubble' | 'vip',
+    type: 'frame' | 'entrance' | 'badge' | 'bubble' | 'profile_card' | 'vip',
     itemId: string,
     bypassOwnership?: boolean
   ) => boolean;
@@ -313,7 +314,19 @@ interface AppContextType {
   adminZeroUserAccount: (userId: string) => void;
   adminDeleteUserAccount: (userId: string) => void;
   bettingGames: BettingGameConfig[];
-  adminCreateBettingGame: (game: { nameAr: string; nameEn?: string; coverUrl?: string; winRatePercent: number; enabled?: boolean; engine?: 'fruit_wheel_77' | 'fish_hunter' | 'golden_food_wheel'; foodWheelConfig?: BettingGameConfig['foodWheelConfig'] }) => BettingGameConfig;
+  adminCreateBettingGame: (game: {
+    nameAr: string;
+    nameEn?: string;
+    coverUrl?: string;
+    winRatePercent: number;
+    enabled?: boolean;
+    engine?: BettingGameEngine;
+    foodWheelConfig?: BettingGameConfig['foodWheelConfig'];
+    fruitJackpotConfig?: BettingGameConfig['fruitJackpotConfig'];
+    worldCupConfig?: BettingGameConfig['worldCupConfig'];
+    lucky77Config?: BettingGameConfig['lucky77Config'];
+    rouletteConfig?: BettingGameConfig['rouletteConfig'];
+  }) => BettingGameConfig;
   adminUpdateBettingGame: (gameId: string, updates: Partial<BettingGameConfig>) => void;
   adminDeleteBettingGame: (gameId: string) => void;
   applyGameRoundResult: (params: { betCoins: number; winCoins: number; gameName: string }) => { coins: number };
@@ -515,6 +528,7 @@ const GUEST_FALLBACK_USER: User = {
   activeEntranceId: '',
   activeBadgeId: '',
   activeBubbleId: '',
+  activeProfileCardId: '',
   isMuted: false,
   isBanned: false,
   online: false,
@@ -830,6 +844,86 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: '2026-01-01',
       updatedAt: '2026-01-01T00:00:00.000Z',
     },
+    {
+      id: 'game_fruit_jackpot',
+      nameAr: 'جاكبوت الفواكه',
+      nameEn: 'Fruit Jackpot Arcade',
+      coverUrl: '',
+      winRatePercent: 35,
+      enabled: true,
+      engine: 'fruit_jackpot_arcade',
+      fruitJackpotConfig: {
+        maxFruitSelections: 6,
+        bonusChance: 15,
+        roundDuration: 15,
+        jackpotBasePool: 2893571,
+      },
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'game_world_cup_arena',
+      nameAr: 'بطولة كأس العالم',
+      nameEn: 'World Cup Arena',
+      coverUrl: '',
+      winRatePercent: 35,
+      enabled: true,
+      engine: 'world_cup_arena',
+      worldCupConfig: {
+        roundDuration: 20,
+        jackpotChance: 9,
+        jackpotBasePool: 13526242,
+        multipliers: {
+          es: 4,
+          br: 4,
+          pt: 6,
+          ma: 6,
+          fr: 10,
+          ar: 10,
+          de: 20,
+          sa: 20,
+        },
+      },
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'game_lucky_fruit_wheel_77',
+      nameAr: 'عجلة الحظ 77 الملكية',
+      nameEn: 'Lucky Fruit Wheel 77',
+      coverUrl: '',
+      winRatePercent: 35,
+      enabled: true,
+      engine: 'lucky_fruit_wheel_77',
+      lucky77Config: {
+        bettingDurationSec: 15,
+        lucky77BonusChance: 15,
+        multipliers: {
+          watermelon: 2,
+          seven: 8,
+          plum: 2,
+        },
+      },
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
+    {
+      id: 'game_royal_roulette',
+      nameAr: 'الروليت الملكي',
+      nameEn: 'Royal Roulette',
+      coverUrl: '',
+      winRatePercent: 35,
+      enabled: true,
+      engine: 'royal_roulette',
+      rouletteConfig: {
+        bettingDurationSec: 15,
+        zeroMultiplier: 36,
+        dozenMultiplier: 3,
+        evenMoneyMultiplier: 2,
+      },
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
   ];
 
   const deletedGameIdsRef = React.useRef<Set<string>>(
@@ -844,26 +938,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     })()
   );
 
+  const normalizeBettingEngine = (engine: unknown, id?: string): BettingGameEngine => {
+    if (engine === 'golden_food_wheel' || id === 'game_golden_food_wheel') return 'golden_food_wheel';
+    if (engine === 'fish_hunter' || id === 'game_fish_hunter') return 'fish_hunter';
+    if (engine === 'fruit_jackpot_arcade' || id === 'game_fruit_jackpot') return 'fruit_jackpot_arcade';
+    if (engine === 'world_cup_arena' || id === 'game_world_cup_arena') return 'world_cup_arena';
+    if (engine === 'lucky_fruit_wheel_77' || id === 'game_lucky_fruit_wheel_77') return 'lucky_fruit_wheel_77';
+    if (engine === 'royal_roulette' || id === 'game_royal_roulette') return 'royal_roulette';
+    return 'fruit_wheel_77';
+  };
+
   const mergeBuiltInBettingGames = React.useCallback((list: BettingGameConfig[]): BettingGameConfig[] => {
     const normalized = list.map((g) => ({
       ...g,
-      engine:
-        g.engine === 'golden_food_wheel' || g.id === 'game_golden_food_wheel'
-          ? ('golden_food_wheel' as const)
-          : g.engine === 'fish_hunter' || g.id === 'game_fish_hunter'
-          ? ('fish_hunter' as const)
-          : ('fruit_wheel_77' as const),
+      engine: normalizeBettingEngine(g.engine, g.id),
     }));
     const result = [...normalized];
-    const hasFish = result.some((g) => g.engine === 'fish_hunter' || g.id === 'game_fish_hunter');
-    if (!hasFish && !deletedGameIdsRef.current.has('game_fish_hunter')) {
-      result.push(DEFAULT_BETTING_GAMES[1]);
-    }
-    const hasFoodWheel = result.some(
-      (g) => g.engine === 'golden_food_wheel' || g.id === 'game_golden_food_wheel'
-    );
-    if (!hasFoodWheel && !deletedGameIdsRef.current.has('game_golden_food_wheel')) {
-      result.push(DEFAULT_BETTING_GAMES[2]);
+    for (let i = 1; i < DEFAULT_BETTING_GAMES.length; i += 1) {
+      const builtIn = DEFAULT_BETTING_GAMES[i];
+      const exists = result.some((g) => g.engine === builtIn.engine || g.id === builtIn.id);
+      if (!exists && !deletedGameIdsRef.current.has(builtIn.id)) {
+        result.push(builtIn);
+      }
     }
     return result;
   }, []);
@@ -1794,6 +1890,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ...(typeof patch.activeBubbleId === 'string'
                 ? { activeBubbleId: patch.activeBubbleId }
                 : {}),
+              ...(typeof patch.activeProfileCardId === 'string'
+                ? { activeProfileCardId: patch.activeProfileCardId }
+                : {}),
             };
           })
         );
@@ -2086,6 +2185,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   activeEntranceId: '',
                   activeBadgeId: '',
                   activeBubbleId: '',
+                  activeProfileCardId: '',
                 }
               : u
           )
@@ -4634,6 +4734,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentUser?.activeEntranceId,
       currentUser?.activeBadgeId,
       currentUser?.activeBubbleId,
+      currentUser?.activeProfileCardId,
     ].filter((id): id is string => Boolean(id && id.trim().length > 0));
 
     for (const eqId of equippedIds) {
@@ -4656,6 +4757,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     currentUser?.activeEntranceId,
     currentUser?.activeBadgeId,
     currentUser?.activeBubbleId,
+    currentUser?.activeProfileCardId,
     storeItems,
   ]);
 
@@ -4731,7 +4833,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Equip or Unequip (itemId === '') Item from Backpack (Strictly requires ownership to equip)
   const equipInventoryItem = (
-    type: 'frame' | 'entrance' | 'badge' | 'bubble' | 'vip',
+    type: 'frame' | 'entrance' | 'badge' | 'bubble' | 'profile_card' | 'vip',
     itemId: string,
     bypassOwnership = false
   ): boolean => {
@@ -4747,6 +4849,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (type === 'entrance') updated = { ...u, activeEntranceId: itemId };
           if (type === 'badge') updated = { ...u, activeBadgeId: itemId };
           if (type === 'bubble') updated = { ...u, activeBubbleId: itemId };
+          if (type === 'profile_card') updated = { ...u, activeProfileCardId: itemId };
           void saveUserToFirestore(updated);
           return updated;
         }
@@ -5422,6 +5525,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           activeEntranceId: '',
           activeBadgeId: '',
           activeBubbleId: '',
+          activeProfileCardId: '',
         };
         void saveUserToFirestore(zeroed);
         return zeroed;
@@ -5562,32 +5666,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     coverUrl?: string;
     winRatePercent: number;
     enabled?: boolean;
-    engine?: 'fruit_wheel_77' | 'fish_hunter' | 'golden_food_wheel';
+    engine?: BettingGameEngine;
     foodWheelConfig?: BettingGameConfig['foodWheelConfig'];
+    fruitJackpotConfig?: BettingGameConfig['fruitJackpotConfig'];
+    worldCupConfig?: BettingGameConfig['worldCupConfig'];
+    lucky77Config?: BettingGameConfig['lucky77Config'];
+    rouletteConfig?: BettingGameConfig['rouletteConfig'];
   }): BettingGameConfig => {
     const nowIso = new Date().toISOString();
-    const chosenEngine: BettingGameConfig['engine'] =
-      gameData.engine === 'golden_food_wheel'
-        ? 'golden_food_wheel'
-        : gameData.engine === 'fish_hunter'
-        ? 'fish_hunter'
-        : 'fruit_wheel_77';
-    const defaultNameAr =
-      chosenEngine === 'golden_food_wheel'
-        ? 'عجلة الأطعمة الذهبية'
-        : chosenEngine === 'fish_hunter'
-        ? 'صائد الأسماك الملكي'
-        : 'عجلة الفواكه 77';
-    const defaultNameEn =
-      chosenEngine === 'golden_food_wheel'
-        ? 'Golden Food Wheel'
-        : chosenEngine === 'fish_hunter'
-        ? 'Fish Hunter'
-        : 'Fruit Wheel 77';
+    const chosenEngine: BettingGameEngine = normalizeBettingEngine(gameData.engine);
+    const defaultMetaByEngine: Record<BettingGameEngine, { ar: string; en: string }> = {
+      fruit_wheel_77: { ar: 'عجلة الفواكه 77', en: 'Fruit Wheel 77' },
+      fish_hunter: { ar: 'صائد الأسماك الملكي', en: 'Fish Hunter' },
+      golden_food_wheel: { ar: 'عجلة الأطعمة الذهبية', en: 'Golden Food Wheel' },
+      fruit_jackpot_arcade: { ar: 'جاكبوت الفواكه', en: 'Fruit Jackpot Arcade' },
+      world_cup_arena: { ar: 'بطولة كأس العالم', en: 'World Cup Arena' },
+      lucky_fruit_wheel_77: { ar: 'عجلة الحظ 77 الملكية', en: 'Lucky Fruit Wheel 77' },
+      royal_roulette: { ar: 'الروليت الملكي', en: 'Royal Roulette' },
+    };
+    const defaultMeta = defaultMetaByEngine[chosenEngine];
     const newGame: BettingGameConfig = {
       id: `game_${Date.now()}`,
-      nameAr: gameData.nameAr.trim() || defaultNameAr,
-      nameEn: gameData.nameEn?.trim() || defaultNameEn,
+      nameAr: gameData.nameAr.trim() || defaultMeta.ar,
+      nameEn: gameData.nameEn?.trim() || defaultMeta.en,
       coverUrl: gameData.coverUrl?.trim() || '',
       winRatePercent: Math.min(100, Math.max(0, Math.round(gameData.winRatePercent))),
       enabled: gameData.enabled !== false,
@@ -5610,6 +5711,58 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 mushroom: 5,
                 corn: 5,
               },
+            },
+          }
+        : {}),
+      ...(chosenEngine === 'fruit_jackpot_arcade'
+        ? {
+            fruitJackpotConfig: gameData.fruitJackpotConfig || {
+              maxFruitSelections: 6,
+              bonusChance: 15,
+              roundDuration: 15,
+              jackpotBasePool: 2893571,
+            },
+          }
+        : {}),
+      ...(chosenEngine === 'world_cup_arena'
+        ? {
+            worldCupConfig: gameData.worldCupConfig || {
+              roundDuration: 20,
+              jackpotChance: 9,
+              jackpotBasePool: 13526242,
+              multipliers: {
+                es: 4,
+                br: 4,
+                pt: 6,
+                ma: 6,
+                fr: 10,
+                ar: 10,
+                de: 20,
+                sa: 20,
+              },
+            },
+          }
+        : {}),
+      ...(chosenEngine === 'lucky_fruit_wheel_77'
+        ? {
+            lucky77Config: gameData.lucky77Config || {
+              bettingDurationSec: 15,
+              lucky77BonusChance: 15,
+              multipliers: {
+                watermelon: 2,
+                seven: 8,
+                plum: 2,
+              },
+            },
+          }
+        : {}),
+      ...(chosenEngine === 'royal_roulette'
+        ? {
+            rouletteConfig: gameData.rouletteConfig || {
+              bettingDurationSec: 15,
+              zeroMultiplier: 36,
+              dozenMultiplier: 3,
+              evenMoneyMultiplier: 2,
             },
           }
         : {}),

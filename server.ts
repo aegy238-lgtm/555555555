@@ -403,7 +403,7 @@ function sanitizeCatalogStoreItem(raw: unknown): Record<string, unknown> | null 
   if (!id || LEGACY_MOCK_STORE_IDS.has(id)) return null;
   const nameAr = sanitizeShortString(item.nameAr || item.nameEn || item.name, 100);
   if (!nameAr) return null;
-  const allowedTypes = new Set(["frame", "entrance", "badge", "bubble"]);
+  const allowedTypes = new Set(["frame", "entrance", "badge", "bubble", "profile_card"]);
   const typeRaw = sanitizeShortString(item.type, 24);
   if (!allowedTypes.has(typeRaw)) return null;
 

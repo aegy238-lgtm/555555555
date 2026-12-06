@@ -5,6 +5,10 @@ import { BettingGameConfig } from '../types';
 import { Trophy } from 'lucide-react';
 import { FishHunterGame } from './FishHunterGame';
 import { GoldenFoodWheelGame } from './foodWheel/GoldenFoodWheelGame';
+import { FruitJackpotGame } from './games/fruitJackpot/FruitJackpotGame';
+import { WorldCupGame } from './games/worldCup/WorldCupGame';
+import { Lucky77HDGame } from './games/lucky77/Lucky77HDGame';
+import { RoyalRouletteGame } from './games/royalRoulette/RoyalRouletteGame';
 
 type SymbolType = 'watermelon' | 'plum' | '77';
 
@@ -685,6 +689,14 @@ export const InteractiveGamesHub: React.FC<{
                     ? 'bg-gradient-to-br from-[#074285] via-[#0b5ea8] to-[#08275c]'
                     : g.engine === 'golden_food_wheel'
                     ? 'fw-canvas-bg'
+                    : g.engine === 'fruit_jackpot_arcade'
+                    ? 'bg-gradient-to-br from-[#4a0d6e] via-[#2b064d] to-[#120224]'
+                    : g.engine === 'world_cup_arena'
+                    ? 'bg-gradient-to-br from-[#064e3b] via-[#065f46] to-[#022c22]'
+                    : g.engine === 'lucky_fruit_wheel_77'
+                    ? 'bg-gradient-to-br from-[#581c87] via-[#31105f] to-[#15042d]'
+                    : g.engine === 'royal_roulette'
+                    ? 'bg-gradient-to-br from-[#064e2b] via-[#0b3d24] to-[#051e12]'
                     : 'bg-gradient-to-br from-[#3b1278] via-[#22074d] to-[#0c021f]'
                 }`}
               >
@@ -738,6 +750,82 @@ export const InteractiveGamesHub: React.FC<{
                         className="w-full h-full object-contain"
                       />
                     </div>
+                  </div>
+                ) : g.engine === 'fruit_jackpot_arcade' ? (
+                  <div className="w-full h-full flex items-center justify-center gap-2.5 relative px-3">
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(236,72,153,0.42),transparent_65%)]" />
+                    <img
+                      src="/assets/games/fruit-jackpot/sprites/fruit_cherry.png"
+                      alt="كرز"
+                      className="w-12 h-12 object-contain relative z-10 drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)]"
+                    />
+                    <img
+                      src="/assets/games/fruit-jackpot/sprites/jackpot_header.png"
+                      alt="جاكبوت الفواكه"
+                      className="h-14 max-w-[130px] object-contain relative z-10 drop-shadow-[0_6px_14px_rgba(250,204,21,0.5)]"
+                    />
+                    <img
+                      src="/assets/games/fruit-jackpot/sprites/fruit_watermelon.png"
+                      alt="بطيخ"
+                      className="w-12 h-12 object-contain relative z-10 drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)]"
+                    />
+                  </div>
+                ) : g.engine === 'world_cup_arena' ? (
+                  <div className="w-full h-full flex items-center justify-center gap-3 relative px-3">
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(250,204,21,0.38),transparent_65%)]" />
+                    <img
+                      src="/assets/games/world-cup/flag_wave_br.png"
+                      alt="البرازيل"
+                      className="w-12 h-10 object-contain relative z-10 drop-shadow-md"
+                    />
+                    <img
+                      src="/assets/games/world-cup/trophy.png"
+                      alt="كأس العالم"
+                      className="w-16 h-20 object-contain relative z-10 drop-shadow-[0_6px_16px_rgba(250,204,21,0.55)]"
+                    />
+                    <img
+                      src="/assets/games/world-cup/flag_wave_sa.png"
+                      alt="السعودية"
+                      className="w-12 h-10 object-contain relative z-10 drop-shadow-md"
+                    />
+                  </div>
+                ) : g.engine === 'lucky_fruit_wheel_77' ? (
+                  <div className="w-full h-full flex items-center justify-center gap-2.5 relative px-3">
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(234,179,8,0.42),transparent_68%)]" />
+                    <img
+                      src="/assets/games/lucky-77/icon_watermelon.png"
+                      alt="بطيخ"
+                      className="w-12 h-12 object-contain relative z-10 drop-shadow-md"
+                    />
+                    <img
+                      src="/assets/games/lucky-77/icon_77_large.png"
+                      alt="77"
+                      className="w-16 h-16 object-contain relative z-10 drop-shadow-[0_6px_14px_rgba(236,72,153,0.6)]"
+                    />
+                    <img
+                      src="/assets/games/lucky-77/icon_plum.png"
+                      alt="برقوق"
+                      className="w-12 h-12 object-contain relative z-10 drop-shadow-md"
+                    />
+                  </div>
+                ) : g.engine === 'royal_roulette' ? (
+                  <div className="w-full h-full flex items-center justify-center gap-3 relative px-3">
+                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(245,158,11,0.38),transparent_65%)]" />
+                    <img
+                      src="/assets/games/royal-roulette/chip_10k.png"
+                      alt="فيشة 10K"
+                      className="w-11 h-11 object-contain relative z-10 drop-shadow-md"
+                    />
+                    <img
+                      src="/assets/games/royal-roulette/wheel_outer.png"
+                      alt="عجلة الروليت"
+                      className="w-20 h-20 object-contain relative z-10 drop-shadow-[0_6px_16px_rgba(0,0,0,0.6)]"
+                    />
+                    <img
+                      src="/assets/games/royal-roulette/chip_100k.png"
+                      alt="فيشة 100K"
+                      className="w-11 h-11 object-contain relative z-10 drop-shadow-md"
+                    />
                   </div>
                 ) : (
                   <div className="w-full h-full flex items-center justify-center gap-3">
@@ -798,6 +886,61 @@ export const InteractiveGamesHub: React.FC<{
             if (!compact) setActiveTab('room');
           }
         }}
+      />
+    );
+  }
+
+  const handleExitActiveGame = () => {
+    if (enabledGames.length > 1) {
+      setSelectedGameId(null);
+    } else if (onExitGame) {
+      onExitGame();
+    } else {
+      setActiveModal('none');
+      if (!compact) setActiveTab('room');
+    }
+  };
+
+  if (activeGame?.engine === 'fruit_jackpot_arcade') {
+    return (
+      <FruitJackpotGame
+        gameConfig={activeGame}
+        onOpenWallet={onOpenWallet}
+        onWinAnnouncement={onWinAnnouncement}
+        onExit={handleExitActiveGame}
+      />
+    );
+  }
+
+  if (activeGame?.engine === 'world_cup_arena') {
+    return (
+      <WorldCupGame
+        gameConfig={activeGame}
+        onOpenWallet={onOpenWallet}
+        onWinAnnouncement={onWinAnnouncement}
+        onExit={handleExitActiveGame}
+      />
+    );
+  }
+
+  if (activeGame?.engine === 'lucky_fruit_wheel_77') {
+    return (
+      <Lucky77HDGame
+        gameConfig={activeGame}
+        onOpenWallet={onOpenWallet}
+        onWinAnnouncement={onWinAnnouncement}
+        onExit={handleExitActiveGame}
+      />
+    );
+  }
+
+  if (activeGame?.engine === 'royal_roulette') {
+    return (
+      <RoyalRouletteGame
+        gameConfig={activeGame}
+        onOpenWallet={onOpenWallet}
+        onWinAnnouncement={onWinAnnouncement}
+        onExit={handleExitActiveGame}
       />
     );
   }

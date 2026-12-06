@@ -21,10 +21,12 @@ import {
   ArrowLeft,
   RefreshCw,
   Crown,
+  Upload,
 } from 'lucide-react';
 import { StoreItem } from '../types';
 import { SmartMediaView } from './SmartMediaView';
 import { getMediaFormatLabel, resolveEntranceStageMedia } from '../utils/mediaFormats';
+import { processGiftImageFile } from '../utils/giftImageUpload';
 import { sound } from '../utils/audio';
 
 interface BackpackModalProps {
@@ -33,10 +35,11 @@ interface BackpackModalProps {
 }
 
 type MasterSection = 'store' | 'backpack';
-type BackpackCategory = 'frames' | 'entrances' | 'badges' | 'bubbles' | 'lucky_bag';
+type BackpackCategory = 'profile_cards' | 'frames' | 'entrances' | 'badges' | 'bubbles' | 'lucky_bag';
 type SortMode = 'default' | 'price_asc' | 'price_desc';
 
 const TYPE_LABELS: Record<StoreItem['type'], string> = {
+  profile_card: 'ورق بروفايل ملكي',
   frame: 'إطار ملكي',
   entrance: 'دخولية فاخرة',
   badge: 'وسام شرف',
@@ -44,6 +47,7 @@ const TYPE_LABELS: Record<StoreItem['type'], string> = {
 };
 
 const TYPE_TO_BAG_TAB: Record<StoreItem['type'], BackpackCategory> = {
+  profile_card: 'profile_cards',
   frame: 'frames',
   entrance: 'entrances',
   badge: 'badges',
@@ -70,6 +74,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
     evaluateLuckyGiftWin,
     equipInventoryItem,
     purchaseStoreItem,
+    adminCreateStoreItem,
     sendRoomMessage,
     triggerFlyingGift,
   } = useApp();
@@ -84,6 +89,13 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
   const [previewEntrance, setPreviewEntrance] = useState<StoreItem | null>(null);
   const [tryOnFrame, setTryOnFrame] = useState<StoreItem | null>(null);
   const [selectedBagCount, setSelectedBagCount] = useState<number>(1);
+  const [showStoreUploader, setShowStoreUploader] = useState(false);
+  const [uploadType, setUploadType] = useState<'profile_card' | 'badge'>('profile_card');
+  const [uploadName, setUploadName] = useState('');
+  const [uploadPrice, setUploadPrice] = useState(50000);
+  const [uploadDays, setUploadDays] = useState(30);
+  const [uploadPreviewUrl, setUploadPreviewUrl] = useState('');
+  const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [feedback, setFeedback] = useState<{
     message: string;
     tone: 'success' | 'info' | 'warning';
@@ -112,12 +124,17 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
     return () => window.clearTimeout(timer);
   }, [feedback]);
 
+  const profileCards = useMemo(() => storeItems.filter((i) => i.type === 'profile_card'), [storeItems]);
   const frames = useMemo(() => storeItems.filter((i) => i.type === 'frame'), [storeItems]);
   const entrances = useMemo(() => storeItems.filter((i) => i.type === 'entrance'), [storeItems]);
   const badges = useMemo(() => storeItems.filter((i) => i.type === 'badge'), [storeItems]);
   const bubbles = useMemo(() => storeItems.filter((i) => i.type === 'bubble'), [storeItems]);
 
   // STRICT OWNERSHIP: Only purchased/owned items appear inside Backpack categories
+  const ownedProfileCards = useMemo(
+    () => profileCards.filter((i) => isStoreItemOwned(i.id)),
+    [profileCards, ownedStoreItems]
+  );
   const ownedFrames = useMemo(
     () => frames.filter((i) => isStoreItemOwned(i.id)),
     [frames, ownedStoreItems]
@@ -155,8 +172,13 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
   );
 
   const totalOwnedWearablesCount =
-    ownedFrames.length + ownedEntrances.length + ownedBadges.length + ownedBubbles.length;
+    ownedProfileCards.length +
+    ownedFrames.length +
+    ownedEntrances.length +
+    ownedBadges.length +
+    ownedBubbles.length;
 
+  const equippedProfileCard = profileCards.find((p) => p.id === currentUser.activeProfileCardId);
   const equippedFrame = frames.find((f) => f.id === currentUser.activeFrameId);
   const equippedEntrance = entrances.find((e) => e.id === currentUser.activeEntranceId);
   const equippedBadge = badges.find((b) => b.id === currentUser.activeBadgeId);
@@ -195,11 +217,79 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
   };
 
   const isItemEquipped = (item: StoreItem): boolean => {
+    if (item.type === 'profile_card') return currentUser.activeProfileCardId === item.id;
     if (item.type === 'frame') return currentUser.activeFrameId === item.id;
     if (item.type === 'entrance') return currentUser.activeEntranceId === item.id;
     if (item.type === 'badge') return currentUser.activeBadgeId === item.id;
     if (item.type === 'bubble') return currentUser.activeBubbleId === item.id;
     return false;
+  };
+
+  const handleStoreUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setIsUploadingFile(true);
+    try {
+      const res = await processGiftImageFile(file, {
+        maxDim: uploadType === 'profile_card' ? 640 : 320,
+      });
+      if (res.ok && res.dataUrl) {
+        setUploadPreviewUrl(res.dataUrl);
+        showFeedback(
+          `تم تجهيز صورة ${uploadType === 'profile_card' ? 'ورق البروفايل' : 'الوسام'} بنجاح (${res.formatLabel || 'IMG'}).`,
+          'success'
+        );
+      } else {
+        showFeedback(res.error || 'تعذر قراءة ملف الصورة المختار.', 'warning');
+      }
+    } finally {
+      setIsUploadingFile(false);
+    }
+  };
+
+  const handlePublishFromStore = (e: React.FormEvent, alsoEquip = false) => {
+    e.preventDefault();
+    if (!uploadName.trim()) {
+      showFeedback('يرجى كتابة اسم العنصر أولاً.', 'warning');
+      return;
+    }
+    if (!uploadPreviewUrl.trim()) {
+      showFeedback('يرجى رفع صورة من الجهاز أو لصق رابط الصورة أولاً.', 'warning');
+      return;
+    }
+    const newItem: StoreItem = {
+      id: `${uploadType}_store_${Date.now()}`,
+      type: uploadType,
+      nameAr: uploadName.trim(),
+      nameEn: uploadName.trim(),
+      priceCoins: Math.max(0, Number(uploadPrice) || 0),
+      durationDays: Math.max(1, Number(uploadDays) || 30),
+      previewUrl: uploadPreviewUrl.trim(),
+      previewGradient:
+        uploadType === 'profile_card'
+          ? 'from-amber-500 via-yellow-400 to-amber-700'
+          : 'from-yellow-400 via-amber-500 to-orange-600',
+      icon: uploadType === 'profile_card' ? '🪪' : '🎖️',
+      descriptionAr:
+        uploadType === 'profile_card'
+          ? 'ورق خلفية ملف شخصي ملكي يظهر داخل الغرف وعند فتح بطاقتك'
+          : 'وسام شرف ملكي يظهر على بطاقة الملف الشخصي داخل الغرف',
+    };
+    adminCreateStoreItem(newItem);
+    if (alsoEquip) {
+      equipInventoryItem(uploadType, newItem.id, true);
+    }
+    setStoreCategory(uploadType);
+    setUploadName('');
+    setUploadPreviewUrl('');
+    setShowStoreUploader(false);
+    showFeedback(
+      alsoEquip
+        ? `تم رفع (${newItem.nameAr}) للمتجر وتفعيله مباشرة على ملفك الشخصي!`
+        : `تم رفع (${newItem.nameAr}) وإضافته إلى المتجر بنجاح!`,
+      'success'
+    );
   };
 
   const handleBuyStoreItem = (item: StoreItem) => {
@@ -349,6 +439,34 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
           className="w-full h-full object-contain p-3 sm:p-4 drop-shadow-[0_8px_22px_rgba(245,180,45,0.22)]"
           fallback={<span className="text-5xl sm:text-6xl">{item.icon}</span>}
         />
+      );
+    }
+
+    if (item.type === 'profile_card') {
+      return (
+        <div className="relative w-full h-full overflow-hidden">
+          {item.previewUrl ? (
+            <img
+              src={item.previewUrl}
+              alt={item.nameAr}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full bg-gradient-to-br from-amber-500 via-yellow-600 to-amber-900" />
+          )}
+          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent flex flex-col items-center justify-end pb-3 px-2">
+            <img
+              src={currentUser.avatar}
+              alt={currentUser.displayName}
+              referrerPolicy="no-referrer"
+              className="w-11 h-11 rounded-full object-cover border-2 border-amber-300 shadow-lg mb-1"
+            />
+            <span className="text-[10px] font-black text-white drop-shadow truncate max-w-full">
+              {currentUser.displayName}
+            </span>
+          </div>
+        </div>
       );
     }
 
@@ -700,8 +818,20 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                     currentUser.activeEntranceId ||
                     currentUser.activeBadgeId ||
                     currentUser.activeBubbleId ||
+                    currentUser.activeProfileCardId ||
                     (currentUser.vipLevel >= 1 && currentUser.activeEntranceId !== '')) && (
                     <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                      {currentUser.activeProfileCardId && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleUnequipItem('profile_card', equippedProfileCard?.nameAr || 'ورق البروفايل')
+                          }
+                          className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-[11px] font-bold transition-colors"
+                        >
+                          إزالة ورق البروفايل
+                        </button>
+                      )}
                       {currentUser.activeFrameId && (
                         <button
                           type="button"
@@ -785,30 +915,174 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
           {/* ========================================================== */}
           {section === 'store' && (
             <div className="space-y-4">
-              {/* Category Strip + Search/Sort */}
+              {/* Category Strip + In-Store Upload Trigger + Search/Sort */}
               <div className="space-y-2.5">
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs">
-                  {[
-                    { id: 'all', label: `الكل (${storeItems.length})` },
-                    { id: 'frame', label: `إطارات الصور (${frames.length})` },
-                    { id: 'entrance', label: `الدخوليات (${entrances.length})` },
-                    { id: 'badge', label: `الأوسمة (${badges.length})` },
-                    { id: 'bubble', label: `الفقاعات (${bubbles.length})` },
-                  ].map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setStoreCategory(cat.id as typeof storeCategory)}
-                      className={`min-h-[38px] px-3.5 rounded-xl font-bold whitespace-nowrap transition-all ${
-                        storeCategory === cat.id
-                          ? 'bg-gradient-to-r from-[#f7d36a] to-[#eab308] text-slate-950 shadow-md shadow-amber-500/15'
-                          : 'bg-[#101628] text-slate-300 hover:text-amber-200 border border-amber-400/12'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs flex-1">
+                    {[
+                      { id: 'all', label: `الكل (${storeItems.length})` },
+                      { id: 'profile_card', label: `ورق البروفايل (${profileCards.length})` },
+                      { id: 'badge', label: `الأوسمة (${badges.length})` },
+                      { id: 'frame', label: `إطارات الصور (${frames.length})` },
+                      { id: 'entrance', label: `الدخوليات (${entrances.length})` },
+                      { id: 'bubble', label: `الفقاعات (${bubbles.length})` },
+                    ].map((cat) => (
+                      <button
+                        key={cat.id}
+                        type="button"
+                        onClick={() => setStoreCategory(cat.id as typeof storeCategory)}
+                        className={`min-h-[38px] px-3.5 rounded-xl font-bold whitespace-nowrap transition-all ${
+                          storeCategory === cat.id
+                            ? 'bg-gradient-to-r from-[#f7d36a] to-[#eab308] text-slate-950 shadow-md shadow-amber-500/15'
+                            : 'bg-[#101628] text-slate-300 hover:text-amber-200 border border-amber-400/12'
+                        }`}
+                      >
+                        {cat.label}
+                      </button>
+                    ))}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => setShowStoreUploader((v) => !v)}
+                    className={`min-h-[38px] px-3 rounded-xl font-black text-[11px] flex items-center gap-1.5 shrink-0 border transition-all ${
+                      showStoreUploader
+                        ? 'bg-amber-400 text-slate-950 border-amber-300'
+                        : 'bg-amber-500/18 hover:bg-amber-500/28 text-amber-200 border-amber-400/40'
+                    }`}
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>رفع بروفايل / وسام</span>
+                  </button>
                 </div>
+
+                {/* In-Store Quick Upload Panel for Profile Card Backgrounds & Medals */}
+                {showStoreUploader && (
+                  <form
+                    onSubmit={(e) => handlePublishFromStore(e, false)}
+                    className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-b from-[#171d32] to-[#0b101f] border border-amber-400/35 space-y-3 text-xs"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-black text-amber-300">
+                        رفع ورق ملف شخصي أو وسام مباشرة في المتجر
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowStoreUploader(false)}
+                        className="text-slate-400 hover:text-white"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setUploadType('profile_card')}
+                        className={`min-h-[38px] rounded-xl font-bold border transition-colors ${
+                          uploadType === 'profile_card'
+                            ? 'bg-amber-400 text-slate-950 border-amber-300'
+                            : 'bg-[#0b101e] text-slate-300 border-white/10'
+                        }`}
+                      >
+                        🪪 ورق خلفية البروفايل
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setUploadType('badge')}
+                        className={`min-h-[38px] rounded-xl font-bold border transition-colors ${
+                          uploadType === 'badge'
+                            ? 'bg-amber-400 text-slate-950 border-amber-300'
+                            : 'bg-[#0b101e] text-slate-300 border-white/10'
+                        }`}
+                      >
+                        🎖️ وسام شرف
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <input
+                        type="text"
+                        required
+                        value={uploadName}
+                        onChange={(e) => setUploadName(e.target.value)}
+                        placeholder={
+                          uploadType === 'profile_card'
+                            ? 'اسم ورق البروفايل (مثال: التنين الذهبي)'
+                            : 'اسم الوسام (مثال: وسام القائد VIP)'
+                        }
+                        className="sm:col-span-2 min-h-[38px] rounded-xl bg-[#090e1c] border border-white/12 px-3 text-white focus:border-amber-400 focus:outline-none"
+                      />
+                      <input
+                        type="number"
+                        min={0}
+                        step={500}
+                        value={uploadPrice}
+                        onChange={(e) => setUploadPrice(Math.max(0, Number(e.target.value) || 0))}
+                        placeholder="السعر"
+                        className="min-h-[38px] rounded-xl bg-[#090e1c] border border-white/12 px-3 text-amber-300 font-mono font-bold tabular-nums focus:border-amber-400 focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                      <label className="min-h-[40px] px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold flex items-center justify-center gap-2 cursor-pointer shrink-0">
+                        <Upload className="w-4 h-4" />
+                        <span>
+                          {isUploadingFile
+                            ? 'جاري تجهيز الصورة...'
+                            : uploadType === 'profile_card'
+                            ? 'اختر صورة ورق البروفايل من الجهاز'
+                            : 'اختر صورة الوسام من الجهاز'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          className="hidden"
+                          onChange={(e) => void handleStoreUploadFile(e)}
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={uploadPreviewUrl}
+                        onChange={(e) => setUploadPreviewUrl(e.target.value)}
+                        placeholder="أو الصق رابط مباشر (PNG / WebP / GIF)"
+                        className="flex-1 min-h-[40px] rounded-xl bg-[#090e1c] border border-white/12 px-3 text-sky-300 font-mono text-left text-[11px] focus:border-sky-400 focus:outline-none"
+                      />
+                    </div>
+
+                    {uploadPreviewUrl.trim() && (
+                      <div className="flex items-center justify-center p-2 rounded-xl bg-[#070b15] border border-amber-400/25">
+                        <img
+                          src={uploadPreviewUrl.trim()}
+                          alt="معاينة"
+                          referrerPolicy="no-referrer"
+                          className={
+                            uploadType === 'profile_card'
+                              ? 'max-h-36 w-full object-cover rounded-xl'
+                              : 'h-16 w-16 object-contain rounded-xl'
+                          }
+                        />
+                      </div>
+                    )}
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="submit"
+                        className="min-h-[40px] rounded-xl bg-gradient-to-r from-[#f7d36a] to-[#eab308] text-slate-950 font-black"
+                      >
+                        رفع للمتجر الآن
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => handlePublishFromStore(e, true)}
+                        className="min-h-[40px] rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-emerald-200 font-black"
+                      >
+                        رفع + تفعيل على ملفّي فوراً
+                      </button>
+                    </div>
+                  </form>
+                )}
 
                 <div className="grid grid-cols-12 gap-2">
                   <div className="relative col-span-7 sm:col-span-8">
@@ -817,7 +1091,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder="ابحث عن إطار أو دخولية..."
+                      placeholder="ابحث عن ورق بروفايل أو وسام أو إطار..."
                       className="w-full min-h-[38px] rounded-xl bg-[#0e1424] border border-amber-400/15 pr-9 pl-3 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
                     />
                   </div>
@@ -1020,9 +1294,10 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
               {/* Backpack Category Sub-Tabs */}
               <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs">
                 {[
+                  { id: 'profile_cards', label: `ورق البروفايل (${ownedProfileCards.length})` },
+                  { id: 'badges', label: `أوسمتي (${ownedBadges.length})` },
                   { id: 'frames', label: `إطاراتي (${ownedFrames.length})` },
                   { id: 'entrances', label: `دخولياتي (${ownedEntrances.length})` },
-                  { id: 'badges', label: `أوسمتي (${ownedBadges.length})` },
                   { id: 'bubbles', label: `فقاعاتي (${ownedBubbles.length})` },
                   { id: 'lucky_bag', label: `هدايا الحظ (${totalBagGiftsCount})` },
                 ].map((tab) => (
@@ -1040,6 +1315,15 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                   </button>
                 ))}
               </div>
+
+              {/* Owned Profile Cards (2-Column Square Grid) */}
+              {backpackTab === 'profile_cards' &&
+                renderOwnedCategoryGrid(
+                  ownedProfileCards,
+                  'لا تملك أي ورق بروفايل في حقيبتك حالياً',
+                  'اشترِ ورق خلفية البروفايل الملكي من المتجر ليظهر خلف بطاقتك داخل الغرف وفي التطبيق.',
+                  'profile_card'
+                )}
 
               {/* Owned Frames (2-Column Square Grid) */}
               {backpackTab === 'frames' &&

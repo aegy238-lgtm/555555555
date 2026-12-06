@@ -111,12 +111,12 @@ service cloud.firestore {
           'icon', 'vipLevelReq', 'descriptionAr', 'updatedAt', 'serverUpdatedAt'
         ])
         && isValidId(data.id)
-        && data.type in ['frame', 'entrance', 'badge', 'bubble']
+        && data.type in ['frame', 'entrance', 'badge', 'bubble', 'profile_card']
         && isStringMax(data.nameAr, 120) && data.nameAr.size() >= 1
         && isStringMax(data.nameEn, 120) && data.nameEn.size() >= 1
         && data.priceCoins is number && data.priceCoins >= 0 && data.priceCoins <= 1000000000
         && data.durationDays is number && data.durationDays >= 1 && data.durationDays <= 3650
-        && isOptionalStringMax(data, 'previewUrl', 2048)
+        && isOptionalStringMax(data, 'previewUrl', 180000)
         && isOptionalStringMax(data, 'videoUrl', 2048)
         && isOptionalNumberRange(data, 'effectDurationSec', 1, 120)
         && isOptionalStringMax(data, 'previewGradient', 160)
@@ -148,7 +148,7 @@ service cloud.firestore {
           'age', 'gender', 'level', 'vipLevel', 'coins', 'diamonds', 'country', 'countryFlag',
           'followersCount', 'followingCount', 'friendsCount', 'likesCount', 'visitorsCount',
           'agencyId', 'agencyName', 'agencyRole', 'activeFrameId', 'activeEntranceId',
-          'activeBadgeId', 'activeBubbleId', 'isMuted', 'isBanned', 'online',
+          'activeBadgeId', 'activeBubbleId', 'activeProfileCardId', 'isMuted', 'isBanned', 'online',
           'createdAt', 'updatedAt', 'serverUpdatedAt'
         ])
         && isValidId(data.id)
@@ -170,6 +170,7 @@ service cloud.firestore {
         && isOptionalStringMax(data, 'activeEntranceId', 128)
         && isOptionalStringMax(data, 'activeBadgeId', 128)
         && isOptionalStringMax(data, 'activeBubbleId', 128)
+        && isOptionalStringMax(data, 'activeProfileCardId', 128)
         && isOptionalBool(data, 'isMuted')
         && isOptionalBool(data, 'isBanned')
         && isOptionalBool(data, 'online')
@@ -467,7 +468,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'avatar', 'coverImage', 'bio', 'age', 'gender',
               'country', 'countryFlag', 'activeFrameId', 'activeEntranceId',
-              'activeBadgeId', 'activeBubbleId', 'online', 'coins', 'diamonds',
+              'activeBadgeId', 'activeBubbleId', 'activeProfileCardId', 'online', 'coins', 'diamonds',
               'level', 'vipLevel', 'updatedAt', 'serverUpdatedAt'
             ])
           )

@@ -83,9 +83,18 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     ? storeItems.find((i) => i.type === 'frame' && i.id === liveUser.activeFrameId)
     : undefined;
 
-  const userBadge = liveUser.activeBadgeId
-    ? storeItems.find((i) => i.type === 'badge' && i.id === liveUser.activeBadgeId)
-    : undefined;
+  const equippedBadgeIds = Array.from(
+    new Set([
+      ...(Array.isArray(liveUser.activeBadgeIds) ? liveUser.activeBadgeIds : []),
+      ...(liveUser.activeBadgeId ? [liveUser.activeBadgeId] : []),
+    ].filter(Boolean))
+  );
+
+  const equippedBadges = equippedBadgeIds
+    .map((id) => storeItems.find((i) => i.type === 'badge' && i.id === id))
+    .filter((b): b is NonNullable<typeof b> => Boolean(b));
+
+  const userBadge = equippedBadges[0];
 
   const userEntrance = liveUser.activeEntranceId
     ? storeItems.find((i) => i.type === 'entrance' && i.id === liveUser.activeEntranceId)
@@ -172,105 +181,95 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             hasCustomProfileCard ? 'pt-0' : 'pt-14 sm:pt-16'
           }`}
         >
-          {/* Floating Avatar Crest */}
-          <div
-            className={`pointer-events-none absolute inset-x-0 z-30 flex items-center justify-center ${
-              hasCustomProfileCard ? 'top-4' : 'top-0'
-            }`}
-          >
-            <div
-              className={`relative flex items-center justify-center ${
-                hasCustomProfileCard ? 'w-32 h-[96px]' : 'w-48 h-32'
-              }`}
-            >
-              {/* Imperial Golden Wings Emblem only on default card (hidden when custom profile card or frame is active) */}
-              {!userFrame?.previewUrl && !hasCustomProfileCard && (
-                <svg
-                  viewBox="0 0 260 140"
-                  className="absolute inset-0 w-full h-full drop-shadow-[0_6px_16px_rgba(120,53,15,0.65)]"
-                  aria-hidden="true"
-                >
-                  <defs>
-                    <linearGradient id="wingGold" x1="0%" y1="0%" x2="100%" y2="100%">
-                      <stop offset="0%" stopColor="#fff7c2" />
-                      <stop offset="38%" stopColor="#f5c542" />
-                      <stop offset="72%" stopColor="#d97706" />
-                      <stop offset="100%" stopColor="#92400e" />
-                    </linearGradient>
-                    <linearGradient id="wingCrimson" x1="0%" y1="0%" x2="100%" y2="0%">
-                      <stop offset="0%" stopColor="#7f1d1d" />
-                      <stop offset="50%" stopColor="#dc2626" />
-                      <stop offset="100%" stopColor="#991b1b" />
-                    </linearGradient>
-                  </defs>
-                  {/* Left sweeping golden-crimson wings */}
-                  <path
-                    d="M98 76 L14 34 L34 62 L18 74 L56 84 L38 100 L96 96 Z"
-                    fill="url(#wingGold)"
-                    stroke="#78350f"
-                    strokeWidth="2"
-                  />
-                  <path
-                    d="M95 82 L30 50 L46 72 L94 92 Z"
-                    fill="url(#wingCrimson)"
-                    opacity="0.88"
-                  />
-                  {/* Right sweeping golden-crimson wings */}
-                  <path
-                    d="M162 76 L246 34 L226 62 L242 74 L204 84 L222 100 L164 96 Z"
-                    fill="url(#wingGold)"
-                    stroke="#78350f"
-                    strokeWidth="2"
-                  />
-                  <path
-                    d="M165 82 L230 50 L214 72 L166 92 Z"
-                    fill="url(#wingCrimson)"
-                    opacity="0.88"
-                  />
-                  {/* Top crown spikes */}
-                  <path
-                    d="M104 34 L118 14 L130 28 L142 14 L156 34 Z"
-                    fill="url(#wingGold)"
-                    stroke="#78350f"
-                    strokeWidth="1.5"
-                  />
-                  {/* Bottom ruby heraldic pedestal */}
-                  <path
-                    d="M92 106 L168 106 L178 124 L82 124 Z"
-                    fill="url(#wingCrimson)"
-                    stroke="url(#wingGold)"
-                    strokeWidth="2.5"
-                  />
-                </svg>
-              )}
+          {/* Floating Avatar Crest (Default Card Only; Custom Profile Cards place avatar lower over the main card body) */}
+          {!hasCustomProfileCard && (
+            <div className="pointer-events-none absolute top-0 inset-x-0 z-30 flex items-center justify-center">
+              <div className="relative w-48 h-32 flex items-center justify-center">
+                {/* Imperial Golden Wings Emblem only on default card */}
+                {!userFrame?.previewUrl && (
+                  <svg
+                    viewBox="0 0 260 140"
+                    className="absolute inset-0 w-full h-full drop-shadow-[0_6px_16px_rgba(120,53,15,0.65)]"
+                    aria-hidden="true"
+                  >
+                    <defs>
+                      <linearGradient id="wingGold" x1="0%" y1="0%" x2="100%" y2="100%">
+                        <stop offset="0%" stopColor="#fff7c2" />
+                        <stop offset="38%" stopColor="#f5c542" />
+                        <stop offset="72%" stopColor="#d97706" />
+                        <stop offset="100%" stopColor="#92400e" />
+                      </linearGradient>
+                      <linearGradient id="wingCrimson" x1="0%" y1="0%" x2="100%" y2="0%">
+                        <stop offset="0%" stopColor="#7f1d1d" />
+                        <stop offset="50%" stopColor="#dc2626" />
+                        <stop offset="100%" stopColor="#991b1b" />
+                      </linearGradient>
+                    </defs>
+                    <path
+                      d="M98 76 L14 34 L34 62 L18 74 L56 84 L38 100 L96 96 Z"
+                      fill="url(#wingGold)"
+                      stroke="#78350f"
+                      strokeWidth="2"
+                    />
+                    <path
+                      d="M95 82 L30 50 L46 72 L94 92 Z"
+                      fill="url(#wingCrimson)"
+                      opacity="0.88"
+                    />
+                    <path
+                      d="M162 76 L246 34 L226 62 L242 74 L204 84 L222 100 L164 96 Z"
+                      fill="url(#wingGold)"
+                      stroke="#78350f"
+                      strokeWidth="2"
+                    />
+                    <path
+                      d="M165 82 L230 50 L214 72 L166 92 Z"
+                      fill="url(#wingCrimson)"
+                      opacity="0.88"
+                    />
+                    <path
+                      d="M104 34 L118 14 L130 28 L142 14 L156 34 Z"
+                      fill="url(#wingGold)"
+                      stroke="#78350f"
+                      strokeWidth="1.5"
+                    />
+                    <path
+                      d="M92 106 L168 106 L178 124 L82 124 Z"
+                      fill="url(#wingCrimson)"
+                      stroke="url(#wingGold)"
+                      strokeWidth="2.5"
+                    />
+                  </svg>
+                )}
 
-              {/* Circular User Avatar */}
-              <div className="relative z-20 w-[84px] h-[84px] rounded-full p-[2.5px] bg-gradient-to-b from-white/95 via-amber-200/85 to-amber-500/80 shadow-[0_8px_24px_rgba(0,0,0,0.55)]">
-                <img
-                  src={liveUser.avatar}
-                  alt={liveUser.displayName}
-                  referrerPolicy="no-referrer"
-                  className="w-full h-full rounded-full object-cover bg-slate-900"
-                />
+                {/* Circular User Avatar */}
+                <div className="relative z-20 w-[84px] h-[84px] rounded-full p-[2.5px] bg-gradient-to-b from-white/95 via-amber-200/85 to-amber-500/80 shadow-[0_8px_24px_rgba(0,0,0,0.55)]">
+                  <img
+                    src={liveUser.avatar}
+                    alt={liveUser.displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full rounded-full object-cover bg-slate-900"
+                  />
+                </div>
+
+                {/* Equipped Custom Avatar Frame Overlay */}
+                {userFrame?.previewUrl && (
+                  <img
+                    src={userFrame.previewUrl}
+                    alt={userFrame.nameAr}
+                    referrerPolicy="no-referrer"
+                    className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[124px] h-[124px] object-contain z-30 drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+                  />
+                )}
               </div>
-
-              {/* Equipped Custom Avatar Frame Overlay */}
-              {userFrame?.previewUrl && (
-                <img
-                  src={userFrame.previewUrl}
-                  alt={userFrame.nameAr}
-                  referrerPolicy="no-referrer"
-                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[124px] h-[124px] object-contain z-30 drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
-                />
-              )}
             </div>
-          </div>
+          )}
 
-          {/* Main Profile Card Body (borderless — no yellow outer frame) */}
+          {/* Main Profile Card Body (borderless — tall background stays high up at top) */}
           <div
             className={`relative overflow-hidden text-white ${
               hasCustomProfileCard
-                ? 'rounded-none sm:rounded-[24px] bg-transparent min-h-[72dvh] sm:min-h-[580px] flex flex-col'
+                ? 'rounded-none sm:rounded-[24px] bg-transparent min-h-[74dvh] sm:min-h-[600px] flex flex-col'
                 : 'rounded-t-[30px] sm:rounded-[30px] shadow-[0_-12px_45px_rgba(0,0,0,0.68)]'
             }`}
           >
@@ -284,7 +283,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                   className="w-full h-full object-cover object-top"
                 />
                 {/* Bottom-only soft readability fade so transparent PNG top crests stay crisp & unobstructed */}
-                <div className="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-black/65 via-black/25 to-transparent" />
+                <div className="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-black/68 via-black/25 to-transparent" />
               </div>
             ) : (
               <div
@@ -316,50 +315,102 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
               </div>
             )}
 
-            {/* Top Left & Right Floating Utility Buttons */}
-            <div
-              className={`z-30 flex items-center justify-between px-4 ${
-                hasCustomProfileCard ? 'absolute top-14 inset-x-0' : 'relative pt-3.5'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => setShowInfoPanel((v) => !v)}
-                aria-label="معلومات وإدارة"
-                title="معلومات المستخدم"
-                className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
-              >
-                <Info className="w-4 h-4" />
-              </button>
+            {/* Top Utility Buttons for Default Card */}
+            {!hasCustomProfileCard && (
+              <div className="relative z-30 flex items-center justify-between px-4 pt-3.5">
+                <button
+                  type="button"
+                  onClick={() => setShowInfoPanel((v) => !v)}
+                  aria-label="معلومات وإدارة"
+                  title="معلومات المستخدم"
+                  className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
+                >
+                  <Info className="w-4 h-4" />
+                </button>
 
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setMutedPreview((v) => !v)}
-                  aria-label="الصوت"
-                  title={mutedPreview ? 'تشغيل الصوت' : 'كتم الصوت'}
-                  className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
-                >
-                  {mutedPreview ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="إغلاق"
-                  className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMutedPreview((v) => !v)}
+                    aria-label="الصوت"
+                    title={mutedPreview ? 'تشغيل الصوت' : 'كتم الصوت'}
+                    className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
+                  >
+                    {mutedPreview ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="إغلاق"
+                    className="w-9 h-9 rounded-full bg-black/30 hover:bg-black/50 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
-            </div>
+            )}
 
-            {/* Main Foreground Content */}
+            {/* Main Foreground Content (On custom profile cards: pushed lower down so upper profile artwork shines unobstructed) */}
             <div
-              className={`relative z-20 px-4 pb-5 text-center max-h-[82dvh] overflow-y-auto flex-1 flex flex-col justify-between gap-4 ${
-                hasCustomProfileCard ? 'pt-[118px]' : 'pt-9'
+              className={`relative z-20 px-4 pb-5 text-center max-h-[82dvh] overflow-y-auto flex-1 flex flex-col gap-3.5 ${
+                hasCustomProfileCard ? 'justify-end pt-[22dvh] sm:pt-[175px]' : 'justify-between pt-9'
               }`}
             >
-              <div className="space-y-3.5">
+              <div className="space-y-3">
+                {/* Lowered Avatar + Flanking Utility Buttons for Custom Uploaded Profile Cards */}
+                {hasCustomProfileCard && (
+                  <div className="relative flex items-end justify-between px-0.5 pt-2 pb-1">
+                    <button
+                      type="button"
+                      onClick={() => setShowInfoPanel((v) => !v)}
+                      aria-label="معلومات وإدارة"
+                      title="معلومات المستخدم"
+                      className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px] mb-2"
+                    >
+                      <Info className="w-4 h-4" />
+                    </button>
+
+                    {/* Centered User Avatar Sitting Cleanly Lower Over Profile Card */}
+                    <div className="relative w-28 h-[88px] flex items-center justify-center">
+                      <div className="relative z-20 w-[82px] h-[82px] rounded-full p-[2.5px] bg-gradient-to-b from-white/95 via-amber-200/85 to-amber-500/80 shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
+                        <img
+                          src={liveUser.avatar}
+                          alt={liveUser.displayName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full rounded-full object-cover bg-slate-900"
+                        />
+                      </div>
+                      {userFrame?.previewUrl && (
+                        <img
+                          src={userFrame.previewUrl}
+                          alt={userFrame.nameAr}
+                          referrerPolicy="no-referrer"
+                          className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120px] h-[120px] object-contain z-30 drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+                        />
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-1.5 mb-2">
+                      <button
+                        type="button"
+                        onClick={() => setMutedPreview((v) => !v)}
+                        aria-label="الصوت"
+                        title={mutedPreview ? 'تشغيل الصوت' : 'كتم الصوت'}
+                        className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
+                      >
+                        {mutedPreview ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onClose}
+                        aria-label="إغلاق"
+                        className="w-9 h-9 rounded-full bg-black/35 hover:bg-black/55 border border-white/25 text-white flex items-center justify-center transition-colors backdrop-blur-[2px]"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+                )}
               {/* Name + Gender + Role Tag */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-center gap-2 flex-wrap">
@@ -429,22 +480,28 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                   <span>{charmLevel}</span>
                 </span>
 
-                {/* Equipped Store Medal / Badge (الوسام المرتدى) */}
-                {userBadge && (
-                  <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#2e1065] via-[#4c1d95] to-[#2e1065] border border-amber-300/80 text-[11px] font-black text-amber-200 shadow-md">
-                    {userBadge.previewUrl ? (
+                {/* All Equipped Store Medals / Badges (الأوسمة المرتداة — يدعم ارتداء عدة أوسمة) */}
+                {equippedBadges.map((badge) => (
+                  <span
+                    key={badge.id}
+                    title={badge.nameAr}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gradient-to-r from-[#2e1065]/90 via-[#4c1d95]/90 to-[#2e1065]/90 border border-amber-300/80 text-[11px] font-black text-amber-200 shadow-md"
+                  >
+                    {badge.previewUrl ? (
                       <img
-                        src={userBadge.previewUrl}
-                        alt={userBadge.nameAr}
+                        src={badge.previewUrl}
+                        alt={badge.nameAr}
                         referrerPolicy="no-referrer"
-                        className="w-4 h-4 object-contain"
+                        className="w-5 h-5 object-contain"
                       />
                     ) : (
-                      <span>{userBadge.icon}</span>
+                      <span>{badge.icon}</span>
                     )}
-                    <span className="max-w-[90px] truncate">{userBadge.nameAr}</span>
+                    {equippedBadges.length <= 3 && (
+                      <span className="max-w-[78px] truncate">{badge.nameAr}</span>
+                    )}
                   </span>
-                )}
+                ))}
 
                 {liveUser.countryFlag && (
                   <span className="inline-flex items-center px-2 py-0.5 rounded-lg bg-black/35 border border-white/20 text-[11px] font-bold">
@@ -491,17 +548,28 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                       : 'bg-gradient-to-r from-[#d6eeff] to-[#f0f9ff] border-sky-300/80 text-[#0c4a6e]'
                   }`}
                 >
-                  <span className="text-xs font-black truncate">وسام</span>
+                  <span className="text-xs font-black truncate">
+                    وسام {equippedBadges.length > 1 ? `(${equippedBadges.length})` : ''}
+                  </span>
                   <div className="flex items-center gap-0.5 shrink-0">
-                    {userBadge?.previewUrl ? (
-                      <img
-                        src={userBadge.previewUrl}
-                        alt={userBadge.nameAr}
-                        referrerPolicy="no-referrer"
-                        className="w-6 h-6 object-contain"
-                      />
+                    {equippedBadges.length > 0 ? (
+                      <div className="flex items-center -space-x-1.5 space-x-reverse">
+                        {equippedBadges.slice(0, 3).map((b) =>
+                          b.previewUrl ? (
+                            <img
+                              key={b.id}
+                              src={b.previewUrl}
+                              alt={b.nameAr}
+                              referrerPolicy="no-referrer"
+                              className="w-6 h-6 object-contain drop-shadow"
+                            />
+                          ) : (
+                            <span key={b.id} className="text-sm">{b.icon}</span>
+                          )
+                        )}
+                      </div>
                     ) : (
-                      <span className="text-base">{userBadge?.icon || '🏅'}</span>
+                      <span className="text-base">🏅</span>
                     )}
                     <ChevronLeft className="w-3.5 h-3.5 text-sky-700" />
                   </div>
@@ -570,7 +638,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                   {activeShowcase === 'medals' && (
                     <div className="space-y-2">
                       <div className="flex items-center justify-between">
-                        <span className="font-black text-amber-300">الأوسمة المفعلة</span>
+                        <span className="font-black text-amber-300">
+                          الأوسمة المفعلة ({equippedBadges.length})
+                        </span>
                         {isMe && (
                           <button
                             type="button"
@@ -585,28 +655,37 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                           </button>
                         )}
                       </div>
-                      {userBadge ? (
-                        <div className="flex items-center gap-3 p-2.5 rounded-xl bg-white/10 border border-amber-300/30">
-                          {userBadge.previewUrl ? (
-                            <img
-                              src={userBadge.previewUrl}
-                              alt={userBadge.nameAr}
-                              referrerPolicy="no-referrer"
-                              className="w-11 h-11 rounded-xl object-contain bg-black/40 p-1"
-                            />
-                          ) : (
-                            <span className="text-3xl">{userBadge.icon}</span>
-                          )}
-                          <div className="min-w-0">
-                            <div className="font-black text-white truncate">{userBadge.nameAr}</div>
-                            <div className="text-[10px] text-amber-200/80 truncate">
-                              {userBadge.descriptionAr}
+                      {equippedBadges.length > 0 ? (
+                        <div className="grid grid-cols-2 gap-2 max-h-40 overflow-y-auto pr-0.5">
+                          {equippedBadges.map((badge) => (
+                            <div
+                              key={badge.id}
+                              className="flex items-center gap-2 p-2 rounded-xl bg-white/10 border border-amber-300/30"
+                            >
+                              {badge.previewUrl ? (
+                                <img
+                                  src={badge.previewUrl}
+                                  alt={badge.nameAr}
+                                  referrerPolicy="no-referrer"
+                                  className="w-9 h-9 rounded-lg object-contain bg-black/40 p-1 shrink-0"
+                                />
+                              ) : (
+                                <span className="text-2xl shrink-0">{badge.icon}</span>
+                              )}
+                              <div className="min-w-0">
+                                <div className="font-black text-white text-[11px] truncate">
+                                  {badge.nameAr}
+                                </div>
+                                <div className="text-[9px] text-amber-200/80 truncate">
+                                  وسام شرف مفعل
+                                </div>
+                              </div>
                             </div>
-                          </div>
+                          ))}
                         </div>
                       ) : (
                         <div className="text-[11px] text-slate-300 text-center py-2">
-                          لا يوجد وسام مخصص مرتدى حالياً — يمكن الحصول على الأوسمة أو رفعها من المتجر.
+                          لا توجد أوسمة مرتداة حالياً — يمكنك ارتداء أكثر من وسام في نفس الوقت من الحقيبة أو المتجر.
                         </div>
                       )}
                     </div>

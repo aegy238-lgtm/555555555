@@ -201,6 +201,17 @@ export function sanitizeUserPayload(user: User): Record<string, unknown> {
     activeFrameId: clampString(user.activeFrameId || '', 128),
     activeEntranceId: clampString(user.activeEntranceId || '', 128),
     activeBadgeId: clampString(user.activeBadgeId || '', 128),
+    activeBadgeIds: Array.isArray(user.activeBadgeIds)
+      ? Array.from(
+          new Set(
+            user.activeBadgeIds
+              .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+              .map((x) => clampString(x, 128))
+          )
+        ).slice(0, 20)
+      : user.activeBadgeId
+      ? [clampString(user.activeBadgeId, 128)]
+      : [],
     activeBubbleId: clampString(user.activeBubbleId || '', 128),
     activeProfileCardId: clampString(user.activeProfileCardId || '', 128),
     isMuted: Boolean(user.isMuted),

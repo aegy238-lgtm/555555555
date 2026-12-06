@@ -14,6 +14,8 @@ import {
   getMediaProxyUrl,
   inspectVapUrl,
   VapConfig,
+  VapDynamicOverlayRenderer,
+  VapDynamicUserPayload,
   VapWebGLRenderer,
 } from '../utils/vapEngine';
 
@@ -28,6 +30,7 @@ interface SmartMediaStageProps {
   durationMs?: number;
   hasExplicitDuration?: boolean;
   resetKey?: string | number;
+  vapUser?: VapDynamicUserPayload;
   onReady?: () => void;
   onEnded?: () => void;
   className?: string;
@@ -135,6 +138,7 @@ interface TransparentStageVideoProps {
   muted: boolean;
   loop: boolean;
   resetKey?: string | number;
+  vapUser?: VapDynamicUserPayload;
   className?: string;
   onReady: () => void;
   onEnded: () => void;
@@ -147,6 +151,7 @@ const TransparentStageVideo: React.FC<TransparentStageVideoProps> = ({
   muted,
   loop,
   resetKey,
+  vapUser,
   className = '',
   onReady,
   onEnded,
@@ -172,7 +177,11 @@ const TransparentStageVideo: React.FC<TransparentStageVideoProps> = ({
 
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const overlayCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const rendererRef = useRef<VapWebGLRenderer | null>(null);
+  const overlayRendererRef = useRef<VapDynamicOverlayRenderer | null>(null);
+  const vapUserRef = useRef<VapDynamicUserPayload | undefined>(vapUser);
+  vapUserRef.current = vapUser;
   const vapConfigRef = useRef<VapConfig | null>(getCachedVapConfig(rawUrl) ?? null);
   const triedProxyRef = useRef<boolean>(shouldPreferProxyFirst);
   const triedDirectCorsRef = useRef<boolean>(!shouldPreferProxyFirst);
@@ -228,7 +237,7 @@ const TransparentStageVideo: React.FC<TransparentStageVideoProps> = ({
     };
   }, [rawUrl, primaryUrl, isExternalHttp]);
 
-  // Initialize WebGL renderer on canvas mount
+  // Initialize WebGL renderer + Dynamic Avatar/Name Mask overlay renderer on canvas mount
   useEffect(() => {
     const canvas = canvasRef.current;
     if (!canvas || fallbackRawVideo) return;
@@ -240,13 +249,32 @@ const TransparentStageVideo: React.FC<TransparentStageVideoProps> = ({
     }
     rendererRef.current = renderer;
 
+    const overlayCanvas = overlayCanvasRef.current;
+    let overlayRenderer: VapDynamicOverlayRenderer | null = null;
+    if (overlayCanvas) {
+      overlayRenderer = new VapDynamicOverlayRenderer(overlayCanvas);
+      overlayRenderer.syncUserAssets(vapUserRef.current);
+      overlayRendererRef.current = overlayRenderer;
+    }
+
     return () => {
       renderer.destroy();
       if (rendererRef.current === renderer) {
         rendererRef.current = null;
       }
+      if (overlayRenderer) {
+        overlayRenderer.destroy();
+        if (overlayRendererRef.current === overlayRenderer) {
+          overlayRendererRef.current = null;
+        }
+      }
     };
   }, [fallbackRawVideo]);
+
+  // Keep dynamic VAP avatar/name assets fresh whenever sender/user changes
+  useEffect(() => {
+    overlayRendererRef.current?.syncUserAssets(vapUser);
+  }, [vapUser?.avatarUrl, vapUser?.displayName, vapUser?.secondaryAvatarUrl, vapUser?.secondaryName]);
 
   const trySwitchToProxyForCors = (): boolean => {
     if (!triedProxyRef.current && isExternalHttp) {
@@ -341,6 +369,10 @@ const TransparentStageVideo: React.FC<TransparentStageVideoProps> = ({
             return;
           }
         } else {
+          // Composite dynamic VAP Avatar & Name masks synchronized 1:1 with the current frame
+          if (overlayRendererRef.current && vapUserRef.current) {
+            overlayRendererRef.current.renderOverlays(vid, cfg, vapUserRef.current);
+          }
           emitReadyOnce();
         }
       }
@@ -447,16 +479,29 @@ const TransparentStageVideo: React.FC<TransparentStageVideoProps> = ({
 
       {/* Hardware-accelerated Transparent VAP / Chroma-Keyed Canvas — Full Room Dimensions */}
       {!fallbackRawVideo && (
-        <canvas
-          ref={canvasRef}
-          style={{
-            transform: 'translate3d(0, 0, 0)',
-            backfaceVisibility: 'hidden',
-          }}
-          className={`w-full h-full object-cover object-center transition-opacity duration-150 ${
-            canvasReady ? 'opacity-100' : 'opacity-0'
-          }`}
-        />
+        <>
+          <canvas
+            ref={canvasRef}
+            style={{
+              transform: 'translate3d(0, 0, 0)',
+              backfaceVisibility: 'hidden',
+            }}
+            className={`w-full h-full object-cover object-center transition-opacity duration-150 ${
+              canvasReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+          {/* Synchronized Dynamic Mask Overlay Canvas (Auto-injected User Avatar + Display Name) */}
+          <canvas
+            ref={overlayCanvasRef}
+            style={{
+              transform: 'translate3d(0, 0, 0)',
+              backfaceVisibility: 'hidden',
+            }}
+            className={`pointer-events-none absolute inset-0 w-full h-full object-cover object-center transition-opacity duration-150 ${
+              canvasReady ? 'opacity-100' : 'opacity-0'
+            }`}
+          />
+        </>
       )}
     </div>
   );
@@ -472,6 +517,7 @@ const SmartMediaStage: React.FC<SmartMediaStageProps> = ({
   durationMs = 6000,
   hasExplicitDuration = false,
   resetKey,
+  vapUser,
   onReady,
   onEnded,
   className = '',
@@ -685,6 +731,7 @@ const SmartMediaStage: React.FC<SmartMediaStageProps> = ({
         muted={muted}
         loop={loop}
         resetKey={resetKey}
+        vapUser={vapUser}
         className={className}
         onReady={signalReadyOnce}
         onEnded={() => {

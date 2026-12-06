@@ -148,7 +148,7 @@ service cloud.firestore {
           'age', 'gender', 'level', 'vipLevel', 'coins', 'diamonds', 'country', 'countryFlag',
           'followersCount', 'followingCount', 'friendsCount', 'likesCount', 'visitorsCount',
           'agencyId', 'agencyName', 'agencyRole', 'activeFrameId', 'activeEntranceId',
-          'activeBadgeId', 'activeBubbleId', 'activeProfileCardId', 'isMuted', 'isBanned', 'online',
+          'activeBadgeId', 'activeBadgeIds', 'activeBubbleId', 'activeProfileCardId', 'isMuted', 'isBanned', 'online',
           'createdAt', 'updatedAt', 'serverUpdatedAt'
         ])
         && isValidId(data.id)
@@ -169,6 +169,7 @@ service cloud.firestore {
         && isOptionalStringMax(data, 'activeFrameId', 128)
         && isOptionalStringMax(data, 'activeEntranceId', 128)
         && isOptionalStringMax(data, 'activeBadgeId', 128)
+        && (!('activeBadgeIds' in data) || (data.activeBadgeIds is list && data.activeBadgeIds.size() <= 20 && (data.activeBadgeIds.size() == 0 || data.activeBadgeIds[0] is string)))
         && isOptionalStringMax(data, 'activeBubbleId', 128)
         && isOptionalStringMax(data, 'activeProfileCardId', 128)
         && isOptionalBool(data, 'isMuted')
@@ -468,7 +469,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'displayName', 'avatar', 'coverImage', 'bio', 'age', 'gender',
               'country', 'countryFlag', 'activeFrameId', 'activeEntranceId',
-              'activeBadgeId', 'activeBubbleId', 'activeProfileCardId', 'online', 'coins', 'diamonds',
+              'activeBadgeId', 'activeBadgeIds', 'activeBubbleId', 'activeProfileCardId', 'online', 'coins', 'diamonds',
               'level', 'vipLevel', 'updatedAt', 'serverUpdatedAt'
             ])
           )

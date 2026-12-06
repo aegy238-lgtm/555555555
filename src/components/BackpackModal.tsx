@@ -216,19 +216,80 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
     return Math.max(1, Math.ceil(diffMs / (24 * 60 * 60 * 1000)));
   };
 
+  const activeBadgeIds = Array.from(
+    new Set([
+      ...(Array.isArray(currentUser.activeBadgeIds) ? currentUser.activeBadgeIds : []),
+      ...(currentUser.activeBadgeId ? [currentUser.activeBadgeId] : []),
+    ].filter(Boolean))
+  );
+
   const isItemEquipped = (item: StoreItem): boolean => {
     if (item.type === 'profile_card') return currentUser.activeProfileCardId === item.id;
     if (item.type === 'frame') return currentUser.activeFrameId === item.id;
     if (item.type === 'entrance') return currentUser.activeEntranceId === item.id;
-    if (item.type === 'badge') return currentUser.activeBadgeId === item.id;
+    if (item.type === 'badge') return activeBadgeIds.includes(item.id);
     if (item.type === 'bubble') return currentUser.activeBubbleId === item.id;
     return false;
   };
 
   const handleStoreUploadFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
+
+    // Multi-medal batch upload when user selects multiple badge images at once!
+    if (uploadType === 'badge' && files.length > 1) {
+      setIsUploadingFile(true);
+      let uploadedCount = 0;
+      try {
+        const baseName = uploadName.trim() || 'وسام ملكي';
+        const price = Math.max(0, Number(uploadPrice) || 0);
+        const days = Math.max(1, Number(uploadDays) || 30);
+        const stamp = Date.now();
+        for (let idx = 0; idx < files.length; idx++) {
+          const f = files[idx];
+          const res = await processGiftImageFile(f, { maxDim: 280 });
+          if (res.ok && res.dataUrl) {
+            const cleanFileName = f.name.replace(/\.[^.]+$/, '').slice(0, 40).trim();
+            const badgeName = uploadName.trim()
+              ? `${baseName} ${idx + 1}`
+              : cleanFileName || `وسام ملكي ${idx + 1}`;
+            const newBadge: StoreItem = {
+              id: `badge_store_${stamp}_${idx}`,
+              type: 'badge',
+              nameAr: badgeName,
+              nameEn: badgeName,
+              priceCoins: price,
+              durationDays: days,
+              previewUrl: res.dataUrl,
+              previewGradient: 'from-yellow-400 via-amber-500 to-orange-600',
+              icon: '🎖️',
+              descriptionAr: 'وسام شرف ملكي يظهر على بطاقة الملف الشخصي داخل الغرف',
+            };
+            adminCreateStoreItem(newBadge);
+            equipInventoryItem('badge', newBadge.id, true);
+            uploadedCount++;
+          }
+        }
+        if (uploadedCount > 0) {
+          setStoreCategory('badge');
+          setUploadName('');
+          setUploadPreviewUrl('');
+          setShowStoreUploader(false);
+          showFeedback(
+            `تم رفع ${uploadedCount} وسام دفعة واحدة إلى المتجر وارتداؤها على ملفك الشخصي!`,
+            'success'
+          );
+        } else {
+          showFeedback('تعذر معالجة ملفات الأوسمة المختارة.', 'warning');
+        }
+      } finally {
+        setIsUploadingFile(false);
+      }
+      return;
+    }
+
+    const file = files[0];
     setIsUploadingFile(true);
     try {
       const res = await processGiftImageFile(file, {
@@ -236,6 +297,10 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
       });
       if (res.ok && res.dataUrl) {
         setUploadPreviewUrl(res.dataUrl);
+        if (!uploadName.trim()) {
+          const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 40).trim();
+          if (cleanName) setUploadName(cleanName);
+        }
         showFeedback(
           `تم تجهيز صورة ${uploadType === 'profile_card' ? 'ورق البروفايل' : 'الوسام'} بنجاح (${res.formatLabel || 'IMG'}).`,
           'success'
@@ -325,8 +390,12 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
     showFeedback(`تم ارتداء (${item.nameAr}) بنجاح — يظهر الآن على صورتك وفي الغرف.`, 'success');
   };
 
-  const handleUnequipItem = (type: StoreItem['type'], label: string) => {
-    equipInventoryItem(type, '');
+  const handleUnequipItem = (type: StoreItem['type'], label: string, itemId?: string) => {
+    if (type === 'badge' && itemId) {
+      equipInventoryItem('badge', `remove:${itemId}`);
+    } else {
+      equipInventoryItem(type, '');
+    }
     showFeedback(`تمت إزالة (${label}) بنجاح.`, 'info');
   };
 
@@ -364,10 +433,6 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
     const targetSeat = occupiedSeats[0];
     const targetName = targetSeat.userName || `مايك ${targetSeat.index + 1}`;
     triggerFlyingGift(giftObj, sendQty, targetName);
-
-    if (!giftObj.videoUrl && !giftObj.imageUrl) {
-      sound.playGiftHitAudio(giftObj.soundEffect, giftObj.soundUrl);
-    }
 
     const isLucky =
       giftObj.isLucky || giftObj.category === 'lucky' || giftObj.animationType === 'lollipop_matrix';
@@ -429,14 +494,27 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
       );
     }
 
-    if (item.type === 'entrance' && (item.videoUrl || item.previewUrl)) {
+    if (item.type === 'entrance' && (item.previewUrl || item.videoUrl)) {
+      if (item.previewUrl?.trim()) {
+        return (
+          <div className="relative w-full h-full overflow-hidden">
+            <img
+              src={item.previewUrl.trim()}
+              alt={item.nameAr}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+            />
+            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
+          </div>
+        );
+      }
       return (
         <SmartMediaView
           mode="thumbnail"
-          url={item.videoUrl || item.previewUrl}
-          preferVideo={Boolean(item.videoUrl)}
+          url={item.videoUrl}
+          preferVideo
           alt={item.nameAr}
-          className="w-full h-full object-contain p-3 sm:p-4 drop-shadow-[0_8px_22px_rgba(245,180,45,0.22)]"
+          className="w-full h-full object-cover drop-shadow-[0_8px_22px_rgba(245,180,45,0.22)]"
           fallback={<span className="text-5xl sm:text-6xl">{item.icon}</span>}
         />
       );
@@ -582,7 +660,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                   {equipped ? (
                     <button
                       type="button"
-                      onClick={() => handleUnequipItem(item.type, item.nameAr)}
+                      onClick={() => handleUnequipItem(item.type, item.nameAr, item.id)}
                       className="w-full min-h-[38px] sm:min-h-[42px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/45 text-rose-200 font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition-colors"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -1029,14 +1107,15 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                         <Upload className="w-4 h-4" />
                         <span>
                           {isUploadingFile
-                            ? 'جاري تجهيز الصورة...'
+                            ? 'جاري تجهيز الصور...'
                             : uploadType === 'profile_card'
                             ? 'اختر صورة ورق البروفايل من الجهاز'
-                            : 'اختر صورة الوسام من الجهاز'}
+                            : 'اختر صورة أو عدة أوسمة معاً من الجهاز'}
                         </span>
                         <input
                           type="file"
                           accept="image/*"
+                          multiple={uploadType === 'badge'}
                           className="hidden"
                           onChange={(e) => void handleStoreUploadFile(e)}
                         />
@@ -1527,24 +1606,16 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                     fallbackUrl={previewEntrance.previewUrl}
                     preferVideo={resolved.preferVideo}
                     alt={previewEntrance.nameAr}
+                    vapUser={{
+                      avatarUrl: currentUser.avatar,
+                      displayName: currentUser.displayName,
+                    }}
                     loop
                   />
                 );
               }
               return <span className="text-7xl animate-bounce">{previewEntrance.icon}</span>;
             })()}
-            <div className="relative z-20 mt-auto mb-8 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#1d1408]/95 via-[#31210d]/95 to-[#1d1408]/95 border border-amber-400/65 flex items-center gap-3 shadow-2xl">
-              <img
-                src={currentUser.avatar}
-                alt={currentUser.displayName}
-                referrerPolicy="no-referrer"
-                className="w-10 h-10 rounded-full object-cover border border-amber-400"
-              />
-              <div className="text-right text-xs">
-                <div className="font-black text-amber-300">{currentUser.displayName}</div>
-                <div className="text-slate-200">{previewEntrance.nameAr}</div>
-              </div>
-            </div>
           </div>
         </div>
       )}

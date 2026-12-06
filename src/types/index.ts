@@ -41,6 +41,7 @@ export interface User {
   activeFrameId?: string;
   activeEntranceId?: string;
   activeBadgeId?: string;
+  activeBadgeIds?: string[];
   activeBubbleId?: string;
   activeProfileCardId?: string;
   isMuted: boolean;

@@ -1887,6 +1887,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ? { activeEntranceId: patch.activeEntranceId }
                 : {}),
               ...(typeof patch.activeBadgeId === 'string' ? { activeBadgeId: patch.activeBadgeId } : {}),
+              ...(Array.isArray(patch.activeBadgeIds)
+                ? { activeBadgeIds: patch.activeBadgeIds }
+                : {}),
               ...(typeof patch.activeBubbleId === 'string'
                 ? { activeBubbleId: patch.activeBubbleId }
                 : {}),
@@ -2184,6 +2187,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                   activeFrameId: '',
                   activeEntranceId: '',
                   activeBadgeId: '',
+                  activeBadgeIds: [],
                   activeBubbleId: '',
                   activeProfileCardId: '',
                 }
@@ -4733,6 +4737,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       currentUser?.activeFrameId,
       currentUser?.activeEntranceId,
       currentUser?.activeBadgeId,
+      ...(Array.isArray(currentUser?.activeBadgeIds) ? currentUser.activeBadgeIds : []),
       currentUser?.activeBubbleId,
       currentUser?.activeProfileCardId,
     ].filter((id): id is string => Boolean(id && id.trim().length > 0));
@@ -4756,6 +4761,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     currentUser?.activeFrameId,
     currentUser?.activeEntranceId,
     currentUser?.activeBadgeId,
+    currentUser?.activeBadgeIds,
     currentUser?.activeBubbleId,
     currentUser?.activeProfileCardId,
     storeItems,
@@ -4831,13 +4837,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // Equip or Unequip (itemId === '') Item from Backpack (Strictly requires ownership to equip)
+  // Equip or Unequip (itemId === '' or 'remove:<id>' for multi-badges) Item from Backpack
   const equipInventoryItem = (
     type: 'frame' | 'entrance' | 'badge' | 'bubble' | 'profile_card' | 'vip',
     itemId: string,
     bypassOwnership = false
   ): boolean => {
-    if (itemId && type !== 'vip' && !bypassOwnership && !isStoreItemOwned(itemId)) {
+    const isRemovingSpecificBadge = type === 'badge' && itemId.startsWith('remove:');
+    const targetBadgeId = isRemovingSpecificBadge ? itemId.slice('remove:'.length) : itemId;
+
+    if (
+      itemId &&
+      !isRemovingSpecificBadge &&
+      type !== 'vip' &&
+      !bypassOwnership &&
+      !isStoreItemOwned(itemId)
+    ) {
       return false;
     }
 
@@ -4847,7 +4862,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           let updated = u;
           if (type === 'frame') updated = { ...u, activeFrameId: itemId };
           if (type === 'entrance') updated = { ...u, activeEntranceId: itemId };
-          if (type === 'badge') updated = { ...u, activeBadgeId: itemId };
+          if (type === 'badge') {
+            const currentBadges = Array.from(
+              new Set([
+                ...(Array.isArray(u.activeBadgeIds) ? u.activeBadgeIds : []),
+                ...(u.activeBadgeId ? [u.activeBadgeId] : []),
+              ].filter(Boolean))
+            );
+            let nextBadges: string[];
+            if (!itemId) {
+              nextBadges = [];
+            } else if (isRemovingSpecificBadge) {
+              nextBadges = currentBadges.filter((id) => id !== targetBadgeId);
+            } else if (currentBadges.includes(itemId)) {
+              nextBadges = currentBadges.filter((id) => id !== itemId);
+            } else {
+              nextBadges = [...currentBadges, itemId].slice(-20);
+            }
+            updated = {
+              ...u,
+              activeBadgeIds: nextBadges,
+              activeBadgeId: nextBadges[0] || '',
+            };
+          }
           if (type === 'bubble') updated = { ...u, activeBubbleId: itemId };
           if (type === 'profile_card') updated = { ...u, activeProfileCardId: itemId };
           void saveUserToFirestore(updated);
@@ -5524,6 +5561,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           activeFrameId: '',
           activeEntranceId: '',
           activeBadgeId: '',
+          activeBadgeIds: [],
           activeBubbleId: '',
           activeProfileCardId: '',
         };

@@ -67,9 +67,6 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
     sound.unlockAudio();
     const success = sendGift(selectedGift.id, comboCount, targetType, selectedSeatIndex);
     if (success) {
-      if (!selectedGift.videoUrl?.trim() && !selectedGift.imageUrl?.trim()) {
-        sound.playGiftHitAudio(selectedGift.soundEffect, selectedGift.soundUrl);
-      }
       const isLucky =
         selectedGift.isLucky ||
         selectedGift.category === 'lucky' ||

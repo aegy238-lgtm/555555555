@@ -703,21 +703,80 @@ export const AdminDashboard: React.FC = () => {
     e: React.ChangeEvent<HTMLInputElement>,
     target: 'new' | StoreItem
   ) => {
-    const file = e.target.files?.[0];
+    const files = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
+    if (files.length === 0) return;
 
     const targetKey = target === 'new' ? 'new' : target.id;
     const itemType: StoreItem['type'] = target === 'new' ? newStoreType : target.type;
     setUploadingStoreImageTarget(targetKey);
     setStoreImageFeedback(null);
+
+    // Multi-file batch upload when admin selects multiple medals at once
+    if (target === 'new' && itemType === 'badge' && files.length > 1) {
+      let createdCount = 0;
+      try {
+        const baseName = newStoreName.trim();
+        const price = Math.max(0, Number(newStorePrice) || 0);
+        const days = Math.max(1, Number(newStoreDays) || 30);
+        const stamp = Date.now();
+        for (let idx = 0; idx < files.length; idx++) {
+          const f = files[idx];
+          const res = await processGiftImageFile(f, { maxDim: 280 });
+          if (res.ok && res.dataUrl) {
+            const cleanFileName = f.name.replace(/\.[^.]+$/, '').slice(0, 40).trim();
+            const badgeName = baseName
+              ? `${baseName} ${idx + 1}`
+              : cleanFileName || `وسام ملكي ${idx + 1}`;
+            adminCreateStoreItem({
+              id: `badge_${stamp}_${idx}`,
+              type: 'badge',
+              nameAr: badgeName,
+              nameEn: badgeName,
+              priceCoins: price,
+              durationDays: days,
+              previewUrl: res.dataUrl,
+              previewGradient: 'from-amber-400 via-yellow-500 to-orange-600',
+              icon: newStoreIcon.trim() || '🎖️',
+              descriptionAr: newStoreDesc.trim() || 'وسام شرف ملكي يظهر على بطاقة الملف الشخصي',
+            });
+            createdCount++;
+          }
+        }
+        if (createdCount > 0) {
+          setNewStoreName('');
+          setNewStorePreviewUrl('');
+          setStoreImageFeedback({
+            target: 'new',
+            ok: true,
+            text: `تم رفع ونشر ${createdCount} وسام دفعة واحدة إلى المتجر بنجاح!`,
+          });
+          showAdminNotice(`تم رفع ${createdCount} وسام دفعة واحدة وتحديث المتجر لدى جميع المستخدمين.`);
+        } else {
+          setStoreImageFeedback({
+            target: 'new',
+            ok: false,
+            text: 'تعذر معالجة ملفات الأوسمة المختارة.',
+          });
+        }
+      } finally {
+        setUploadingStoreImageTarget(null);
+      }
+      return;
+    }
+
+    const file = files[0];
     try {
       const result = await processGiftImageFile(file, {
-        maxDim: itemType === 'profile_card' ? 640 : 320,
+        maxDim: itemType === 'profile_card' || itemType === 'entrance' ? 640 : 320,
       });
       if (result.ok && result.dataUrl) {
         if (target === 'new') {
           setNewStorePreviewUrl(result.dataUrl);
+          if (!newStoreName.trim()) {
+            const cleanFileName = file.name.replace(/\.[^.]+$/, '').slice(0, 40).trim();
+            if (cleanFileName) setNewStoreName(cleanFileName);
+          }
         } else {
           setStoreField(target, { previewUrl: result.dataUrl });
           adminUpdateStoreItem(target.id, { previewUrl: result.dataUrl });
@@ -1829,16 +1888,19 @@ export const AdminDashboard: React.FC = () => {
                     <Upload className="w-4 h-4" />
                     <span>
                       {uploadingStoreImageTarget === 'new'
-                        ? 'جاري تجهيز الصورة...'
+                        ? 'جاري تجهيز الصور...'
                         : newStoreType === 'profile_card'
                         ? 'رفع خلفية ورق البروفايل من الجهاز'
+                        : newStoreType === 'entrance'
+                        ? 'رفع صورة غلاف الدخولية من الجهاز'
                         : newStoreType === 'badge'
-                        ? 'رفع صورة الوسام من الجهاز'
+                        ? 'رفع وسام أو عدة أوسمة دفعة واحدة من الجهاز'
                         : 'رفع صورة من الجهاز'}
                     </span>
                     <input
                       type="file"
                       accept="image/*"
+                      multiple={newStoreType === 'badge'}
                       className="hidden"
                       onChange={(e) => void handleStoreImageFileSelect(e, 'new')}
                     />
@@ -1940,15 +2002,24 @@ export const AdminDashboard: React.FC = () => {
                       <span className="text-xs text-slate-400 mr-3">معاينة الإطار</span>
                     )}
                   </div>
-                ) : newStoreType === 'entrance' && (newStoreVideoUrl.trim() || newStorePreviewUrl.trim()) ? (
-                  <SmartMediaView
-                    mode="thumbnail"
-                    url={newStoreVideoUrl.trim() || newStorePreviewUrl.trim()}
-                    preferVideo={Boolean(newStoreVideoUrl.trim())}
-                    alt="معاينة الدخولية"
-                    className="w-full max-h-32 rounded-xl object-contain"
-                    fallback={<span className="text-3xl">{newStoreIcon}</span>}
-                  />
+                ) : newStoreType === 'entrance' && (newStorePreviewUrl.trim() || newStoreVideoUrl.trim()) ? (
+                  newStorePreviewUrl.trim() ? (
+                    <img
+                      src={newStorePreviewUrl.trim()}
+                      alt="غلاف الدخولية"
+                      referrerPolicy="no-referrer"
+                      className="w-full max-h-36 rounded-xl object-cover"
+                    />
+                  ) : (
+                    <SmartMediaView
+                      mode="thumbnail"
+                      url={newStoreVideoUrl.trim()}
+                      preferVideo
+                      alt="معاينة الدخولية"
+                      className="w-full max-h-32 rounded-xl object-contain"
+                      fallback={<span className="text-3xl">{newStoreIcon}</span>}
+                    />
+                  )
                 ) : newStorePreviewUrl.trim() ? (
                   <SmartMediaView
                     mode="thumbnail"
@@ -2038,7 +2109,10 @@ export const AdminDashboard: React.FC = () => {
                     const isEquipped =
                       (item.type === 'frame' && currentUser.activeFrameId === item.id) ||
                       (item.type === 'entrance' && currentUser.activeEntranceId === item.id) ||
-                      (item.type === 'badge' && currentUser.activeBadgeId === item.id) ||
+                      (item.type === 'badge' &&
+                        (currentUser.activeBadgeId === item.id ||
+                          (Array.isArray(currentUser.activeBadgeIds) &&
+                            currentUser.activeBadgeIds.includes(item.id)))) ||
                       (item.type === 'bubble' && currentUser.activeBubbleId === item.id) ||
                       (item.type === 'profile_card' && currentUser.activeProfileCardId === item.id);
                     const typeLabel: Record<StoreItem['type'], string> = {
@@ -2091,15 +2165,24 @@ export const AdminDashboard: React.FC = () => {
                                   <span className="absolute -top-2 -left-1 text-2xl">{item.icon}</span>
                                 )}
                               </div>
-                            ) : item.type === 'entrance' && (draft.videoUrl.trim() || draft.previewUrl.trim()) ? (
-                              <SmartMediaView
-                                mode="thumbnail"
-                                url={draft.videoUrl.trim() || draft.previewUrl.trim()}
-                                preferVideo={Boolean(draft.videoUrl.trim())}
-                                alt={draft.nameAr}
-                                className="w-full h-24 rounded-lg object-contain"
-                                fallback={<span className="text-4xl">{item.icon}</span>}
-                              />
+                            ) : item.type === 'entrance' && (draft.previewUrl.trim() || draft.videoUrl.trim()) ? (
+                              draft.previewUrl.trim() ? (
+                                <img
+                                  src={draft.previewUrl.trim()}
+                                  alt={draft.nameAr}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-28 rounded-lg object-cover"
+                                />
+                              ) : (
+                                <SmartMediaView
+                                  mode="thumbnail"
+                                  url={draft.videoUrl.trim()}
+                                  preferVideo
+                                  alt={draft.nameAr}
+                                  className="w-full h-24 rounded-lg object-contain"
+                                  fallback={<span className="text-4xl">{item.icon}</span>}
+                                />
+                              )
                             ) : draft.previewUrl.trim() ? (
                               <SmartMediaView
                                 mode="thumbnail"
@@ -2325,24 +2408,16 @@ export const AdminDashboard: React.FC = () => {
                         fallbackUrl={previewingEntrance.previewUrl}
                         preferVideo={resolved.preferVideo}
                         alt={previewingEntrance.nameAr}
+                        vapUser={{
+                          avatarUrl: currentUser.avatar,
+                          displayName: currentUser.displayName,
+                        }}
                         loop
                       />
                     );
                   }
                   return <span className="text-7xl animate-bounce">{previewingEntrance.icon}</span>;
                 })()}
-                <div className="relative z-20 mt-auto mb-8 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-[#1d1408]/95 via-[#31210d]/95 to-[#1d1408]/95 border border-amber-400/60 flex items-center gap-3 shadow-2xl">
-                  <img
-                    src={currentUser.avatar}
-                    alt={currentUser.displayName}
-                    referrerPolicy="no-referrer"
-                    className="w-10 h-10 rounded-full object-cover border border-amber-400"
-                  />
-                  <div className="text-right text-xs">
-                    <div className="font-black text-amber-300">{currentUser.displayName}</div>
-                    <div className="text-slate-200">دخل الغرفة بـ {previewingEntrance.nameAr}</div>
-                  </div>
-                </div>
               </div>
             </div>
           )}

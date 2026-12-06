@@ -133,6 +133,9 @@ interface ActiveStageGift {
   comboPulseKey: number;
   giftName: string;
   senderName: string;
+  senderAvatar?: string;
+  targetName?: string;
+  targetAvatar?: string;
   soundEffect: GiftItem['soundEffect'];
   soundUrl?: string;
 }
@@ -1278,6 +1281,13 @@ export const VoiceRoomView: React.FC = () => {
     const stageMedia = resolveGiftStageMedia(gift);
     if (!isGiftLucky && stageMedia.mediaUrl) {
       const mediaUrl = stageMedia.mediaUrl;
+      const firstTargetSeat =
+        targetSeats.length > 0
+          ? activeRoom?.seats.find((s) => s.index === targetSeats[0])
+          : undefined;
+      const resolvedTargetName = firstTargetSeat?.userName || targetLabel || undefined;
+      const resolvedTargetAvatar = firstTargetSeat?.userAvatar || undefined;
+
       setActiveStageGift((prev) => {
         if (prev && prev.mediaUrl === mediaUrl) {
           return {
@@ -1285,6 +1295,9 @@ export const VoiceRoomView: React.FC = () => {
             comboPulseKey: pulseKey,
             giftName: gift.nameAr,
             senderName,
+            senderAvatar,
+            targetName: resolvedTargetName,
+            targetAvatar: resolvedTargetAvatar,
             soundEffect: gift.soundEffect,
             soundUrl: gift.soundUrl,
           };
@@ -1299,12 +1312,13 @@ export const VoiceRoomView: React.FC = () => {
           comboPulseKey: pulseKey,
           giftName: gift.nameAr,
           senderName,
+          senderAvatar,
+          targetName: resolvedTargetName,
+          targetAvatar: resolvedTargetAvatar,
           soundEffect: gift.soundEffect,
           soundUrl: gift.soundUrl,
         };
       });
-    } else {
-      sound.playGiftHitAudio(gift.soundEffect, gift.soundUrl, isRoomSoundMuted);
     }
 
     // 2. Push/Merge into Side Stacked Gift Combo Track (Max 2 clean banners)
@@ -1820,29 +1834,17 @@ export const VoiceRoomView: React.FC = () => {
             fallbackUrl={activeStageGift.fallbackUrl}
             preferVideo={activeStageGift.preferVideo}
             alt={activeStageGift.giftName}
-            muted={isRoomSoundMuted}
+            muted
             durationMs={activeStageGift.durationMs}
             hasExplicitDuration={activeStageGift.hasExplicitDuration}
             resetKey={activeStageGift.comboPulseKey}
-            onReady={() => {
-              if (lastPlayedStageSoundKeyRef.current !== activeStageGift.comboPulseKey) {
-                lastPlayedStageSoundKeyRef.current = activeStageGift.comboPulseKey;
-                sound.playGiftHitAudio(
-                  activeStageGift.soundEffect,
-                  activeStageGift.soundUrl,
-                  isRoomSoundMuted
-                );
-              }
+            vapUser={{
+              avatarUrl: activeStageGift.senderAvatar,
+              displayName: activeStageGift.senderName,
+              secondaryAvatarUrl: activeStageGift.targetAvatar,
+              secondaryName: activeStageGift.targetName,
             }}
             onEnded={() => {
-              if (lastPlayedStageSoundKeyRef.current !== activeStageGift.comboPulseKey) {
-                lastPlayedStageSoundKeyRef.current = activeStageGift.comboPulseKey;
-                sound.playGiftHitAudio(
-                  activeStageGift.soundEffect,
-                  activeStageGift.soundUrl,
-                  isRoomSoundMuted
-                );
-              }
               setActiveStageGift(null);
             }}
           />
@@ -1865,62 +1867,25 @@ export const VoiceRoomView: React.FC = () => {
           const stageHasExplicitDuration =
             entranceBanner.hasExplicitDuration ?? fallbackResolved.hasExplicitDuration;
 
-          return (
-            <>
-              {stageUrl && (
-                <SmartMediaView
-                  key={entranceBanner.id}
-                  mode="stage"
-                  url={stageUrl}
-                  fallbackUrl={entranceBanner.entrancePreviewUrl}
-                  preferVideo={stagePreferVideo}
-                  alt={entranceBanner.entranceName}
-                  muted={isRoomSoundMuted}
-                  durationMs={stageDurationMs}
-                  hasExplicitDuration={stageHasExplicitDuration}
-                  resetKey={entranceBanner.id}
-                  onEnded={clearEntranceBanner}
-                />
-              )}
-
-              <div className="absolute top-[104px] inset-x-3.5 z-[45] pointer-events-none flex justify-center">
-                <div className="px-4 py-2 rounded-2xl bg-gradient-to-r from-[#1d1408]/95 via-[#31210d]/95 to-[#1d1408]/95 border border-amber-400/60 backdrop-blur-md shadow-2xl flex items-center gap-2.5 animate-gift-banner">
-                  {entranceBanner.userAvatar && (
-                    <img
-                      src={entranceBanner.userAvatar}
-                      alt={entranceBanner.userName}
-                      referrerPolicy="no-referrer"
-                      className="w-8 h-8 rounded-full object-cover border border-amber-400 shrink-0"
-                    />
-                  )}
-                  {entranceBanner.entrancePreviewUrl ? (
-                    <SmartMediaView
-                      mode="thumbnail"
-                      url={entranceBanner.entrancePreviewUrl}
-                      alt={entranceBanner.entranceName}
-                      className="w-8 h-8 rounded-lg object-contain shrink-0"
-                      fallback={<span className="text-xl shrink-0">{entranceBanner.entranceIcon}</span>}
-                    />
-                  ) : (
-                    <span className="text-xl shrink-0">{entranceBanner.entranceIcon}</span>
-                  )}
-                  <div className="text-xs text-right leading-snug">
-                    <div className="flex items-center gap-1.5">
-                      <span className="font-black text-amber-300">{entranceBanner.userName}</span>
-                      {entranceBanner.vipLevel > 0 && (
-                        <span className="px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[9px]">
-                          VIP {entranceBanner.vipLevel}
-                        </span>
-                      )}
-                    </div>
-                    <div className="text-[11px] text-slate-200">
-                      دخل بـ <span className="font-bold text-amber-200">{entranceBanner.entranceName}</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </>
-          );
+          return stageUrl ? (
+            <SmartMediaView
+              key={entranceBanner.id}
+              mode="stage"
+              url={stageUrl}
+              fallbackUrl={entranceBanner.entrancePreviewUrl}
+              preferVideo={stagePreferVideo}
+              alt={entranceBanner.entranceName}
+              muted={isRoomSoundMuted}
+              durationMs={stageDurationMs}
+              hasExplicitDuration={stageHasExplicitDuration}
+              resetKey={entranceBanner.id}
+              vapUser={{
+                avatarUrl: entranceBanner.userAvatar,
+                displayName: entranceBanner.userName,
+              }}
+              onEnded={clearEntranceBanner}
+            />
+          ) : null;
         })()}
 
         {/* ================================================================= */}

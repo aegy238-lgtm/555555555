@@ -110,7 +110,7 @@ export const ChatInboxScreen: React.FC = () => {
   return (
     <div
       dir="rtl"
-      className="min-h-dvh w-full bg-[#111214] text-white pb-28 font-tajawal select-none"
+      className="min-h-dvh w-full bg-[#111214] text-white pb-28 font-tajawal"
     >
       {/* HAWA Messages Header */}
       <header className="sticky top-0 z-30 bg-[#111214]/95 backdrop-blur-2xl border-b border-white/[0.06]">

@@ -167,7 +167,7 @@ export const AuthScreen: React.FC = () => {
   const soundWaveHeights = [18, 34, 52, 28, 64, 44, 72, 38, 56, 26, 48, 30, 60, 24];
 
   return (
-    <div className="min-h-dvh w-full bg-[#070a12] text-slate-100 font-tajawal flex items-stretch justify-center relative overflow-x-hidden">
+    <div className="min-h-dvh w-full bg-[#070a12] text-slate-100 font-tajawal flex items-stretch justify-center relative overflow-x-clip">
       {/* Subtle ambient background gradients */}
       <div
         className="pointer-events-none fixed inset-0 opacity-60"

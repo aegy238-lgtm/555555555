@@ -193,7 +193,7 @@ export const ProfileScreen: React.FC = () => {
   return (
     <div
       dir="rtl"
-      className="relative min-h-dvh w-full bg-[#111214] text-white pb-28 font-tajawal select-none overflow-x-hidden"
+      className="relative min-h-dvh w-full bg-[#111214] text-white pb-28 font-tajawal overflow-x-clip"
     >
       {/* Floating Toast Notification */}
       {toastMsg && (

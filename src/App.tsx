@@ -1,4 +1,4 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/Navbar';
 import { HomeScreen } from './components/HomeScreen';
@@ -82,6 +82,21 @@ const MainLayout: React.FC = () => {
     guestAccessBypass,
   } = useApp();
 
+  // Always guarantee native vertical touch scrolling outside an active voice room
+  useEffect(() => {
+    if (activeRoom) return;
+    const html = document.documentElement;
+    const body = document.body;
+    html.style.overflow = '';
+    html.style.height = '';
+    body.style.overflow = '';
+    body.style.height = '';
+    body.style.position = '';
+    body.style.inset = '';
+    body.style.width = '';
+    body.style.overscrollBehavior = '';
+  }, [activeRoom, activeTab, currentView]);
+
   if (!authReady) {
     return (
       <div className="min-h-dvh bg-[#020b1c] text-slate-200 font-tajawal flex flex-col items-center justify-center gap-3.5 p-6">
@@ -134,7 +149,7 @@ const MainLayout: React.FC = () => {
     <div
       className={`${
         activeRoom ? 'h-[100dvh] overflow-hidden overscroll-none' : 'min-h-[100dvh]'
-      } bg-[#08090c] text-slate-100 flex flex-col font-tajawal selection:bg-[#2DD4BF] selection:text-slate-950 overflow-x-hidden`}
+      } bg-[#08090c] text-slate-100 flex flex-col font-tajawal selection:bg-[#2DD4BF] selection:text-slate-950 overflow-x-clip`}
     >
       <GlobalJackpotBanner />
 

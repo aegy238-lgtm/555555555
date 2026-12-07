@@ -177,57 +177,57 @@ export const AuthScreen: React.FC = () => {
         }}
       />
 
-      <div className="relative z-10 w-full max-w-6xl mx-auto px-4 py-6 sm:py-10 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-10 items-center">
+      <div className="relative z-10 w-full max-w-[430px] mx-auto px-3.5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-[max(1.5rem,env(safe-area-inset-bottom))] flex flex-col gap-5 bg-[#111214] sm:border-x sm:border-white/[0.06] sm:shadow-[0_0_70px_rgba(0,0,0,0.85)]">
         {/* Voice Chat Brand Showcase Column */}
-        <section className="lg:col-span-6 flex flex-col justify-between gap-6">
-          <div className="relative rounded-3xl overflow-hidden border border-white/10 bg-[#0d1221] shadow-2xl">
+        <section className="flex flex-col gap-4">
+          <div className="relative rounded-3xl overflow-hidden border border-white/10 bg-[#191a1e] shadow-2xl">
             <img
               src={loungeBg}
               alt="أجواء غرف الدردشة الصوتية المباشرة"
-              className="w-full h-48 sm:h-64 lg:h-80 object-cover opacity-55"
+              className="w-full h-40 object-cover opacity-55"
             />
-            <div className="absolute inset-0 bg-gradient-to-t from-[#070a12] via-[#070a12]/70 to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-[#111214] via-[#111214]/70 to-transparent" />
 
-            <div className="relative lg:absolute lg:inset-x-0 lg:bottom-0 p-5 sm:p-7 space-y-4">
-              <div className="flex items-center gap-3.5">
+            <div className="relative p-4 space-y-3">
+              <div className="flex items-center gap-3">
                 <img
                   src="/logo.png"
                   alt="شعار فوكاشات"
                   referrerPolicy="no-referrer"
-                  className="w-14 h-14 rounded-2xl object-cover ring-1 ring-amber-400/50 shadow-lg shadow-amber-500/25 shrink-0"
+                  className="w-12 h-12 rounded-2xl object-cover ring-1 ring-[#2DD4BF]/50 shadow-lg shrink-0"
                 />
                 <div>
-                  <h1 className="text-xl sm:text-2xl font-black tracking-tight text-white">
-                    فوكاشات <span className="text-amber-400">VIP</span>
+                  <h1 className="text-lg font-black tracking-tight text-white">
+                    فوكاشات <span className="text-[#2DD4BF]">VIP</span>
                   </h1>
-                  <p className="text-xs sm:text-sm text-slate-300">
+                  <p className="text-xs text-zinc-300">
                     منصة الغرف الصوتية المباشرة والمايكات التفاعلية
                   </p>
                 </div>
               </div>
 
               {/* Acoustic Waveform Visual Motif */}
-              <div className="rounded-2xl bg-[#0b101d]/90 border border-white/10 p-4 flex items-center justify-between gap-4">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="w-10 h-10 rounded-xl bg-amber-400/15 border border-amber-400/35 flex items-center justify-center text-amber-300 shrink-0">
-                    <Mic className="w-5 h-5" />
+              <div className="rounded-2xl bg-[#111214]/90 border border-white/10 p-3 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-[#2DD4BF]/15 border border-[#2DD4BF]/35 flex items-center justify-center text-[#2DD4BF] shrink-0">
+                    <Mic className="w-4 h-4" />
                   </div>
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-white truncate">
+                    <div className="text-xs font-bold text-white truncate">
                       مجلس الطرب والدردشة الصوتية
                     </div>
-                    <div className="text-[11px] text-slate-400">
+                    <div className="text-[10.5px] text-zinc-400">
                       8 مايكات صوتية نقية · هدايا ومنافسات مباشرة
                     </div>
                   </div>
                 </div>
 
                 {/* Equalizer Bars */}
-                <div className="flex items-end gap-1 h-9 shrink-0" aria-hidden="true">
-                  {soundWaveHeights.slice(0, 9).map((h, i) => (
+                <div className="flex items-end gap-1 h-8 shrink-0" aria-hidden="true">
+                  {soundWaveHeights.slice(0, 8).map((h, i) => (
                     <span
                       key={i}
-                      className="w-1 rounded-full bg-gradient-to-t from-amber-500 to-rose-400"
+                      className="w-1 rounded-full bg-gradient-to-t from-[#2DD4BF] to-amber-400"
                       style={{ height: `${Math.max(20, Math.round((h / 72) * 100))}%` }}
                     />
                   ))}
@@ -236,28 +236,12 @@ export const AuthScreen: React.FC = () => {
             </div>
           </div>
 
-          {/* Voice Room Features Strip (Visible nicely on desktop/tablet) */}
-          <div className="hidden sm:grid grid-cols-3 gap-3">
-            <div className="rounded-2xl bg-[#0d1322]/90 border border-white/10 p-4 space-y-1.5">
+          {/* Hidden on compact mobile shell */}
+          <div className="hidden">
+            <div>
               <Headphones className="w-5 h-5 text-amber-400" />
-              <div className="text-xs font-black text-white">غرف صوتية حية</div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                انضم إلى جلسات السمر والطرب والألعاب الصوتية مع أصدقاء من بلدك.
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[#0d1322]/90 border border-white/10 p-4 space-y-1.5">
               <Volume2 className="w-5 h-5 text-sky-400" />
-              <div className="text-xs font-black text-white">هوية صوتية مخصصة</div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                علم بلدك وعمرك واسمك الملكي يظهر معك على كل مايك تدخله.
-              </p>
-            </div>
-            <div className="rounded-2xl bg-[#0d1322]/90 border border-white/10 p-4 space-y-1.5">
               <Sparkles className="w-5 h-5 text-rose-400" />
-              <div className="text-xs font-black text-white">هدايا ومضاعفات VIP</div>
-              <p className="text-[11px] text-slate-400 leading-relaxed">
-                اربح من هدايا الحظ وارتقِ بمستوى الثروة والإطارات الخاصة.
-              </p>
             </div>
           </div>
         </section>

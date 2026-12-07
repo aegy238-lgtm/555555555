@@ -204,33 +204,33 @@ export const ProfileScreen: React.FC = () => {
 
       {/* Sleek Top Action Strip */}
       <header className="sticky top-0 z-30 bg-[#111214]/95 backdrop-blur-2xl border-b border-white/[0.06]">
-        <div className="max-w-3xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2">
-            <span className="text-lg font-black text-white">أنا</span>
+        <div className="w-full px-3 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <span className="text-base font-black text-white shrink-0">أنا</span>
             {currentUser.vipLevel > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[10px] font-black text-amber-300">
+              <span className="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[10px] font-black text-amber-300 shrink-0">
                 VIP {currentUser.vipLevel}
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1 shrink-0">
             <ProfileInstallButton variant="header" />
             <button
               type="button"
               onClick={() => setCurrentView('agent_portal')}
-              className="h-8 px-2.5 rounded-full bg-[#1b1c21] border border-white/[0.08] text-[#2DD4BF] text-[11px] font-bold flex items-center gap-1 hover:bg-white/10"
+              className="h-7.5 px-2 rounded-full bg-[#1b1c21] border border-white/[0.08] text-[#2DD4BF] text-[10.5px] font-bold flex items-center gap-1 hover:bg-white/10"
             >
-              <CreditCard className="w-3.5 h-3.5" />
+              <CreditCard className="w-3 h-3" />
               <span>الوكيل</span>
             </button>
             {isAdminAccount && (
               <button
                 type="button"
                 onClick={() => setCurrentView('admin_dashboard')}
-                className="h-8 px-2.5 rounded-full bg-indigo-500/15 border border-indigo-400/35 text-indigo-300 text-[11px] font-bold flex items-center gap-1 hover:bg-indigo-500/25"
+                className="h-7.5 px-2 rounded-full bg-indigo-500/15 border border-indigo-400/35 text-indigo-300 text-[10.5px] font-bold flex items-center gap-1 hover:bg-indigo-500/25"
               >
-                <ShieldAlert className="w-3.5 h-3.5" />
+                <ShieldAlert className="w-3 h-3" />
                 <span>الإدارة</span>
               </button>
             )}
@@ -245,7 +245,7 @@ export const ProfileScreen: React.FC = () => {
                 setEditGender(currentUser.gender || 'male');
                 setSubModal('edit_profile');
               }}
-              className="w-8 h-8 rounded-full bg-[#1b1c21] border border-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-[#2DD4BF]"
+              className="w-7.5 h-7.5 rounded-full bg-[#1b1c21] border border-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-[#2DD4BF]"
               title="تعديل الملف الشخصي"
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -259,17 +259,17 @@ export const ProfileScreen: React.FC = () => {
                   returnToAuthScreen();
                 }
               }}
-              className="h-8 px-2.5 rounded-full bg-rose-500/12 border border-rose-400/30 text-rose-300 text-[11px] font-bold flex items-center gap-1 hover:bg-rose-500/20"
+              className="h-7.5 px-2 rounded-full bg-rose-500/12 border border-rose-400/30 text-rose-300 text-[10.5px] font-bold flex items-center gap-1 hover:bg-rose-500/20"
               title={authUser || adminSession ? 'تسجيل الخروج' : 'تسجيل الدخول'}
             >
-              {authUser || adminSession ? <LogOut className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
+              {authUser || adminSession ? <LogOut className="w-3 h-3" /> : <LogIn className="w-3 h-3" />}
               <span>{authUser || adminSession ? 'خروج' : 'دخول'}</span>
             </button>
           </div>
         </div>
       </header>
 
-      <div className="max-w-3xl mx-auto px-4 pt-4 space-y-4">
+      <div className="w-full px-3 pt-3.5 space-y-3.5">
         <ProfileInstallButton variant="card" />
 
         {/* 1. HAWA Top Identity Row + 4-Col Social Stats */}
@@ -643,24 +643,26 @@ export const ProfileScreen: React.FC = () => {
         </div>
       </div>
 
-      {/* Floating Daily Gift Shortcut Pill */}
-      <button
-        type="button"
-        onClick={() => setActiveModal('daily_checkin')}
-        className="fixed bottom-24 left-4 z-30 px-3 py-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black text-[11px] shadow-[0_8px_24px_rgba(245,158,11,0.45)] flex items-center gap-1.5 active:scale-95 transition"
-      >
-        <Gift className="w-4 h-4" />
-        <span>مكافأة اليوم</span>
-      </button>
+      {/* Floating Daily Gift Shortcut Pill anchored cleanly inside 430px phone frame */}
+      <div className="fixed bottom-[78px] left-1/2 -translate-x-1/2 w-full max-w-[430px] px-3.5 z-30 pointer-events-none flex justify-end">
+        <button
+          type="button"
+          onClick={() => setActiveModal('daily_checkin')}
+          className="pointer-events-auto px-3 py-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black text-[11px] shadow-[0_8px_24px_rgba(245,158,11,0.45)] flex items-center gap-1.5 active:scale-95 transition"
+        >
+          <Gift className="w-4 h-4" />
+          <span>مكافأة اليوم</span>
+        </button>
+      </div>
 
       {/* INTERACTIVE SUB-MODALS FOR EVERY FEATURE ON PROFILE SCREEN */}
       {subModal !== 'none' && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center p-0"
           onClick={() => setSubModal('none')}
         >
           <div
-            className="w-full max-w-lg bg-[#0d1220] text-white border-t-2 sm:border border-amber-400/40 rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[86vh] overflow-y-auto shadow-2xl"
+            className="w-full max-w-[430px] bg-[#0d1220] text-white border-t-2 border-amber-400/40 rounded-t-3xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[88dvh] overflow-y-auto shadow-2xl"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}

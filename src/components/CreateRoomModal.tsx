@@ -52,8 +52,8 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({ isOpen, onClos
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-md max-h-[90dvh] overflow-y-auto no-scrollbar bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl p-6 space-y-5">
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
+      <div className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto no-scrollbar bg-slate-900 border-t border-slate-800 rounded-t-[28px] shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-5">
         
         <div className="flex items-center justify-between border-b border-slate-800 pb-3">
           <div className="flex items-center gap-2">

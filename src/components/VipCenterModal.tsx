@@ -59,8 +59,8 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal select-none">
-      <div className="w-full max-w-md bg-gradient-to-b from-[#1a130c] via-[#120d08] to-[#0c0805] border-2 border-amber-500/60 rounded-[32px] shadow-[0_0_50px_rgba(245,158,11,0.3)] overflow-hidden flex flex-col max-h-[92vh] text-white">
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal select-none">
+      <div className="w-full max-w-[430px] bg-gradient-to-b from-[#1a130c] via-[#120d08] to-[#0c0805] border-t-2 border-amber-500/60 rounded-t-[28px] shadow-[0_0_50px_rgba(245,158,11,0.3)] overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)] text-white">
         
         {/* Top Royal Header */}
         <div className="px-4 py-3.5 bg-gradient-to-r from-amber-950/90 via-stone-900 to-amber-950/90 border-b border-amber-500/30 flex items-center justify-between">

@@ -668,14 +668,14 @@ export const InteractiveGamesHub: React.FC<{
   // If admin added multiple betting games with covers, show card selector before opening wheel
   if (enabledGames.length > 1 && !selectedGameId) {
     return (
-      <div className="rounded-3xl bg-gradient-to-b from-[#230b4a] to-[#0f0424] border border-amber-400/30 p-4 sm:p-5 text-white space-y-4">
+      <div className="rounded-3xl bg-gradient-to-b from-[#230b4a] to-[#0f0424] border border-amber-400/30 p-3.5 text-white space-y-3">
         <div className="flex items-center justify-between">
           <span className="text-xs font-mono text-amber-300">
             {enabledGames.length} ألعاب متاحة
           </span>
-          <h3 className="text-base font-black text-amber-300">اختر لعبة الرهان</h3>
+          <h3 className="text-sm font-black text-amber-300">اختر لعبة الرهان</h3>
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+        <div className="grid grid-cols-2 gap-2.5">
           {enabledGames.map((g) => (
             <button
               key={g.id}
@@ -684,7 +684,7 @@ export const InteractiveGamesHub: React.FC<{
               className="group relative rounded-2xl overflow-hidden border-2 border-amber-400/50 hover:border-amber-300 bg-[#1a0738] text-right shadow-xl transition-transform active:scale-[0.98]"
             >
               <div
-                className={`h-36 w-full relative overflow-hidden ${
+                className={`h-28 w-full relative overflow-hidden ${
                   g.engine === 'fish_hunter'
                     ? 'bg-gradient-to-br from-[#074285] via-[#0b5ea8] to-[#08275c]'
                     : g.engine === 'golden_food_wheel'

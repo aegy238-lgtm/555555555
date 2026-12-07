@@ -77,8 +77,13 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-50 bg-[#0d0e11] flex flex-col font-tajawal text-white overflow-hidden"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center font-tajawal text-white overflow-hidden"
+      onClick={onClose}
     >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[430px] h-[100dvh] md:h-[min(900px,calc(100dvh-1.5rem))] md:rounded-[30px] md:border md:border-white/10 bg-[#0d0e11] flex flex-col overflow-hidden shadow-2xl"
+      >
       {/* Royal Palace Stage Header */}
       <div className="relative shrink-0 overflow-hidden">
         <img
@@ -88,7 +93,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
         />
         <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-[#12100d]/55 to-[#0d0e11]" />
 
-        <div className="relative z-10 max-w-xl mx-auto px-4 pt-3 pb-4">
+        <div className="relative z-10 w-full px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-4">
           {/* Top Bar */}
           <div className="flex items-center justify-between mb-3">
             <button
@@ -390,10 +395,10 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
         </div>
       </div>
 
-      {/* Bottom Sticky My Rank Bar */}
-      <div className="fixed bottom-0 inset-x-0 bg-[#191a1f]/95 backdrop-blur-xl border-t border-white/10 px-4 py-3">
-        <div className="max-w-xl mx-auto flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
+      {/* Bottom Sticky My Rank Bar inside 430px phone container */}
+      <div className="shrink-0 bg-[#191a1f]/95 backdrop-blur-xl border-t border-white/10 px-3.5 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+        <div className="w-full flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-8 h-8 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-300 font-mono text-xs font-black flex items-center justify-center shrink-0">
               {myRankIndex >= 0 ? myRankIndex + 1 : '—'}
             </span>
@@ -413,10 +418,11 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
               </div>
             </div>
           </div>
-          <div className="px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-400/20 to-amber-500/10 border border-amber-400/35 font-mono text-xs font-black text-amber-300">
+          <div className="px-3 py-1.5 rounded-full bg-gradient-to-r from-amber-400/20 to-amber-500/10 border border-amber-400/35 font-mono text-xs font-black text-amber-300 shrink-0">
             {formatScore(myScore)}
           </div>
         </div>
+      </div>
       </div>
     </div>
   );

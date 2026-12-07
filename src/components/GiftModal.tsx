@@ -85,8 +85,8 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200 font-tajawal">
-      <div className="w-full sm:max-w-2xl bg-[#0e1320] border border-white/12 rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200 font-tajawal">
+      <div className="w-full max-w-[430px] bg-[#0e1320] border-t border-white/12 rounded-t-[28px] shadow-2xl overflow-hidden flex flex-col max-h-[90dvh] pb-[env(safe-area-inset-bottom)]">
         {/* Modal Header */}
         <div className="p-4 border-b border-white/10 flex items-center justify-between">
           <div className="flex items-center gap-2.5">

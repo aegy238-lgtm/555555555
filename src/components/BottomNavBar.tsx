@@ -27,7 +27,7 @@ export const BottomNavBar: React.FC = () => {
     <nav
       dir="rtl"
       aria-label="التنقل الرئيسي"
-      className="fixed bottom-0 inset-x-0 md:bottom-4 md:inset-x-auto md:left-1/2 md:-translate-x-1/2 md:w-full md:max-w-lg z-40 bg-[#141518]/96 backdrop-blur-2xl border-t md:border border-white/[0.08] md:rounded-2xl px-2 py-1.5 flex items-center justify-around shadow-[0_-10px_32px_rgba(0,0,0,0.65)] md:shadow-[0_18px_50px_rgba(0,0,0,0.75)] font-tajawal"
+      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 bg-[#141518]/96 backdrop-blur-2xl border-t border-white/[0.08] px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-[0_-10px_32px_rgba(0,0,0,0.65)] font-tajawal"
     >
       {navItems.map((item) => {
         const Icon = item.icon;
@@ -38,7 +38,7 @@ export const BottomNavBar: React.FC = () => {
             key={item.id}
             type="button"
             onClick={() => setActiveTab(item.id)}
-            className={`relative min-w-[58px] min-h-[48px] px-2 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 ${
+            className={`relative flex-1 min-w-0 min-h-[48px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 ${
               isActive
                 ? 'text-[#2DD4BF]'
                 : 'text-zinc-500 hover:text-zinc-200'

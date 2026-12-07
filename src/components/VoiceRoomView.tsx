@@ -1852,9 +1852,9 @@ export const VoiceRoomView: React.FC = () => {
         <div className="absolute inset-0 bg-gradient-to-b from-[#070a12]/80 via-[#0a0e1a]/75 to-[#060810]/90" />
       </div>
 
-      {/* Main Voice Room Shell (Mobile exact full-viewport inset-0, Desktop refined stage frame) */}
+      {/* Main Voice Room Shell (Exact 430px mobile phone dimensions edge-to-edge on phones) */}
       <div
-        className={`relative w-full max-w-[460px] h-full max-h-full sm:h-[min(900px,calc(100dvh-2rem))] sm:rounded-[30px] sm:border sm:border-white/10 bg-gradient-to-b ${activeTheme.fallbackGradient} text-white flex flex-col overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.75)]`}
+        className={`relative w-full max-w-[430px] h-[100dvh] max-h-[100dvh] md:h-[min(900px,calc(100dvh-1.5rem))] md:rounded-[30px] md:border md:border-white/10 bg-gradient-to-b ${activeTheme.fallbackGradient} text-white flex flex-col overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.75)]`}
       >
         {/* Room Theme Wallpaper + Measured Readability Scrim */}
         <img
@@ -2123,7 +2123,7 @@ export const VoiceRoomView: React.FC = () => {
         {/* ================================================================= */}
         {/* 1. TOP ROOM HEADER BAR (Clean Flagship Voice Room Architecture)   */}
         {/* ================================================================= */}
-        <header className="relative z-30 shrink-0 pt-3 px-3.5 space-y-2">
+        <header className="relative z-30 shrink-0 pt-[max(0.75rem,env(safe-area-inset-top))] px-3 space-y-2">
           <div className="flex items-center justify-between gap-2">
             {/* Right in RTL (First in DOM): Room Identity */}
             <div className="flex items-center gap-2.5 min-w-0 bg-black/35 backdrop-blur-md pl-3 pr-1.5 py-1.5 rounded-2xl border border-white/10">

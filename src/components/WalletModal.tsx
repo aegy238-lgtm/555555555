@@ -161,9 +161,9 @@ export const WalletModal: React.FC<WalletModalProps> = ({ isOpen, onClose }) => 
   return (
     <div
       dir="rtl"
-      className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md font-tajawal"
+      className="fixed inset-0 z-[110] flex items-end justify-center bg-black/80 backdrop-blur-md font-tajawal"
     >
-      <div className="w-full max-w-md sm:max-w-2xl bg-[#111214] border-t sm:border border-white/10 rounded-t-[30px] sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh] text-white">
+      <div className="w-full max-w-[430px] bg-[#111214] border-t border-white/10 rounded-t-[28px] shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)] text-white">
         {/* Top HAWA Wallet Bar */}
         <div className="px-4 py-3.5 bg-[#16171b] border-b border-white/[0.06] flex items-center justify-between">
           <div className="flex items-center gap-2.5">

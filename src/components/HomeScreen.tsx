@@ -146,10 +146,10 @@ export const HomeScreen: React.FC = () => {
     >
       {/* HAWA-Style Sleek Dark Sticky Header */}
       <header className="sticky top-0 z-30 bg-[#111214]/95 backdrop-blur-2xl border-b border-white/[0.06]">
-        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-3 pb-2.5 space-y-2.5">
-          <div className="flex items-center justify-between gap-2">
+        <div className="w-full px-3 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 space-y-2">
+          <div className="flex items-center justify-between gap-1.5">
             {/* Right in RTL: HAWA 3 Primary Top Tabs */}
-            <div className="flex items-center gap-4 sm:gap-6">
+            <div className="flex items-center gap-3 min-w-0">
               {[
                 { id: 'popular' as const, label: 'شائع' },
                 { id: 'new' as const, label: 'هلا بالجديد' },
@@ -167,8 +167,8 @@ export const HomeScreen: React.FC = () => {
                     }}
                     className={`relative pb-1.5 whitespace-nowrap transition-all ${
                       active
-                        ? 'text-lg sm:text-xl font-black text-white'
-                        : 'text-sm sm:text-base font-semibold text-zinc-500 hover:text-zinc-200'
+                        ? 'text-[16px] font-black text-white'
+                        : 'text-[13px] font-semibold text-zinc-500 hover:text-zinc-200'
                     }`}
                   >
                     {t.label}
@@ -180,65 +180,62 @@ export const HomeScreen: React.FC = () => {
               })}
             </div>
 
-            {/* Left in RTL: Quick Icons (Search, Daily Gift, Create Room, Portals) */}
-            <div className="flex items-center gap-1.5 sm:gap-2">
+            {/* Left in RTL: Quick Icons (Coins, Daily Gift, Search, Create Room, Portals) */}
+            <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
                 onClick={() => setActiveModal('wallet')}
-                className="h-8 px-2.5 rounded-full bg-[#1b1c21] border border-amber-400/25 flex items-center gap-1 text-[11px] font-mono font-bold text-amber-300"
+                className="h-7.5 px-2 rounded-full bg-[#1b1c21] border border-amber-400/25 flex items-center gap-1 text-[10.5px] font-mono font-bold text-amber-300 max-w-[92px]"
                 title="رصيد الكوينز"
               >
-                <span>{currentUser.coins.toLocaleString('en-US')}</span>
-                <span>🪙</span>
+                <span className="truncate">{currentUser.coins.toLocaleString('en-US')}</span>
+                <span className="shrink-0">🪙</span>
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveModal('daily_checkin')}
-                className="w-8 h-8 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center hover:bg-amber-400/25 transition"
+                className="w-7.5 h-7.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center hover:bg-amber-400/25 transition shrink-0"
                 title="المكافأة اليومية"
               >
-                <Sparkles className="w-4 h-4" />
+                <Sparkles className="w-3.5 h-3.5" />
               </button>
 
               <button
                 type="button"
                 onClick={() => setShowSearch((prev) => !prev)}
-                className="w-8 h-8 rounded-full bg-[#1b1c21] border border-white/[0.08] text-zinc-200 flex items-center justify-center hover:bg-white/10 transition"
+                className="w-7.5 h-7.5 rounded-full bg-[#1b1c21] border border-white/[0.08] text-zinc-200 flex items-center justify-center hover:bg-white/10 transition shrink-0"
                 title="بحث عن غرفة"
               >
-                {showSearch ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+                {showSearch ? <X className="w-3.5 h-3.5" /> : <Search className="w-3.5 h-3.5" />}
               </button>
 
               <button
                 type="button"
                 onClick={() => setActiveModal('create_room')}
-                className="h-8 px-3 rounded-full bg-gradient-to-r from-[#2DD4BF] to-emerald-400 text-[#071512] font-black text-xs flex items-center gap-1 shadow-[0_4px_16px_rgba(45,212,191,0.3)] active:scale-95 transition"
+                className="w-7.5 h-7.5 rounded-full bg-gradient-to-r from-[#2DD4BF] to-emerald-400 text-[#071512] font-black flex items-center justify-center shadow-[0_4px_14px_rgba(45,212,191,0.3)] active:scale-95 transition shrink-0"
                 title="إنشاء غرفة صوتية"
               >
-                <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
-                <span className="hidden xs:inline">غرفتي</span>
+                <Plus className="w-4 h-4 stroke-[2.8]" />
               </button>
 
               <button
                 type="button"
                 onClick={() => setCurrentView('agent_portal')}
-                className="hidden sm:flex h-8 px-2.5 rounded-full bg-[#1b1c21] border border-white/[0.08] items-center gap-1 text-[11px] text-[#2DD4BF] font-bold hover:bg-white/10"
+                className="w-7.5 h-7.5 rounded-full bg-[#1b1c21] border border-white/[0.08] flex items-center justify-center text-[#2DD4BF] hover:bg-white/10 shrink-0"
                 title="بوابة وكيل الشحن"
               >
                 <CreditCard className="w-3.5 h-3.5" />
-                <span>الوكيل</span>
               </button>
 
               {isAdminAccount && (
                 <button
                   type="button"
                   onClick={() => setCurrentView('admin_dashboard')}
-                  className="hidden sm:flex h-8 px-2.5 rounded-full bg-indigo-500/15 border border-indigo-400/35 items-center gap-1 text-[11px] text-indigo-300 font-bold hover:bg-indigo-500/25"
+                  className="w-7.5 h-7.5 rounded-full bg-indigo-500/15 border border-indigo-400/35 flex items-center justify-center text-indigo-300 hover:bg-indigo-500/25 shrink-0"
                   title="لوحة الإدارة"
                 >
                   <ShieldAlert className="w-3.5 h-3.5" />
-                  <span>الإدارة</span>
                 </button>
               )}
             </div>
@@ -251,7 +248,7 @@ export const HomeScreen: React.FC = () => {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="ابحث باسم الغرفة أو رقم ID أو اسم المضيف..."
-                className="w-full h-10 bg-[#191a1e] border border-white/10 rounded-full px-4 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#2DD4BF]"
+                className="w-full h-9 bg-[#191a1e] border border-white/10 rounded-full px-3.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#2DD4BF]"
                 autoFocus
               />
             </div>
@@ -259,7 +256,7 @@ export const HomeScreen: React.FC = () => {
         </div>
       </header>
 
-      <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-3.5 space-y-4">
+      <div className="w-full px-3 pt-3 space-y-3.5">
         {/* "أنا" Tab Personal Room Banner */}
         {topTab === 'mine' ? (
           <div className="rounded-3xl bg-gradient-to-l from-[#1c2427] via-[#181b20] to-[#191a1e] border border-[#2DD4BF]/25 p-4 flex items-center justify-between gap-3 shadow-xl">
@@ -303,7 +300,7 @@ export const HomeScreen: React.FC = () => {
         ) : (
           <>
             {/* Hero Carousel Banner */}
-            <div className="relative rounded-[22px] overflow-hidden border border-white/[0.08] shadow-2xl aspect-[16/7] sm:aspect-[16/5.5] bg-[#191a1e]">
+            <div className="relative rounded-[20px] overflow-hidden border border-white/[0.08] shadow-2xl aspect-[16/7] bg-[#191a1e]">
               <img
                 src={activeSlide.image}
                 alt={activeSlide.title}
@@ -313,23 +310,23 @@ export const HomeScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveModal(activeSlide.actionModal)}
-                className="absolute inset-0 p-4 sm:p-6 flex flex-col justify-between text-right"
+                className="absolute inset-0 p-3.5 flex flex-col justify-between text-right"
               >
                 <span className="self-start px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[10px] font-black">
                   {activeSlide.badge}
                 </span>
-                <div className="max-w-[72%]">
-                  <h2 className="text-base sm:text-xl font-black text-white drop-shadow">
+                <div className="max-w-[78%]">
+                  <h2 className="text-sm font-black text-white drop-shadow">
                     {activeSlide.title}
                   </h2>
-                  <p className="text-[11px] sm:text-xs text-zinc-200/90 mt-0.5 line-clamp-1">
+                  <p className="text-[11px] text-zinc-200/90 mt-0.5 line-clamp-1">
                     {activeSlide.subtitle}
                   </p>
                 </div>
               </button>
 
               {/* Carousel Dots */}
-              <div className="absolute bottom-2.5 left-4 flex items-center gap-1.5 z-10">
+              <div className="absolute bottom-2.5 left-3.5 flex items-center gap-1.5 z-10">
                 {HERO_SLIDES.map((s, idx) => (
                   <button
                     key={s.id}
@@ -345,11 +342,11 @@ export const HomeScreen: React.FC = () => {
             </div>
 
             {/* 3 Luxury Feature Cards Row: الترتيب | العشاق | الفعاليات */}
-            <div className="grid grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => setActiveModal('leaderboard')}
-                className="group relative h-[86px] sm:h-[104px] rounded-2xl overflow-hidden border border-amber-400/25 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
+                className="group relative h-[84px] rounded-2xl overflow-hidden border border-amber-400/25 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
               >
                 <img
                   src="/assets/hawa/card_ranking.jpg"
@@ -357,10 +354,10 @@ export const HomeScreen: React.FC = () => {
                   className="absolute inset-0 w-full h-full object-cover opacity-75 group-hover:scale-105 transition duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
-                <div className="relative z-10 h-full p-2.5 flex flex-col justify-between">
+                <div className="relative z-10 h-full p-2 flex flex-col justify-between">
                   <Trophy className="w-4 h-4 text-amber-300" />
                   <div>
-                    <div className="text-xs sm:text-sm font-black text-white leading-tight">
+                    <div className="text-xs font-black text-white leading-tight">
                       الترتيب
                     </div>
                     <div className="text-[9.5px] text-amber-200/85">قمة الأثرياء</div>
@@ -371,7 +368,7 @@ export const HomeScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveModal('vip')}
-                className="group relative h-[86px] sm:h-[104px] rounded-2xl overflow-hidden border border-rose-400/25 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
+                className="group relative h-[84px] rounded-2xl overflow-hidden border border-rose-400/25 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
               >
                 <img
                   src="/assets/hawa/card_couples.jpg"
@@ -379,10 +376,10 @@ export const HomeScreen: React.FC = () => {
                   className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
-                <div className="relative z-10 h-full p-2.5 flex flex-col justify-between">
+                <div className="relative z-10 h-full p-2 flex flex-col justify-between">
                   <Crown className="w-4 h-4 text-pink-300" />
                   <div>
-                    <div className="text-xs sm:text-sm font-black text-white leading-tight">
+                    <div className="text-xs font-black text-white leading-tight">
                       العشاق
                     </div>
                     <div className="text-[9.5px] text-pink-200/85">مساحة VIP & CP</div>
@@ -393,7 +390,7 @@ export const HomeScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveModal('daily_checkin')}
-                className="group relative h-[86px] sm:h-[104px] rounded-2xl overflow-hidden border border-[#2DD4BF]/30 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
+                className="group relative h-[84px] rounded-2xl overflow-hidden border border-[#2DD4BF]/30 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
               >
                 <img
                   src="/assets/hawa/card_events.jpg"
@@ -401,10 +398,10 @@ export const HomeScreen: React.FC = () => {
                   className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
-                <div className="relative z-10 h-full p-2.5 flex flex-col justify-between">
+                <div className="relative z-10 h-full p-2 flex flex-col justify-between">
                   <Sparkles className="w-4 h-4 text-[#2DD4BF]" />
                   <div>
-                    <div className="text-xs sm:text-sm font-black text-white leading-tight">
+                    <div className="text-xs font-black text-white leading-tight">
                       الفعاليات
                     </div>
                     <div className="text-[9.5px] text-[#2DD4BF]">مكافآت يومية</div>
@@ -474,7 +471,7 @@ export const HomeScreen: React.FC = () => {
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+          <div className="grid grid-cols-2 gap-2.5">
             {sortedRooms.map((room, index) => {
               const occupiedCount = room.seats.filter((s) => Boolean(s.userId)).length;
               const matchedAdminBg = room.backgroundId

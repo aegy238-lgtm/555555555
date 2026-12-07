@@ -22,12 +22,12 @@ export const GameCenterScreen: React.FC = () => {
     >
       {/* HAWA Discover Header */}
       <header className="sticky top-0 z-30 bg-[#111214]/95 backdrop-blur-2xl border-b border-white/[0.06]">
-        <div className="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-6">
+        <div className="w-full px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-5">
             <button
               type="button"
               onClick={() => setSubTab('games')}
-              className={`relative pb-1.5 text-base sm:text-lg transition ${
+              className={`relative pb-1.5 text-base transition ${
                 subTab === 'games' ? 'font-black text-white' : 'font-semibold text-zinc-500'
               }`}
             >
@@ -39,7 +39,7 @@ export const GameCenterScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => setSubTab('events')}
-              className={`relative pb-1.5 text-base sm:text-lg transition ${
+              className={`relative pb-1.5 text-base transition ${
                 subTab === 'events' ? 'font-black text-white' : 'font-semibold text-zinc-500'
               }`}
             >
@@ -50,32 +50,24 @@ export const GameCenterScreen: React.FC = () => {
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={() => setActiveModal('wallet')}
-              className="h-8 px-3 rounded-full bg-[#191a1e] border border-amber-400/25 flex items-center gap-1.5 text-xs font-mono font-bold text-amber-300"
+              className="h-7.5 px-2.5 rounded-full bg-[#191a1e] border border-amber-400/25 flex items-center gap-1 text-[11px] font-mono font-bold text-amber-300"
             >
               <Wallet className="w-3.5 h-3.5" />
               <span>{currentUser.coins.toLocaleString('en-US')} 🪙</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setActiveModal('wallet')}
-              className="hidden sm:flex h-8 px-3 rounded-full bg-[#191a1e] border border-fuchsia-400/25 items-center gap-1.5 text-xs font-mono font-bold text-fuchsia-300"
-            >
-              <span>{currentUser.diamonds.toLocaleString('en-US')} 💎</span>
             </button>
           </div>
         </div>
       </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-4 space-y-4">
+      <div className="w-full px-3.5 pt-3.5 space-y-3.5">
         {subTab === 'games' ? (
           <>
             {/* Sleek Top Arena Banner */}
-            <div className="relative rounded-3xl overflow-hidden border border-white/[0.08] bg-[#191a1e] p-4 sm:p-5 flex items-center justify-between gap-4 shadow-xl">
+            <div className="relative rounded-3xl overflow-hidden border border-white/[0.08] bg-[#191a1e] p-4 flex items-center justify-between gap-3 shadow-xl">
               <img
                 src="/assets/hawa/hero_banner_2.jpg"
                 alt="ساحة الألعاب"

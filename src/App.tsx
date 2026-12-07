@@ -125,31 +125,33 @@ const MainLayout: React.FC = () => {
     }
   };
 
+  const isFullDesktopPortal =
+    !activeRoom &&
+    (currentView === 'agent_portal' ||
+      (currentView === 'admin_dashboard' && isAdminAccount));
+
   return (
     <div
       className={`${
         activeRoom ? 'h-[100dvh] overflow-hidden overscroll-none' : 'min-h-[100dvh]'
-      } bg-[#070a12] text-slate-100 flex flex-col font-tajawal selection:bg-amber-500 selection:text-slate-950`}
+      } bg-[#08090c] text-slate-100 flex flex-col font-tajawal selection:bg-[#2DD4BF] selection:text-slate-950 overflow-x-hidden`}
     >
       <GlobalJackpotBanner />
 
       {currentView !== 'user_app' && !activeRoom && <Navbar />}
 
-      <main className={activeRoom ? 'flex-1 h-full overflow-hidden' : 'flex-1'}>
+      <main className={activeRoom ? 'flex-1 h-full overflow-hidden' : 'flex-1 w-full'}>
         <Suspense fallback={<ScreenLoader />}>
           {activeRoom ? (
             <VoiceRoomView />
-          ) : currentView === 'user_app' ? (
-            <div className="relative">
-              {renderUserAppTab()}
-              <BottomNavBar />
-            </div>
-          ) : currentView === 'agent_portal' ? (
-            <RechargeAgentPortal />
-          ) : isAdminAccount ? (
-            <AdminDashboard />
+          ) : isFullDesktopPortal ? (
+            currentView === 'agent_portal' ? (
+              <RechargeAgentPortal />
+            ) : (
+              <AdminDashboard />
+            )
           ) : (
-            <div className="relative">
+            <div className="relative w-full max-w-[430px] mx-auto min-h-[100dvh] bg-[#111214] sm:border-x sm:border-white/[0.06] sm:shadow-[0_0_70px_rgba(0,0,0,0.85)] overflow-x-clip">
               {renderUserAppTab()}
               <BottomNavBar />
             </div>

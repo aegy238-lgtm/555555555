@@ -14,8 +14,8 @@ export const GameCenterModal: React.FC<GameCenterModalProps> = ({ isOpen, onClos
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
-      <div className="w-full max-w-md sm:max-w-xl bg-gradient-to-b from-[#2b1708] via-[#1c0f05] to-[#120802] border-t-4 sm:border-2 border-amber-400 rounded-t-[32px] sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh] text-white">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
+      <div className="w-full max-w-[430px] bg-gradient-to-b from-[#2b1708] via-[#1c0f05] to-[#120802] border-t-4 border-amber-400 rounded-t-[28px] shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)] text-white">
         <div className="p-4 border-b border-amber-500/20 bg-black/40 flex items-center justify-between">
           <button
             onClick={onClose}

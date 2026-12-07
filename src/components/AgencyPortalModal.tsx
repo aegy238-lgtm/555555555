@@ -42,8 +42,8 @@ export const AgencyPortalModal: React.FC<AgencyPortalModalProps> = ({ isOpen, on
   const agencyHosts = users.filter((u) => u.agencyId === selectedAgency.id);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[92vh]">
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
+      <div className="w-full max-w-[430px] bg-slate-900 border-t border-slate-800 rounded-t-[28px] shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)]">
         
         {/* Header */}
         <div className="p-4 sm:p-5 border-b border-slate-800 bg-slate-950 flex items-center justify-between">

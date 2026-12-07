@@ -10,11 +10,11 @@ export const GlobalJackpotBanner: React.FC = () => {
   return (
     <div
       key={globalJackpotBanner.id}
-      className="fixed top-3 inset-x-3 z-[120] pointer-events-none flex justify-center animate-jackpot-bar font-tajawal"
+      className="fixed top-[max(0.75rem,env(safe-area-inset-top))] inset-x-3 z-[120] pointer-events-none flex justify-center animate-jackpot-bar font-tajawal"
       role="status"
       aria-live="polite"
     >
-      <div className="relative w-full max-w-2xl overflow-hidden rounded-2xl bg-gradient-to-l from-[#2b1705]/95 via-[#432307]/95 to-[#1f1005]/95 border border-amber-300/75 shadow-[0_12px_40px_rgba(245,158,11,0.45)] backdrop-blur-md px-3.5 py-2.5">
+      <div className="relative w-full max-w-[406px] overflow-hidden rounded-2xl bg-gradient-to-l from-[#2b1705]/95 via-[#432307]/95 to-[#1f1005]/95 border border-amber-300/75 shadow-[0_12px_40px_rgba(245,158,11,0.45)] backdrop-blur-md px-3 py-2">
         {/* Subtle Gold Sheen Sweep */}
         <div className="absolute inset-0 bg-gradient-to-r from-transparent via-amber-200/15 to-transparent animate-jackpot-sweep pointer-events-none" />
 

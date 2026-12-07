@@ -687,11 +687,11 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/88 backdrop-blur-md animate-in fade-in duration-200 font-tajawal"
+      className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/88 backdrop-blur-md animate-in fade-in duration-200 font-tajawal"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-3xl bg-[#070b15] border border-amber-400/25 rounded-t-3xl sm:rounded-3xl shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col max-h-[95dvh] relative"
+        className="w-full max-w-[430px] bg-[#070b15] border-t border-amber-400/25 rounded-t-[28px] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col max-h-[93dvh] pb-[env(safe-area-inset-bottom)] relative"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Subtle Ambient Royal Golden Top Glow */}

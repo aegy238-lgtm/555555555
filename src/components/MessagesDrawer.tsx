@@ -71,11 +71,11 @@ export const MessagesDrawer: React.FC<MessagesDrawerProps> = ({ isOpen, onClose 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="w-full max-w-3xl bg-slate-900 border border-slate-800 rounded-3xl shadow-2xl overflow-hidden flex flex-col md:flex-row h-[85vh]">
+    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
+      <div className="w-full max-w-[430px] bg-slate-900 border-t border-slate-800 rounded-t-[28px] shadow-2xl overflow-hidden flex flex-col h-[88dvh] pb-[env(safe-area-inset-bottom)]">
         
-        {/* Left Contacts List (on desktop) */}
-        <div className="w-full md:w-72 bg-slate-950 border-b md:border-b-0 md:border-l border-slate-800 flex flex-col">
+        {/* Contacts List */}
+        <div className="w-full max-h-[34%] bg-slate-950 border-b border-slate-800 flex flex-col shrink-0">
           <div className="p-4 border-b border-slate-800 flex items-center justify-between">
             <h3 className="font-bold text-sm text-slate-100 flex items-center gap-2">
               <MessageCircle className="w-4 h-4 text-cyan-400" />

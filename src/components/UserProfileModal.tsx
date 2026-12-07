@@ -172,13 +172,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
       <div
         dir="rtl"
         onClick={onClose}
-        className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/68 backdrop-blur-[3px] animate-in fade-in duration-200 font-tajawal"
+        className="fixed inset-0 z-50 flex items-end justify-center bg-black/68 backdrop-blur-[3px] animate-in fade-in duration-200 font-tajawal"
       >
         {/* Outer wrapper: borderless top-aligned layout for custom uploaded profile cards, winged crest for default */}
         <div
           onClick={(e) => e.stopPropagation()}
-          className={`relative w-full max-w-[440px] animate-in slide-in-from-bottom-6 duration-250 ${
-            hasCustomProfileCard ? 'pt-0' : 'pt-14 sm:pt-16'
+          className={`relative w-full max-w-[430px] animate-in slide-in-from-bottom-6 duration-250 ${
+            hasCustomProfileCard ? 'pt-0' : 'pt-14'
           }`}
         >
           {/* Floating Avatar Crest (Default Card Only; Custom Profile Cards place avatar lower over the main card body) */}

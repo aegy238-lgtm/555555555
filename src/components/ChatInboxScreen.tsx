@@ -114,13 +114,13 @@ export const ChatInboxScreen: React.FC = () => {
     >
       {/* HAWA Messages Header */}
       <header className="sticky top-0 z-30 bg-[#111214]/95 backdrop-blur-2xl border-b border-white/[0.06]">
-        <div className="max-w-5xl mx-auto px-4 pt-3.5 pb-3 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-6">
+        <div className="w-full px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-3 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-5 shrink-0">
               <button
                 type="button"
                 onClick={() => setActiveSubMode('chats')}
-                className={`relative pb-1.5 text-lg transition ${
+                className={`relative pb-1.5 text-base transition ${
                   activeSubMode === 'chats' ? 'font-black text-white' : 'font-semibold text-zinc-500'
                 }`}
               >
@@ -132,7 +132,7 @@ export const ChatInboxScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setActiveSubMode('records')}
-                className={`relative pb-1.5 text-lg transition ${
+                className={`relative pb-1.5 text-base transition ${
                   activeSubMode === 'records' ? 'font-black text-white' : 'font-semibold text-zinc-500'
                 }`}
               >
@@ -142,17 +142,17 @@ export const ChatInboxScreen: React.FC = () => {
                 )}
               </button>
             </div>
+          </div>
 
-            <div className="relative w-full sm:w-64">
-              <Search className="w-4 h-4 text-zinc-500 absolute top-1/2 -translate-y-1/2 right-3.5" />
-              <input
-                type="text"
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="بحث بالاسم أو رقم ID..."
-                className="w-full h-9 bg-[#191a1e] border border-white/[0.08] rounded-full pr-9 pl-3.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#2DD4BF]"
-              />
-            </div>
+          <div className="relative w-full">
+            <Search className="w-4 h-4 text-zinc-500 absolute top-1/2 -translate-y-1/2 right-3.5" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="بحث بالاسم أو رقم ID..."
+              className="w-full h-9 bg-[#191a1e] border border-white/[0.08] rounded-full pr-9 pl-3.5 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#2DD4BF]"
+            />
           </div>
 
           {/* HAWA Top Horizontal Shortcut Strip: غرفتي + Active Friends */}
@@ -200,11 +200,11 @@ export const ChatInboxScreen: React.FC = () => {
         </div>
       </header>
 
-      <div className="max-w-5xl mx-auto px-4 pt-4">
+      <div className="w-full px-3.5 pt-3.5">
         {activeSubMode === 'records' ? (
-          <div className="space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 bg-[#191a1e] p-1 rounded-full border border-white/[0.06] text-xs">
+          <div className="space-y-3">
+            <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar">
+              <div className="flex items-center gap-1 bg-[#191a1e] p-1 rounded-full border border-white/[0.06] text-[11px] shrink-0">
                 {[
                   { id: 'all', label: 'الكل' },
                   { id: 'lucky_win', label: 'هدايا الحظ 🍀' },
@@ -215,7 +215,7 @@ export const ChatInboxScreen: React.FC = () => {
                     key={f.id}
                     type="button"
                     onClick={() => setRecordsFilter(f.id as typeof recordsFilter)}
-                    className={`px-3.5 py-1.5 rounded-full font-bold transition-colors ${
+                    className={`px-2.5 py-1 rounded-full font-bold whitespace-nowrap transition-colors ${
                       recordsFilter === f.id
                         ? 'bg-[#2DD4BF] text-[#071512]'
                         : 'text-zinc-400 hover:text-white'
@@ -225,18 +225,18 @@ export const ChatInboxScreen: React.FC = () => {
                   </button>
                 ))}
               </div>
-              <span className="text-xs text-zinc-400 font-mono">
-                الإجمالي: {filteredRecords.length}
+              <span className="text-[11px] text-zinc-400 font-mono shrink-0">
+                {filteredRecords.length}
               </span>
             </div>
 
             {filteredRecords.length === 0 ? (
-              <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] p-12 text-center text-xs text-zinc-400">
+              <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] p-10 text-center text-xs text-zinc-400">
                 <FileText className="w-8 h-8 mx-auto mb-2 opacity-40" />
                 لا توجد سجلات مطابقة حالياً.
               </div>
             ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-2.5">
                 {filteredRecords.slice(0, 40).map((tx) => (
                   <div
                     key={tx.id}
@@ -277,9 +277,9 @@ export const ChatInboxScreen: React.FC = () => {
             )}
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-start">
+          <div className="space-y-3">
             {/* Thread List */}
-            <div className="md:col-span-5 rounded-3xl bg-[#191a1e] border border-white/[0.06] divide-y divide-white/[0.05] overflow-hidden shadow-xl">
+            <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] divide-y divide-white/[0.05] overflow-hidden shadow-xl">
               {/* Official System & Wallet Activity Thread */}
               <button
                 type="button"
@@ -363,123 +363,20 @@ export const ChatInboxScreen: React.FC = () => {
                 })
               )}
             </div>
-
-            {/* Desktop Conversation Split Pane */}
-            <div className="hidden md:flex md:col-span-7 flex-col h-[calc(100dvh-230px)] min-h-[440px] rounded-3xl bg-[#191a1e] border border-white/[0.06] overflow-hidden shadow-xl">
-              <div className="px-5 py-3.5 bg-[#1d1f25] border-b border-white/[0.06] flex items-center justify-between shrink-0">
-                {selectedUserId === 'system' ? (
-                  <div className="flex items-center gap-2">
-                    <Bell className="w-4 h-4 text-[#2DD4BF]" />
-                    <span className="text-sm font-bold text-white">إشعارات النظام والمحفظة</span>
-                  </div>
-                ) : selectedPeer ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setViewingProfileUser(selectedPeer);
-                      setActiveModal('profile');
-                    }}
-                    className="flex items-center gap-2.5 hover:opacity-90"
-                  >
-                    <img
-                      src={selectedPeer.avatar}
-                      alt={selectedPeer.displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-9 h-9 rounded-full object-cover ring-2 ring-[#2DD4BF]/40"
-                    />
-                    <div className="text-right">
-                      <div className="text-sm font-bold text-white">{selectedPeer.displayName}</div>
-                      <div className="text-[10px] text-zinc-400 font-mono">
-                        ID: {selectedPeer.userCode}
-                      </div>
-                    </div>
-                  </button>
-                ) : (
-                  <span className="text-sm text-zinc-400">اختر محادثة للعرض</span>
-                )}
-              </div>
-
-              <div className="flex-1 overflow-y-auto p-5 space-y-2.5">
-                {selectedUserId === 'system' ? (
-                  mySystemAlerts.length === 0 ? (
-                    <div className="text-center py-14 text-xs text-zinc-500">
-                      لا توجد إشعارات أو عمليات مسجلة بعد.
-                    </div>
-                  ) : (
-                    mySystemAlerts.slice(0, 25).map((tx) => (
-                      <div
-                        key={tx.id}
-                        className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/[0.06] text-right space-y-1"
-                      >
-                        <div className="text-xs font-semibold text-white">{tx.details}</div>
-                        <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500">
-                          <span>{tx.timestamp}</span>
-                          {tx.coinsDelta !== 0 && (
-                            <span className={tx.coinsDelta > 0 ? 'text-emerald-400' : 'text-rose-400'}>
-                              {tx.coinsDelta > 0
-                                ? `+${tx.coinsDelta.toLocaleString('en-US')}`
-                                : tx.coinsDelta.toLocaleString('en-US')}{' '}
-                              🪙
-                            </span>
-                          )}
-                        </div>
-                      </div>
-                    ))
-                  )
-                ) : activeConversationMessages.length === 0 ? (
-                  <div className="text-center py-14 text-xs text-zinc-500">
-                    ابدأ المحادثة مع {selectedPeer?.displayName} الآن.
-                  </div>
-                ) : (
-                  activeConversationMessages.map((m) => (
-                    <div
-                      key={m.id}
-                      className={`flex flex-col ${m.isMe ? 'items-start' : 'items-end'}`}
-                    >
-                      <div
-                        className={`max-w-[78%] px-3.5 py-2.5 rounded-2xl text-xs leading-relaxed ${
-                          m.isMe
-                            ? 'bg-[#2DD4BF] text-[#071512] font-bold rounded-tl-none'
-                            : 'bg-white/10 text-white rounded-tr-none'
-                        }`}
-                      >
-                        {m.text}
-                      </div>
-                      <span className="text-[10px] text-zinc-500 font-mono mt-1">{m.time}</span>
-                    </div>
-                  ))
-                )}
-              </div>
-
-              {selectedUserId && selectedUserId !== 'system' && (
-                <form
-                  onSubmit={handleSendReply}
-                  className="p-3.5 bg-[#1d1f25] border-t border-white/[0.06] flex items-center gap-2 shrink-0"
-                >
-                  <input
-                    type="text"
-                    value={replyInput}
-                    onChange={(e) => setReplyInput(e.target.value)}
-                    placeholder="اكتب رسالة خاصة..."
-                    className="flex-1 h-10 bg-[#111214] border border-white/10 rounded-full px-4 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#2DD4BF]"
-                  />
-                  <button
-                    type="submit"
-                    className="w-10 h-10 rounded-full bg-[#2DD4BF] hover:brightness-105 text-[#071512] flex items-center justify-center shrink-0"
-                  >
-                    <Send className="w-4 h-4" />
-                  </button>
-                </form>
-              )}
-            </div>
           </div>
         )}
       </div>
 
-      {/* Mobile Drill-Down Modal (< md) */}
+      {/* Phone Conversation Bottom Sheet */}
       {mobileShowDetail && selectedUserId && (
-        <div className="fixed inset-0 z-50 md:hidden bg-black/75 backdrop-blur-sm flex items-end justify-center">
-          <div className="w-full h-[85dvh] bg-[#141518] border-t border-white/10 rounded-t-3xl flex flex-col overflow-hidden shadow-2xl">
+        <div
+          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center"
+          onClick={() => setMobileShowDetail(false)}
+        >
+          <div
+            className="w-full max-w-[430px] h-[86dvh] bg-[#141518] border-t border-white/10 rounded-t-3xl flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
             <div className="px-4 py-3 bg-[#191a1e] border-b border-white/[0.06] flex items-center justify-between shrink-0">
               <button
                 type="button"
@@ -576,7 +473,7 @@ export const ChatInboxScreen: React.FC = () => {
             {selectedUserId !== 'system' && (
               <form
                 onSubmit={handleSendReply}
-                className="p-3 bg-[#191a1e] border-t border-white/[0.06] flex items-center gap-2 shrink-0"
+                className="p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-[#191a1e] border-t border-white/[0.06] flex items-center gap-2 shrink-0"
               >
                 <input
                   type="text"

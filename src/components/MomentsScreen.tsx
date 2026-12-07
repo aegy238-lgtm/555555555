@@ -90,12 +90,12 @@ export const MomentsScreen: React.FC = () => {
     <div dir="rtl" className="min-h-[100dvh] bg-[#111214] text-white pb-28 font-tajawal">
       {/* Top Header */}
       <header className="sticky top-0 z-30 bg-[#111214]/95 backdrop-blur-xl border-b border-white/[0.06]">
-        <div className="max-w-xl mx-auto px-4 pt-3.5 pb-2.5 flex items-center justify-between">
+        <div className="w-full px-3.5 pt-[max(0.75rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between">
           <div className="flex items-center gap-5">
             <button
               type="button"
               onClick={() => setSubTab('for_you')}
-              className={`relative pb-1.5 text-lg transition ${
+              className={`relative pb-1.5 text-base transition ${
                 subTab === 'for_you' ? 'font-black text-white' : 'font-semibold text-zinc-500'
               }`}
             >
@@ -107,7 +107,7 @@ export const MomentsScreen: React.FC = () => {
             <button
               type="button"
               onClick={() => setSubTab('following')}
-              className={`relative pb-1.5 text-lg transition ${
+              className={`relative pb-1.5 text-base transition ${
                 subTab === 'following' ? 'font-black text-white' : 'font-semibold text-zinc-500'
               }`}
             >
@@ -121,7 +121,7 @@ export const MomentsScreen: React.FC = () => {
           <button
             type="button"
             onClick={() => setComposerOpen(true)}
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#2DD4BF]/15 border border-[#2DD4BF]/40 text-[#2DD4BF] text-xs font-extrabold hover:bg-[#2DD4BF]/25 transition active:scale-95"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#2DD4BF]/15 border border-[#2DD4BF]/40 text-[#2DD4BF] text-xs font-extrabold hover:bg-[#2DD4BF]/25 transition active:scale-95"
           >
             <Sparkles className="w-3.5 h-3.5" />
             لحظات
@@ -130,7 +130,7 @@ export const MomentsScreen: React.FC = () => {
       </header>
 
       {/* Posts Feed */}
-      <div className="max-w-xl mx-auto px-4 pt-4 space-y-4">
+      <div className="w-full px-3.5 pt-3.5 space-y-3.5">
         {visiblePosts.length === 0 ? (
           <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] p-8 text-center">
             <div className="w-16 h-16 mx-auto rounded-2xl bg-[#2DD4BF]/12 border border-[#2DD4BF]/30 flex items-center justify-center text-[#2DD4BF] mb-3">
@@ -290,20 +290,22 @@ export const MomentsScreen: React.FC = () => {
         )}
       </div>
 
-      {/* Floating Teal Compose Button */}
-      <button
-        type="button"
-        onClick={() => setComposerOpen(true)}
-        aria-label="نشر منشور جديد"
-        className="fixed bottom-24 left-5 md:left-auto md:right-8 z-30 w-14 h-14 rounded-full bg-gradient-to-br from-[#2DD4BF] to-emerald-500 text-[#071512] shadow-[0_10px_28px_rgba(45,212,191,0.45)] flex items-center justify-center active:scale-95 transition hover:brightness-105"
-      >
-        <Plus className="w-7 h-7 stroke-[2.6]" />
-      </button>
+      {/* Floating Teal Compose Button anchored inside 430px phone shell */}
+      <div className="fixed bottom-[78px] left-1/2 -translate-x-1/2 w-full max-w-[430px] px-4 z-30 pointer-events-none flex justify-end">
+        <button
+          type="button"
+          onClick={() => setComposerOpen(true)}
+          aria-label="نشر منشور جديد"
+          className="pointer-events-auto w-13 h-13 rounded-full bg-gradient-to-br from-[#2DD4BF] to-emerald-500 text-[#071512] shadow-[0_10px_28px_rgba(45,212,191,0.45)] flex items-center justify-center active:scale-95 transition hover:brightness-105"
+        >
+          <Plus className="w-6 h-6 stroke-[2.6]" />
+        </button>
+      </div>
 
       {/* Post Composer Modal */}
       {composerOpen && (
-        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end md:items-center justify-center p-0 md:p-4">
-          <div className="w-full max-w-lg rounded-t-3xl md:rounded-3xl bg-[#191a1e] border border-white/10 p-5 space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-md flex items-end justify-center p-0">
+          <div className="w-full max-w-[430px] rounded-t-3xl bg-[#191a1e] border-t border-white/10 p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-base font-black text-white">نشر لحظة جديدة</h3>
               <button

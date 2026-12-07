@@ -320,6 +320,9 @@ export const VoiceRoomView: React.FC = () => {
     | 'room_settings'
   >('none');
   const [selectedSeatForMenu, setSelectedSeatForMenu] = useState<RoomSeat | null>(null);
+  const [toolsDrawerTab, setToolsDrawerTab] = useState<'tools' | 'room' | 'audio' | 'effects'>('tools');
+  const [hideGiftEffects, setHideGiftEffects] = useState(false);
+  const [hideEntranceEffects, setHideEntranceEffects] = useState(false);
 
   // Room Theme & Settings State
   const [themeId, setThemeId] = useState<(typeof ROOM_THEMES)[number]['id']>('midnight');
@@ -2932,15 +2935,19 @@ export const VoiceRoomView: React.FC = () => {
                   <LayoutGrid className="w-5 h-5" />
                 </button>
 
-                {/* Primary CTA: Gift Drawer */}
+                {/* Primary CTA: Luxury 3D Gift Drawer Button */}
                 <button
                   onClick={() => openGiftDrawer()}
-                  className="relative w-11 h-11 rounded-xl bg-gradient-to-br from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow-[0_4px_16px_rgba(245,158,11,0.35)] active:scale-95 transition-transform"
+                  className="relative w-11 h-11 rounded-full overflow-hidden ring-2 ring-pink-300/70 shadow-[0_4px_20px_rgba(244,114,182,0.45)] active:scale-95 transition-transform bg-[#16171b]"
                   title="إرسال هدية"
                 >
-                  <Gift className="w-5 h-5 stroke-[2.25]" />
+                  <img
+                    src="/assets/hawa/room_gift_cta.jpg"
+                    alt="هدية"
+                    className="w-full h-full object-cover scale-110"
+                  />
                   {totalBagCount > 0 && (
-                    <span className="absolute -top-1 -left-1 min-w-[18px] h-[18px] px-1 rounded-full bg-emerald-500 text-slate-950 font-mono tabular-nums font-bold text-[10px] flex items-center justify-center">
+                    <span className="absolute -top-0.5 -left-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#2DD4BF] text-[#071512] font-mono tabular-nums font-black text-[10px] flex items-center justify-center ring-2 ring-[#111214]">
                       {totalBagCount}
                     </span>
                   )}
@@ -3211,121 +3218,289 @@ export const VoiceRoomView: React.FC = () => {
         {/* ================================================================= */}
         {activeBottomDrawer === 'tools_menu' && (
           <div
-            className="absolute inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex flex-col justify-end"
+            className="absolute inset-0 z-50 bg-black/65 backdrop-blur-[2px] flex flex-col justify-end"
             onClick={() => setActiveBottomDrawer('none')}
           >
             <div
-              className="w-full bg-[#111522] border-t border-white/12 rounded-t-3xl p-4 pb-6 text-white space-y-4 shadow-2xl"
+              className="w-full bg-[#16171b] border-t border-white/10 rounded-t-3xl p-4 pb-6 text-white space-y-4 shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="w-10 h-1 bg-white/20 rounded-full mx-auto" />
-              <div className="flex items-center justify-between">
-                <h3 className="text-sm font-bold text-white">أدوات الغرفة</h3>
+
+              {/* HAWA 4-Tab Room Tools Header */}
+              <div className="flex items-center justify-between gap-2 border-b border-white/[0.08] pb-2.5">
+                <div className="flex items-center gap-4">
+                  {[
+                    { id: 'tools' as const, label: 'الأدوات' },
+                    { id: 'room' as const, label: 'الغرفة' },
+                    { id: 'audio' as const, label: 'الصوت' },
+                    { id: 'effects' as const, label: 'التأثيرات' },
+                  ].map((tab) => {
+                    const active = toolsDrawerTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setToolsDrawerTab(tab.id)}
+                        className={`relative pb-1.5 text-xs font-extrabold transition ${
+                          active ? 'text-[#2DD4BF]' : 'text-zinc-400 hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                        {active && (
+                          <span className="absolute bottom-[-11px] inset-x-0 h-[2.5px] rounded-full bg-[#2DD4BF]" />
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
                 <button
+                  type="button"
                   onClick={() => setActiveBottomDrawer('none')}
-                  className="w-8 h-8 rounded-lg bg-white/8 flex items-center justify-center text-slate-400 hover:text-white"
+                  className="w-8 h-8 rounded-full bg-white/8 flex items-center justify-center text-zinc-400 hover:text-white"
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-4 gap-3 text-center">
-                <button
-                  onClick={() => setActiveBottomDrawer('game_center')}
-                  className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-white/5 hover:bg-white/10 transition-colors"
-                >
-                  <Gamepad2 className="w-6 h-6 text-amber-400" />
-                  <span className="text-xs font-medium text-slate-200">الألعاب</span>
-                </button>
-
-                <button
-                  onClick={() => setActiveBottomDrawer('lucky_bag_drawer')}
-                  className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-white/5 hover:bg-white/10 transition-colors"
-                >
-                  <span className="text-2xl leading-none">🧧</span>
-                  <span className="text-xs font-medium text-slate-200">كيس الحظ</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    setPreviewRocketLevel(rocketLevel);
-                    setActiveBottomDrawer('rocket');
-                  }}
-                  className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-white/5 hover:bg-white/10 transition-colors"
-                >
-                  <Rocket className="w-6 h-6 text-sky-400" />
-                  <span className="text-xs font-medium text-slate-200">الصاروخ</span>
-                </button>
-
-                <button
-                  onClick={() => {
-                    setActiveBottomDrawer('none');
-                    setActiveModal('wallet');
-                  }}
-                  className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-white/5 hover:bg-white/10 transition-colors"
-                >
-                  <Coins className="w-6 h-6 text-emerald-400" />
-                  <span className="text-xs font-medium text-slate-200">المحفظة</span>
-                </button>
-
-                <button
-                  onClick={() => setActiveBottomDrawer('top_ranking')}
-                  className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-white/5 hover:bg-white/10 transition-colors"
-                >
-                  <Trophy className="w-6 h-6 text-amber-300" />
-                  <span className="text-xs font-medium text-slate-200">الترتيب</span>
-                </button>
-
-                <button
-                  onClick={() => openRoomSettingsDrawer('backgrounds')}
-                  className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-white/5 hover:bg-white/10 transition-colors"
-                >
-                  <SlidersHorizontal className="w-6 h-6 text-slate-300" />
-                  <span className="text-xs font-medium text-slate-200">
-                    {canManage ? 'الخصوصية والخلفية' : 'مظهر الغرفة'}
-                  </span>
-                </button>
-
-                {canManage && (
+              {toolsDrawerTab === 'tools' && (
+                <div className="grid grid-cols-4 gap-3 text-center">
                   <button
-                    onClick={() => openRoomSettingsDrawer('moderation')}
-                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-400/25 transition-colors"
+                    onClick={() => setActiveBottomDrawer('game_center')}
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
                   >
-                    <ShieldCheck className="w-6 h-6 text-sky-400" />
-                    <span className="text-xs font-medium text-sky-200">الإشراف والحظر</span>
+                    <Gamepad2 className="w-6 h-6 text-amber-400" />
+                    <span className="text-xs font-bold text-zinc-200">الألعاب</span>
                   </button>
-                )}
 
-                {canManage && (
+                  <button
+                    onClick={() => setActiveBottomDrawer('lucky_bag_drawer')}
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
+                  >
+                    <span className="text-2xl leading-none">🧧</span>
+                    <span className="text-xs font-bold text-zinc-200">كيس الحظ</span>
+                  </button>
+
                   <button
                     onClick={() => {
-                      handleToggleLockAllSeats();
+                      setPreviewRocketLevel(rocketLevel);
+                      setActiveBottomDrawer('rocket');
+                    }}
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
+                  >
+                    <Rocket className="w-6 h-6 text-sky-400" />
+                    <span className="text-xs font-bold text-zinc-200">الصاروخ</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setActiveBottomDrawer('none');
+                      setActiveModal('wallet');
+                    }}
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
+                  >
+                    <Coins className="w-6 h-6 text-[#2DD4BF]" />
+                    <span className="text-xs font-bold text-zinc-200">المحفظة</span>
+                  </button>
+
+                  <button
+                    onClick={() => setActiveBottomDrawer('top_ranking')}
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
+                  >
+                    <Trophy className="w-6 h-6 text-amber-300" />
+                    <span className="text-xs font-bold text-zinc-200">الترتيب</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setActiveBottomDrawer('none');
+                      setActiveModal('daily_checkin');
+                    }}
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
+                  >
+                    <Gift className="w-6 h-6 text-rose-400" />
+                    <span className="text-xs font-bold text-zinc-200">المكافآت</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setActiveBottomDrawer('none');
+                      setActiveModal('store');
+                    }}
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
+                  >
+                    <Crown className="w-6 h-6 text-amber-400" />
+                    <span className="text-xs font-bold text-zinc-200">المتجر</span>
+                  </button>
+
+                  <button
+                    onClick={() => {
+                      setChatClearedBeforeTs(Date.now());
                       setActiveBottomDrawer('none');
                     }}
-                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-white/5 hover:bg-white/10 transition-colors"
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
                   >
-                    {seats8.some((s) => !s.isLocked) ? (
-                      <Lock className="w-6 h-6 text-rose-400" />
-                    ) : (
-                      <Unlock className="w-6 h-6 text-emerald-400" />
-                    )}
-                    <span className="text-xs font-medium text-slate-200">
-                      {seats8.some((s) => !s.isLocked) ? 'قفل الكل' : 'فتح الكل'}
+                    <Trash2 className="w-6 h-6 text-zinc-400" />
+                    <span className="text-xs font-bold text-zinc-200">مسح الدردشة</span>
+                  </button>
+                </div>
+              )}
+
+              {toolsDrawerTab === 'room' && (
+                <div className="grid grid-cols-4 gap-3 text-center">
+                  <button
+                    onClick={() => openRoomSettingsDrawer('backgrounds')}
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
+                  >
+                    <SlidersHorizontal className="w-6 h-6 text-[#2DD4BF]" />
+                    <span className="text-xs font-bold text-zinc-200">
+                      {canManage ? 'الخصوصية والخلفية' : 'مظهر الغرفة'}
                     </span>
                   </button>
-                )}
 
-                <button
-                  onClick={() => {
-                    setChatClearedBeforeTs(Date.now());
-                    setActiveBottomDrawer('none');
-                  }}
-                  className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-white/5 hover:bg-white/10 transition-colors"
-                >
-                  <Trash2 className="w-6 h-6 text-slate-400" />
-                  <span className="text-xs font-medium text-slate-200">مسح الدردشة</span>
-                </button>
-              </div>
+                  {canManage && (
+                    <button
+                      onClick={() => openRoomSettingsDrawer('moderation')}
+                      className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-sky-500/10 hover:bg-sky-500/20 border border-sky-400/25 transition-colors"
+                    >
+                      <ShieldCheck className="w-6 h-6 text-sky-400" />
+                      <span className="text-xs font-bold text-sky-200">الإشراف والحظر</span>
+                    </button>
+                  )}
+
+                  {canManage && (
+                    <button
+                      onClick={() => {
+                        handleToggleLockAllSeats();
+                        setActiveBottomDrawer('none');
+                      }}
+                      className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
+                    >
+                      {seats8.some((s) => !s.isLocked) ? (
+                        <Lock className="w-6 h-6 text-rose-400" />
+                      ) : (
+                        <Unlock className="w-6 h-6 text-emerald-400" />
+                      )}
+                      <span className="text-xs font-bold text-zinc-200">
+                        {seats8.some((s) => !s.isLocked) ? 'قفل الكل' : 'فتح الكل'}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    onClick={() => {
+                      setChatClearedBeforeTs(Date.now());
+                      setActiveBottomDrawer('none');
+                    }}
+                    className="flex flex-col items-center gap-2 p-3 rounded-2xl bg-[#1f2128] hover:bg-white/10 transition-colors"
+                  >
+                    <Trash2 className="w-6 h-6 text-zinc-400" />
+                    <span className="text-xs font-bold text-zinc-200">تنظيف الشات</span>
+                  </button>
+                </div>
+              )}
+
+              {toolsDrawerTab === 'audio' && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#1f2128]">
+                    <div className="flex items-center gap-2.5">
+                      {isRoomSoundMuted ? (
+                        <VolumeX className="w-5 h-5 text-rose-400" />
+                      ) : (
+                        <Volume2 className="w-5 h-5 text-[#2DD4BF]" />
+                      )}
+                      <div className="text-right">
+                        <div className="text-xs font-bold text-white">صوت الغرفة والموسيقى</div>
+                        <div className="text-[10.5px] text-zinc-400">
+                          {isRoomSoundMuted ? 'الصوت مكتوم حالياً' : 'الصوت يعمل بجودة عالية'}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextMuted = !isRoomSoundMuted;
+                        setIsRoomSoundMuted(nextMuted);
+                        agoraVoice.setRemoteAudioMuted(nextMuted);
+                        if (nextMuted) {
+                          sound.stopAllCustomAudio();
+                        } else {
+                          sound.unlockAudio();
+                          agoraVoice.resumeRemoteAudio(true);
+                        }
+                      }}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-black ${
+                        isRoomSoundMuted
+                          ? 'bg-rose-500/20 text-rose-300 border border-rose-400/35'
+                          : 'bg-[#2DD4BF] text-[#071512]'
+                      }`}
+                    >
+                      {isRoomSoundMuted ? 'تشغيل' : 'مفعل'}
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-2 text-center">
+                    {[
+                      { id: 'applause' as const, label: 'تصفيق 👏' },
+                      { id: 'fanfare' as const, label: 'احتفال 🎺' },
+                      { id: 'magic' as const, label: 'سحر ✨' },
+                      { id: 'roar' as const, label: 'حماس 🔥' },
+                    ].map((fx) => (
+                      <button
+                        key={fx.id}
+                        type="button"
+                        onClick={() => {
+                          sound.unlockAudio();
+                          sound.playGiftSound(fx.id);
+                        }}
+                        className="py-2.5 px-2 rounded-2xl bg-[#1f2128] hover:bg-[#2DD4BF]/15 border border-white/[0.06] text-xs font-bold text-zinc-200 active:scale-95 transition"
+                      >
+                        {fx.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {toolsDrawerTab === 'effects' && (
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#1f2128]">
+                    <div className="text-right">
+                      <div className="text-xs font-bold text-white">مؤثرات الهدايا المتحركة</div>
+                      <div className="text-[10.5px] text-zinc-400">عرض أو إخفاء تأثيرات الهدايا الكاملة</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setHideGiftEffects((prev) => !prev)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-black ${
+                        hideGiftEffects
+                          ? 'bg-zinc-700 text-zinc-300'
+                          : 'bg-[#2DD4BF] text-[#071512]'
+                      }`}
+                    >
+                      {hideGiftEffects ? 'مخفية' : 'مفعلة'}
+                    </button>
+                  </div>
+
+                  <div className="flex items-center justify-between p-3.5 rounded-2xl bg-[#1f2128]">
+                    <div className="text-right">
+                      <div className="text-xs font-bold text-white">مؤثرات الدخوليات الملكية</div>
+                      <div className="text-[10.5px] text-zinc-400">عرض سيارات وتأثيرات دخول الأعضاء</div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setHideEntranceEffects((prev) => !prev)}
+                      className={`px-3.5 py-1.5 rounded-full text-xs font-black ${
+                        hideEntranceEffects
+                          ? 'bg-zinc-700 text-zinc-300'
+                          : 'bg-[#2DD4BF] text-[#071512]'
+                      }`}
+                    >
+                      {hideEntranceEffects ? 'مخفية' : 'مفعلة'}
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}

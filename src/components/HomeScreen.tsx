@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import {
   Search,
@@ -14,16 +14,35 @@ import {
   KeyRound,
   ShieldCheck,
   AlertCircle,
+  Sparkles,
+  Flame,
+  Radio,
+  ChevronLeft,
 } from 'lucide-react';
 
 import royalMajlisBg from '../assets/images/room_bg_royal_majlis_1795294234181.jpg';
 import midnightLoungeBg from '../assets/images/room_bg_midnight_lounge_1795294231147.jpg';
 import starlightSkyBg from '../assets/images/room_bg_starlight_sky_1795294232054.jpg';
 
-const LOCAL_ROOM_COVERS = [
-  royalMajlisBg,
-  midnightLoungeBg,
-  starlightSkyBg,
+const LOCAL_ROOM_COVERS = [royalMajlisBg, midnightLoungeBg, starlightSkyBg];
+
+const HERO_SLIDES = [
+  {
+    id: 'gala',
+    image: '/assets/hawa/hero_banner_1.jpg',
+    badge: 'موسم القمة 👑',
+    title: 'بطولة الغرف الصوتية الملكية',
+    subtitle: 'تصدر قائمة الأثرياء والغرف واربح أوسمة وهدايا حصرية',
+    actionModal: 'leaderboard' as const,
+  },
+  {
+    id: 'vip',
+    image: '/assets/hawa/hero_banner_2.jpg',
+    badge: 'امتيازات VIP 💎',
+    title: 'كرنفال كبار الشخصيات والهدايا',
+    subtitle: 'دخوليات فخمة، إطارات ذهبية ومكافآت يومية محفوظة على حسابك',
+    actionModal: 'vip' as const,
+  },
 ];
 
 export const HomeScreen: React.FC = () => {
@@ -34,16 +53,27 @@ export const HomeScreen: React.FC = () => {
     isRoomModerator,
     joinRoom,
     setActiveModal,
+    setActiveTab,
     setCurrentView,
     isAdminAccount,
   } = useApp();
-  const [activeTopTab, setActiveTopTab] = useState<'all' | 'mine' | 'vip'>('all');
+
+  const [topTab, setTopTab] = useState<'popular' | 'new' | 'mine'>('popular');
+  const [subFilter, setSubFilter] = useState<'all' | 'new_users' | 'vip' | 'mine'>('all');
+  const [heroIndex, setHeroIndex] = useState(0);
   const [searchQuery, setSearchQuery] = useState('');
   const [showSearch, setShowSearch] = useState(false);
   const [passwordModalRoomId, setPasswordModalRoomId] = useState<string | null>(null);
   const [passwordInput, setPasswordInput] = useState('');
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [joinFeedbackToast, setJoinFeedbackToast] = useState<string | null>(null);
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setHeroIndex((prev) => (prev + 1) % HERO_SLIDES.length);
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   const triggerJoinToast = (msg: string) => {
     setJoinFeedbackToast(msg);
@@ -85,12 +115,13 @@ export const HomeScreen: React.FC = () => {
   };
 
   const normalizedQuery = searchQuery.trim().toLowerCase();
+  const myOwnedRooms = rooms.filter((r) => r.ownerId === currentUser.id);
 
   const filteredRooms = rooms.filter((room) => {
-    if (activeTopTab === 'mine' && room.ownerId !== currentUser.id) {
-      return false;
+    if (topTab === 'mine' || subFilter === 'mine') {
+      if (room.ownerId !== currentUser.id) return false;
     }
-    if (activeTopTab === 'vip' && room.type !== 'vip' && room.totalDiamondsEarned < 500000) {
+    if (subFilter === 'vip' && room.type !== 'vip' && room.totalDiamondsEarned < 500000) {
       return false;
     }
     if (!normalizedQuery) return true;
@@ -101,152 +132,350 @@ export const HomeScreen: React.FC = () => {
     );
   });
 
-  const formatDiamonds = (val: number) => {
-    if (val >= 1000000) return `${(val / 1000000).toFixed(1)}M`;
-    if (val >= 1000) return `${(val / 1000).toFixed(1)}K`;
-    return val.toString();
-  };
+  const sortedRooms =
+    topTab === 'new' || subFilter === 'new_users'
+      ? [...filteredRooms].reverse()
+      : filteredRooms;
+
+  const activeSlide = HERO_SLIDES[heroIndex];
 
   return (
-    <div className="min-h-dvh w-full max-w-6xl mx-auto bg-[#070a12] text-white pb-28 font-tajawal select-none">
-      {/* Sticky Luxury Header */}
-      <header className="sticky top-0 z-30 bg-[#070a12]/90 backdrop-blur-xl border-b border-white/10 px-3.5 sm:px-6 py-2.5 space-y-2">
-        <div className="flex flex-wrap items-center justify-between gap-2.5">
-          {/* Right in RTL: Brand Identity + Filter Tabs */}
-          <div className="flex items-center gap-3.5 sm:gap-5 flex-wrap">
-            <div className="flex items-center gap-2.5">
-              <img
-                src="/logo.png"
-                alt="فوكاشات"
-                referrerPolicy="no-referrer"
-                className="w-9 h-9 rounded-xl object-cover ring-1 ring-amber-400/50 shadow-lg shadow-amber-500/20 shrink-0"
+    <div
+      dir="rtl"
+      className="min-h-dvh w-full bg-[#111214] text-white pb-28 font-tajawal select-none"
+    >
+      {/* HAWA-Style Sleek Dark Sticky Header */}
+      <header className="sticky top-0 z-30 bg-[#111214]/95 backdrop-blur-2xl border-b border-white/[0.06]">
+        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-3 pb-2.5 space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            {/* Right in RTL: HAWA 3 Primary Top Tabs */}
+            <div className="flex items-center gap-4 sm:gap-6">
+              {[
+                { id: 'popular' as const, label: 'شائع' },
+                { id: 'new' as const, label: 'هلا بالجديد' },
+                { id: 'mine' as const, label: 'أنا' },
+              ].map((t) => {
+                const active = topTab === t.id;
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => {
+                      setTopTab(t.id);
+                      if (t.id === 'mine') setSubFilter('mine');
+                      else if (subFilter === 'mine') setSubFilter('all');
+                    }}
+                    className={`relative pb-1.5 whitespace-nowrap transition-all ${
+                      active
+                        ? 'text-lg sm:text-xl font-black text-white'
+                        : 'text-sm sm:text-base font-semibold text-zinc-500 hover:text-zinc-200'
+                    }`}
+                  >
+                    {t.label}
+                    {active && (
+                      <span className="absolute bottom-0 inset-x-1 h-[3px] rounded-full bg-gradient-to-r from-[#2DD4BF] to-emerald-400 shadow-[0_0_10px_rgba(45,212,191,0.75)]" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Left in RTL: Quick Icons (Search, Daily Gift, Create Room, Portals) */}
+            <div className="flex items-center gap-1.5 sm:gap-2">
+              <button
+                type="button"
+                onClick={() => setActiveModal('wallet')}
+                className="h-8 px-2.5 rounded-full bg-[#1b1c21] border border-amber-400/25 flex items-center gap-1 text-[11px] font-mono font-bold text-amber-300"
+                title="رصيد الكوينز"
+              >
+                <span>{currentUser.coins.toLocaleString('en-US')}</span>
+                <span>🪙</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveModal('daily_checkin')}
+                className="w-8 h-8 rounded-full bg-amber-400/15 border border-amber-400/35 text-amber-300 flex items-center justify-center hover:bg-amber-400/25 transition"
+                title="المكافأة اليومية"
+              >
+                <Sparkles className="w-4 h-4" />
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setShowSearch((prev) => !prev)}
+                className="w-8 h-8 rounded-full bg-[#1b1c21] border border-white/[0.08] text-zinc-200 flex items-center justify-center hover:bg-white/10 transition"
+                title="بحث عن غرفة"
+              >
+                {showSearch ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveModal('create_room')}
+                className="h-8 px-3 rounded-full bg-gradient-to-r from-[#2DD4BF] to-emerald-400 text-[#071512] font-black text-xs flex items-center gap-1 shadow-[0_4px_16px_rgba(45,212,191,0.3)] active:scale-95 transition"
+                title="إنشاء غرفة صوتية"
+              >
+                <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
+                <span className="hidden xs:inline">غرفتي</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setCurrentView('agent_portal')}
+                className="hidden sm:flex h-8 px-2.5 rounded-full bg-[#1b1c21] border border-white/[0.08] items-center gap-1 text-[11px] text-[#2DD4BF] font-bold hover:bg-white/10"
+                title="بوابة وكيل الشحن"
+              >
+                <CreditCard className="w-3.5 h-3.5" />
+                <span>الوكيل</span>
+              </button>
+
+              {isAdminAccount && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentView('admin_dashboard')}
+                  className="hidden sm:flex h-8 px-2.5 rounded-full bg-indigo-500/15 border border-indigo-400/35 items-center gap-1 text-[11px] text-indigo-300 font-bold hover:bg-indigo-500/25"
+                  title="لوحة الإدارة"
+                >
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>الإدارة</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {showSearch && (
+            <div className="pt-0.5">
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ابحث باسم الغرفة أو رقم ID أو اسم المضيف..."
+                className="w-full h-10 bg-[#191a1e] border border-white/10 rounded-full px-4 text-xs text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#2DD4BF]"
+                autoFocus
               />
-              <div className="text-right">
-                <div className="text-sm font-black text-amber-300 leading-tight">فوكاشات</div>
-                <div className="text-[10px] text-slate-400 font-mono">Fokashat VIP</div>
+            </div>
+          )}
+        </div>
+      </header>
+
+      <div className="max-w-5xl mx-auto px-3.5 sm:px-6 pt-3.5 space-y-4">
+        {/* "أنا" Tab Personal Room Banner */}
+        {topTab === 'mine' ? (
+          <div className="rounded-3xl bg-gradient-to-l from-[#1c2427] via-[#181b20] to-[#191a1e] border border-[#2DD4BF]/25 p-4 flex items-center justify-between gap-3 shadow-xl">
+            <div className="flex items-center gap-3 min-w-0">
+              <div className="relative shrink-0">
+                <img
+                  src={currentUser.avatar}
+                  alt={currentUser.displayName}
+                  referrerPolicy="no-referrer"
+                  className="w-14 h-14 rounded-2xl object-cover ring-2 ring-[#2DD4BF]/60"
+                />
+                <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#2DD4BF] text-[#071512] flex items-center justify-center">
+                  <Mic className="w-3 h-3 stroke-[2.6]" />
+                </span>
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-black text-white truncate">
+                  {myOwnedRooms[0]?.title || `غرفة ${currentUser.displayName}`}
+                </div>
+                <div className="text-[11px] text-zinc-400 mt-0.5">
+                  {myOwnedRooms[0]
+                    ? `ID: ${myOwnedRooms[0].roomNo} • اضغط للدخول الفوري`
+                    : 'أنشئ غرفتك الصوتية الخاصة واستقبل أصدقاءك'}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                if (myOwnedRooms[0]) {
+                  handleAttemptJoinRoom(myOwnedRooms[0].id);
+                } else {
+                  setActiveModal('create_room');
+                }
+              }}
+              className="px-4 py-2 rounded-full bg-gradient-to-r from-[#2DD4BF] to-emerald-400 text-[#071512] text-xs font-black shrink-0 active:scale-95 transition"
+            >
+              {myOwnedRooms[0] ? 'دخول غرفتي' : 'إنشاء غرفة'}
+            </button>
+          </div>
+        ) : (
+          <>
+            {/* Hero Carousel Banner */}
+            <div className="relative rounded-[22px] overflow-hidden border border-white/[0.08] shadow-2xl aspect-[16/7] sm:aspect-[16/5.5] bg-[#191a1e]">
+              <img
+                src={activeSlide.image}
+                alt={activeSlide.title}
+                className="w-full h-full object-cover transition-all duration-700"
+              />
+              <div className="absolute inset-0 bg-gradient-to-l from-black/80 via-black/35 to-transparent" />
+              <button
+                type="button"
+                onClick={() => setActiveModal(activeSlide.actionModal)}
+                className="absolute inset-0 p-4 sm:p-6 flex flex-col justify-between text-right"
+              >
+                <span className="self-start px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[10px] font-black">
+                  {activeSlide.badge}
+                </span>
+                <div className="max-w-[72%]">
+                  <h2 className="text-base sm:text-xl font-black text-white drop-shadow">
+                    {activeSlide.title}
+                  </h2>
+                  <p className="text-[11px] sm:text-xs text-zinc-200/90 mt-0.5 line-clamp-1">
+                    {activeSlide.subtitle}
+                  </p>
+                </div>
+              </button>
+
+              {/* Carousel Dots */}
+              <div className="absolute bottom-2.5 left-4 flex items-center gap-1.5 z-10">
+                {HERO_SLIDES.map((s, idx) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    onClick={() => setHeroIndex(idx)}
+                    aria-label={s.title}
+                    className={`h-1.5 rounded-full transition-all ${
+                      idx === heroIndex ? 'w-5 bg-[#2DD4BF]' : 'w-1.5 bg-white/40'
+                    }`}
+                  />
+                ))}
               </div>
             </div>
 
-            <div className="flex items-center gap-3.5 sm:gap-4 border-r border-white/10 pr-3 sm:pr-4">
-              {[
-                { id: 'all', label: 'الغرف النشطة' },
-                { id: 'mine', label: 'غرفي' },
-                { id: 'vip', label: 'VIP' },
-              ].map((tab) => (
+            {/* 3 Luxury Feature Cards Row: الترتيب | العشاق | الفعاليات */}
+            <div className="grid grid-cols-3 gap-2.5">
+              <button
+                type="button"
+                onClick={() => setActiveModal('leaderboard')}
+                className="group relative h-[86px] sm:h-[104px] rounded-2xl overflow-hidden border border-amber-400/25 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
+              >
+                <img
+                  src="/assets/hawa/card_ranking.jpg"
+                  alt="الترتيب"
+                  className="absolute inset-0 w-full h-full object-cover opacity-75 group-hover:scale-105 transition duration-500"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
+                <div className="relative z-10 h-full p-2.5 flex flex-col justify-between">
+                  <Trophy className="w-4 h-4 text-amber-300" />
+                  <div>
+                    <div className="text-xs sm:text-sm font-black text-white leading-tight">
+                      الترتيب
+                    </div>
+                    <div className="text-[9.5px] text-amber-200/85">قمة الأثرياء</div>
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveModal('vip')}
+                className="group relative h-[86px] sm:h-[104px] rounded-2xl overflow-hidden border border-rose-400/25 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
+              >
+                <img
+                  src="/assets/hawa/card_couples.jpg"
+                  alt="العشاق"
+                  className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition duration-500"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
+                <div className="relative z-10 h-full p-2.5 flex flex-col justify-between">
+                  <Crown className="w-4 h-4 text-pink-300" />
+                  <div>
+                    <div className="text-xs sm:text-sm font-black text-white leading-tight">
+                      العشاق
+                    </div>
+                    <div className="text-[9.5px] text-pink-200/85">مساحة VIP & CP</div>
+                  </div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setActiveModal('daily_checkin')}
+                className="group relative h-[86px] sm:h-[104px] rounded-2xl overflow-hidden border border-[#2DD4BF]/30 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
+              >
+                <img
+                  src="/assets/hawa/card_events.jpg"
+                  alt="الفعاليات"
+                  className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition duration-500"
+                />
+                <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
+                <div className="relative z-10 h-full p-2.5 flex flex-col justify-between">
+                  <Sparkles className="w-4 h-4 text-[#2DD4BF]" />
+                  <div>
+                    <div className="text-xs sm:text-sm font-black text-white leading-tight">
+                      الفعاليات
+                    </div>
+                    <div className="text-[9.5px] text-[#2DD4BF]">مكافآت يومية</div>
+                  </div>
+                </div>
+              </button>
+            </div>
+          </>
+        )}
+
+        {/* Horizontal Filter Pills */}
+        <div className="flex items-center justify-between gap-2 overflow-x-auto no-scrollbar pb-0.5">
+          <div className="flex items-center gap-2">
+            {[
+              { id: 'all' as const, label: '🔥 شائع' },
+              { id: 'new_users' as const, label: 'مستخدمين جدد' },
+              { id: 'vip' as const, label: 'VIP ملكي' },
+              { id: 'mine' as const, label: 'غرفي' },
+            ].map((pill) => {
+              const active = subFilter === pill.id;
+              return (
                 <button
-                  key={tab.id}
-                  onClick={() => setActiveTopTab(tab.id as typeof activeTopTab)}
-                  className={`relative pb-1 text-xs sm:text-sm whitespace-nowrap transition-colors ${
-                    activeTopTab === tab.id
-                      ? 'text-amber-300 font-bold after:content-[""] after:absolute after:bottom-[-4px] after:inset-x-0 after:h-[2px] after:bg-amber-400 after:rounded-full'
-                      : 'text-slate-400 hover:text-slate-200 font-medium'
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setSubFilter(pill.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all ${
+                    active
+                      ? 'bg-[#2DD4BF]/18 border border-[#2DD4BF]/50 text-[#2DD4BF]'
+                      : 'bg-[#191a1e] border border-white/[0.06] text-zinc-400 hover:text-white'
                   }`}
                 >
-                  {tab.label}
+                  {pill.label}
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
 
-          {/* Left in RTL: Wallet Balance + Portals + Search + Create Room */}
-          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
-            <button
-              onClick={() => setActiveModal('wallet')}
-              className="h-9 px-2.5 sm:px-3 rounded-xl bg-[#111626] hover:bg-[#171d32] border border-amber-400/25 flex items-center gap-1.5 text-xs transition-colors"
-              title="المحفظة"
-            >
-              <span className="text-amber-300 font-mono tabular-nums font-bold">
-                {currentUser.coins.toLocaleString('en-US')} 🪙
-              </span>
-            </button>
-
-            <button
-              onClick={() => setCurrentView('agent_portal')}
-              className="hidden sm:flex h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 items-center gap-1.5 text-xs text-teal-300 font-semibold transition-colors"
-              title="بوابة وكيل الشحن"
-            >
-              <CreditCard className="w-3.5 h-3.5" />
-              <span>الوكيل</span>
-            </button>
-
-            {isAdminAccount && (
-              <button
-                onClick={() => setCurrentView('admin_dashboard')}
-                className="hidden sm:flex h-9 px-3 rounded-xl bg-white/[0.04] hover:bg-white/[0.08] border border-white/10 items-center gap-1.5 text-xs text-indigo-300 font-semibold transition-colors"
-                title="لوحة الإدارة"
-              >
-                <ShieldAlert className="w-3.5 h-3.5" />
-                <span>الإدارة</span>
-              </button>
-            )}
-
-            <button
-              onClick={() => setShowSearch((prev) => !prev)}
-              className="w-9 h-9 rounded-xl bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 flex items-center justify-center text-slate-200 transition-colors"
-              title="بحث عن غرفة"
-            >
-              {showSearch ? <X className="w-4 h-4" /> : <Search className="w-4 h-4" />}
-            </button>
-
-            <button
-              onClick={() => setActiveModal('create_room')}
-              className="h-9 px-3 sm:px-3.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black text-xs flex items-center gap-1 shadow-lg shadow-amber-500/20 transition-all active:scale-95"
-            >
-              <Plus className="w-4 h-4" />
-              <span>إنشاء غرفة</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setActiveTab('game')}
+            className="hidden sm:inline-flex items-center gap-1 text-xs font-bold text-[#2DD4BF] hover:underline shrink-0"
+          >
+            <span>اكتشف الألعاب</span>
+            <ChevronLeft className="w-3.5 h-3.5" />
+          </button>
         </div>
 
-        {showSearch && (
-          <div className="pt-0.5">
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="ابحث باسم الغرفة أو رقم ID أو اسم المضيف..."
-              className="w-full h-10 bg-[#0f1422] border border-white/12 rounded-xl px-3.5 text-xs text-white placeholder:text-slate-400 focus:outline-none focus:border-amber-400"
-              autoFocus
-            />
-          </div>
-        )}
-      </header>
-
-      {/* Active Voice Rooms — 2 Side-by-Side Square Cards */}
-      <div className="px-3.5 sm:px-6 pt-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-black text-white flex items-center gap-2">
-            <Mic className="w-4 h-4 text-amber-400" />
-            <span>الغرف الصوتية المباشرة</span>
-            <span className="text-xs font-mono tabular-nums text-amber-300">
-              ({filteredRooms.length})
-            </span>
-          </h2>
-          <span className="text-[11px] text-slate-400">اضغط على أي غرفة للدخول</span>
-        </div>
-
-        {filteredRooms.length === 0 ? (
-          <div className="rounded-3xl bg-[#0e1320] border border-white/10 p-10 text-center space-y-3">
-            <div className="w-12 h-12 rounded-2xl bg-white/6 mx-auto flex items-center justify-center text-slate-400">
+        {/* Rooms 2-Column Clean HAWA Square Grid */}
+        {sortedRooms.length === 0 ? (
+          <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] p-10 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-[#2DD4BF]/12 mx-auto flex items-center justify-center text-[#2DD4BF]">
               <Mic className="w-6 h-6" />
             </div>
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-zinc-300">
               {normalizedQuery
                 ? 'لا توجد غرف مطابقة للبحث الحالي.'
-                : activeTopTab === 'mine'
-                ? 'لم تقم بإنشاء غرفة بعد.'
-                : 'لا توجد غرف متاحة في هذا القسم حالياً.'}
+                : subFilter === 'mine' || topTab === 'mine'
+                  ? 'لم تقم بإنشاء غرفة صوتية بعد.'
+                  : 'لا توجد غرف متاحة في هذا القسم حالياً.'}
             </p>
             <button
+              type="button"
               onClick={() => setActiveModal('create_room')}
-              className="h-10 px-5 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold text-xs transition-colors"
+              className="h-10 px-5 rounded-full bg-gradient-to-r from-[#2DD4BF] to-emerald-400 text-[#071512] font-black text-xs"
             >
               + إنشاء غرفة جديدة
             </button>
           </div>
         ) : (
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            {filteredRooms.map((room, index) => {
+            {sortedRooms.map((room, index) => {
               const occupiedCount = room.seats.filter((s) => Boolean(s.userId)).length;
               const matchedAdminBg = room.backgroundId
                 ? roomBackgrounds.find((b) => b.id === room.backgroundId)
@@ -255,10 +484,10 @@ export const HomeScreen: React.FC = () => {
                 room.backgroundId === 'midnight'
                   ? midnightLoungeBg
                   : room.backgroundId === 'majlis'
-                  ? royalMajlisBg
-                  : room.backgroundId === 'starlight'
-                  ? starlightSkyBg
-                  : undefined;
+                    ? royalMajlisBg
+                    : room.backgroundId === 'starlight'
+                      ? starlightSkyBg
+                      : undefined;
               const coverSrc =
                 room.backgroundUrl ||
                 matchedAdminBg?.imageUrl ||
@@ -269,89 +498,92 @@ export const HomeScreen: React.FC = () => {
               return (
                 <button
                   key={room.id}
+                  type="button"
                   onClick={() => handleAttemptJoinRoom(room.id)}
-                  className="group relative w-full aspect-square rounded-2xl overflow-hidden border border-white/12 hover:border-amber-400/70 bg-[#0e1320] text-right transition-all active:scale-[0.98] shadow-xl flex flex-col justify-between p-3"
+                  className="group text-right flex flex-col gap-2 active:scale-[0.98] transition"
                 >
-                  <img
-                    src={coverSrc}
-                    alt={room.title}
-                    referrerPolicy="no-referrer"
-                    className="absolute inset-0 w-full h-full object-cover opacity-55 group-hover:scale-105 transition-transform duration-500"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-[#070a12] via-[#070a12]/50 to-[#070a12]/35" />
+                  {/* Square Room Cover */}
+                  <div className="relative w-full aspect-square rounded-[20px] overflow-hidden bg-[#191a1e] border border-white/[0.08] group-hover:border-[#2DD4BF]/50 shadow-lg">
+                    <img
+                      src={coverSrc}
+                      alt={room.title}
+                      referrerPolicy="no-referrer"
+                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-black/15 to-black/25" />
 
-                  {/* Top Row: Host Avatar + Mic Count / Privacy / Moderator */}
-                  <div className="relative z-10 flex items-start justify-between gap-2 w-full">
-                    <div className="relative shrink-0">
-                      <img
-                        src={room.ownerAvatar || currentUser.avatar}
-                        alt={room.ownerName}
-                        referrerPolicy="no-referrer"
-                        className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl object-cover border border-amber-400/60 shadow-md"
-                      />
-                      {room.type === 'vip' && (
-                        <span className="absolute -top-1.5 -right-1.5 px-1.5 py-0.2 rounded bg-amber-400 text-slate-950 text-[8px] font-black shadow">
+                    {/* Top Right Tag (VIP / Password / Official / Chat) */}
+                    <div className="absolute top-2 right-2 flex items-center gap-1">
+                      {room.type === 'vip' ? (
+                        <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-500 text-black text-[9.5px] font-black shadow">
                           VIP
                         </span>
-                      )}
-                      {room.type === 'password' && (
-                        <span className="absolute -top-1.5 -right-1.5 w-5 h-5 rounded-md bg-amber-400 text-slate-950 flex items-center justify-center shadow">
-                          <KeyRound className="w-3 h-3" />
+                      ) : room.type === 'password' ? (
+                        <span className="px-2 py-0.5 rounded-full bg-black/65 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[9.5px] font-bold flex items-center gap-0.5">
+                          <KeyRound className="w-2.5 h-2.5" />
+                          خاصة
                         </span>
-                      )}
-                    </div>
-
-                    <div className="flex flex-col items-end gap-1 text-[10px] font-mono tabular-nums">
-                      <span className="px-2 py-0.5 rounded-lg bg-black/55 backdrop-blur-sm border border-white/10 text-emerald-300 font-bold flex items-center gap-1">
-                        <Mic className="w-2.5 h-2.5" />
-                        {occupiedCount}/8
-                      </span>
-                      <span className="text-[9px] text-slate-300/90 bg-black/45 px-1.5 py-0.5 rounded-md">
-                        ID {room.roomNo}
-                      </span>
-                      {room.isLocked && (
-                        <span className="px-2 py-0.5 rounded-md bg-rose-600/90 border border-rose-400/50 text-white text-[9px] font-black flex items-center gap-0.5 shadow">
-                          <Lock className="w-2.5 h-2.5" /> مغلقة
+                      ) : (
+                        <span className="px-2 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-white/10 text-zinc-100 text-[9.5px] font-bold flex items-center gap-1">
+                          <Flame className="w-2.5 h-2.5 text-[#2DD4BF]" />
+                          دردشة
                         </span>
                       )}
                       {userIsMod && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-sky-500/25 border border-sky-400/40 text-sky-300 text-[9px] font-bold flex items-center gap-0.5">
-                          <ShieldCheck className="w-2.5 h-2.5" /> مشرف
+                        <span className="w-5 h-5 rounded-full bg-sky-500/80 text-white flex items-center justify-center">
+                          <ShieldCheck className="w-3 h-3" />
                         </span>
                       )}
                     </div>
+
+                    {/* Top Left Live Equalizer + Viewer Count */}
+                    <div className="absolute top-2 left-2 px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 flex items-center gap-1 text-[10px] font-mono font-bold text-white">
+                      <Radio className="w-2.5 h-2.5 text-[#2DD4BF] animate-pulse" />
+                      <span>{Math.max(1, room.onlineViewersCount)}</span>
+                    </div>
+
+                    {/* Locked Overlay */}
+                    {room.isLocked && (
+                      <div className="absolute inset-0 bg-black/45 flex items-center justify-center">
+                        <div className="px-2.5 py-1 rounded-full bg-rose-600/90 text-white text-[10px] font-black flex items-center gap-1 shadow">
+                          <Lock className="w-3 h-3" />
+                          مغلقة
+                        </div>
+                      </div>
+                    )}
+
+                    {/* Bottom Host Mini-Row inside Cover */}
+                    <div className="absolute bottom-2 inset-x-2 flex items-center justify-between gap-1.5">
+                      <div className="flex items-center gap-1.5 min-w-0">
+                        <img
+                          src={room.ownerAvatar || currentUser.avatar}
+                          alt={room.ownerName}
+                          referrerPolicy="no-referrer"
+                          className="w-6 h-6 rounded-full object-cover ring-1 ring-white/40 shrink-0"
+                        />
+                        <span className="text-[10.5px] font-bold text-zinc-100 truncate">
+                          {room.ownerName}
+                        </span>
+                      </div>
+                      <span className="px-1.5 py-0.5 rounded-md bg-black/55 text-[9.5px] font-mono font-bold text-[#2DD4BF] shrink-0">
+                        🎙 {occupiedCount}/{room.seatCount || 8}
+                      </span>
+                    </div>
                   </div>
 
-                  {room.isLocked && (
-                    <div className="relative z-10 my-auto flex flex-col items-center justify-center gap-1 py-1">
-                      <div className="w-8 h-8 rounded-full bg-rose-950/85 border border-rose-400/50 flex items-center justify-center text-rose-300 shadow-lg">
-                        <Lock className="w-4 h-4" />
-                      </div>
-                      <span className="px-2 py-0.5 rounded-md bg-black/70 text-[10px] font-bold text-rose-200">
-                        مغلقة من الخارج
+                  {/* Clean Room Title & ID Below Card (HAWA Video Style) */}
+                  <div className="px-1">
+                    <h3 className="text-xs sm:text-sm font-extrabold text-white line-clamp-1 leading-snug">
+                      {room.title}
+                    </h3>
+                    <div className="mt-0.5 flex items-center justify-between text-[10.5px] text-zinc-500">
+                      <span className="inline-flex items-center gap-1 truncate">
+                        <span>🇸🇦</span>
+                        <span className="font-mono">ID {room.roomNo}</span>
                       </span>
-                    </div>
-                  )}
-
-                  {/* Bottom Row: Room Title, Host & Metrics */}
-                  <div className="relative z-10 w-full space-y-1.5">
-                    <div>
-                      <h3 className="text-xs sm:text-sm font-black text-white line-clamp-1 leading-snug">
-                        {room.title}
-                      </h3>
-                      <div className="text-[10px] sm:text-[11px] text-slate-300 truncate">
-                        {room.ownerName}
-                      </div>
-                    </div>
-
-                    <div className="pt-1.5 border-t border-white/12 flex items-center justify-between text-[10px] font-mono tabular-nums">
-                      <span className="flex items-center gap-1 text-slate-200">
-                        <Users className="w-3 h-3 text-sky-300" />
+                      <span className="inline-flex items-center gap-0.5 text-zinc-400 font-mono">
+                        <Users className="w-2.5 h-2.5" />
                         {Math.max(1, room.onlineViewersCount)}
-                      </span>
-                      <span className="flex items-center gap-1 text-amber-300 font-bold">
-                        <Trophy className="w-3 h-3" />
-                        {formatDiamonds(room.totalDiamondsEarned)}
                       </span>
                     </div>
                   </div>
@@ -371,6 +603,7 @@ export const HomeScreen: React.FC = () => {
               <span>{joinFeedbackToast}</span>
             </div>
             <button
+              type="button"
               onClick={() => setJoinFeedbackToast(null)}
               className="text-rose-300 hover:text-white shrink-0"
             >
@@ -389,23 +622,23 @@ export const HomeScreen: React.FC = () => {
           <form
             onSubmit={handleSubmitRoomPassword}
             onClick={(e) => e.stopPropagation()}
-            className="w-full max-w-sm rounded-3xl bg-[#111626] border border-amber-400/35 p-5 space-y-4 shadow-2xl text-right"
+            className="w-full max-w-sm rounded-3xl bg-[#191a1e] border border-[#2DD4BF]/35 p-5 space-y-4 shadow-2xl text-right"
           >
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2 text-sm font-black text-amber-300">
+              <div className="flex items-center gap-2 text-sm font-black text-[#2DD4BF]">
                 <KeyRound className="w-4 h-4" />
                 <span>غرفة محمية برمز مرور</span>
               </div>
               <button
                 type="button"
                 onClick={() => setPasswordModalRoomId(null)}
-                className="w-7 h-7 rounded-lg bg-white/8 flex items-center justify-center text-slate-400 hover:text-white"
+                className="w-7 h-7 rounded-lg bg-white/8 flex items-center justify-center text-zinc-400 hover:text-white"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
 
-            <p className="text-xs text-slate-300">
+            <p className="text-xs text-zinc-300">
               أدخل رمز المرور الخاص بهذه الغرفة للدخول:
             </p>
 
@@ -415,7 +648,7 @@ export const HomeScreen: React.FC = () => {
               onChange={(e) => setPasswordInput(e.target.value)}
               placeholder="رمز مرور الغرفة..."
               autoFocus
-              className="w-full h-11 rounded-xl bg-slate-950 border border-white/15 px-3.5 text-sm font-mono text-white focus:border-amber-400 focus:outline-none"
+              className="w-full h-11 rounded-xl bg-[#111214] border border-white/15 px-3.5 text-sm font-mono text-white focus:border-[#2DD4BF] focus:outline-none"
             />
 
             {passwordError && (
@@ -426,13 +659,13 @@ export const HomeScreen: React.FC = () => {
               <button
                 type="button"
                 onClick={() => setPasswordModalRoomId(null)}
-                className="h-10 px-4 rounded-xl bg-white/8 text-slate-300 text-xs font-bold"
+                className="h-10 px-4 rounded-xl bg-white/8 text-zinc-300 text-xs font-bold"
               >
                 إلغاء
               </button>
               <button
                 type="submit"
-                className="flex-1 h-10 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black transition-colors"
+                className="flex-1 h-10 rounded-xl bg-gradient-to-r from-[#2DD4BF] to-emerald-400 text-[#071512] text-xs font-black transition-colors"
               >
                 دخول الغرفة
               </button>

@@ -242,6 +242,35 @@ interface ServerDashboardState {
   luckyConfig: Record<string, unknown> | null;
   agoraConfig: Record<string, unknown> | null;
   userOverrides: Record<string, Record<string, unknown>>;
+  userInventories: Record<
+    string,
+    {
+      ownedStoreItems?: Record<string, { itemId: string; purchasedAt: string; expiresAt: string }>;
+      bagGifts?: Record<string, number>;
+      dailyCheckInDays?: number;
+      lastCheckInDate?: string;
+      updatedAt?: string;
+    }
+  >;
+  socialPosts: Array<{
+    id: string;
+    authorId: string;
+    authorName: string;
+    authorAvatar: string;
+    authorVipLevel: number;
+    authorCountryFlag?: string;
+    content: string;
+    imageUrl?: string;
+    likes: string[];
+    comments: Array<{
+      id: string;
+      userId: string;
+      userName: string;
+      text: string;
+      createdAt: string;
+    }>;
+    createdAt: string;
+  }>;
   deletedUserIds: string[];
   adminUserIds: string[];
   bettingGames: Record<string, unknown>[];
@@ -581,6 +610,13 @@ function loadServerDashboardState(): ServerDashboardState {
               parsed.userOverrides && typeof parsed.userOverrides === "object"
                 ? parsed.userOverrides
                 : {},
+            userInventories:
+              parsed.userInventories && typeof parsed.userInventories === "object"
+                ? parsed.userInventories
+                : {},
+            socialPosts: Array.isArray(parsed.socialPosts)
+              ? parsed.socialPosts.slice(0, 100)
+              : [],
             deletedUserIds: Array.isArray(parsed.deletedUserIds)
               ? parsed.deletedUserIds.map(String).slice(-500)
               : [],
@@ -634,6 +670,8 @@ function loadServerDashboardState(): ServerDashboardState {
     luckyConfig: null,
     agoraConfig: null,
     userOverrides: {},
+    userInventories: {},
+    socialPosts: [],
     deletedUserIds: [],
     adminUserIds: [],
     bettingGames: [],
@@ -2221,8 +2259,15 @@ async function startServer() {
           activeFrameId: "",
           activeEntranceId: "",
           activeBadgeId: "",
+          activeBadgeIds: [],
           activeBubbleId: "",
+          activeProfileCardId: "",
           zeroedAt: nowIso,
+          updatedAt: nowIso,
+        };
+        serverDashboardState.userInventories[userId] = {
+          ownedStoreItems: {},
+          bagGifts: {},
           updatedAt: nowIso,
         };
       }
@@ -2236,6 +2281,7 @@ async function startServer() {
           ].slice(-500);
         }
         delete serverDashboardState.userOverrides[userId];
+        delete serverDashboardState.userInventories[userId];
         serverDashboardState.adminUserIds = serverDashboardState.adminUserIds.filter(
           (id) => id !== userId
         );
@@ -2526,6 +2572,230 @@ async function startServer() {
     };
     persistDashboardState(command);
     res.json({ ok: true, agent: updatedAgentRecord, targetCoins: nextTargetCoins });
+  });
+
+  // Authoritative Server-Side User State & Inventory Persistence (Coins, Cosmetics, Backpack, Daily Check-In)
+  app.post("/api/user/sync", (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawUserId = sanitizeShortString(body.userId, 128);
+    if (!rawUserId || !/^[a-zA-Z0-9_-]{1,128}$/.test(rawUserId)) {
+      res.status(400).json({ error: "معرف المستخدم غير صالح." });
+      return;
+    }
+    if (serverDashboardState.deletedUserIds.includes(rawUserId)) {
+      res.status(403).json({ error: "هذا الحساب محذوف." });
+      return;
+    }
+
+    const nowIso = new Date().toISOString();
+    const profilePatch =
+      body.profilePatch && typeof body.profilePatch === "object" && !Array.isArray(body.profilePatch)
+        ? (body.profilePatch as Record<string, unknown>)
+        : null;
+
+    if (profilePatch) {
+      const prev = serverDashboardState.userOverrides[rawUserId] || {};
+      const next: Record<string, unknown> = { ...prev, id: rawUserId, updatedAt: nowIso };
+      if (typeof profilePatch.coins === "number" && Number.isFinite(profilePatch.coins)) {
+        next.coins = Math.max(0, Math.min(100_000_000_000, Math.floor(profilePatch.coins)));
+      }
+      if (typeof profilePatch.diamonds === "number" && Number.isFinite(profilePatch.diamonds)) {
+        next.diamonds = Math.max(0, Math.min(100_000_000_000, Math.floor(profilePatch.diamonds)));
+      }
+      if (typeof profilePatch.level === "number" && Number.isFinite(profilePatch.level)) {
+        next.level = Math.max(1, Math.min(200, Math.floor(profilePatch.level)));
+      }
+      if (typeof profilePatch.vipLevel === "number" && Number.isFinite(profilePatch.vipLevel)) {
+        next.vipLevel = Math.max(0, Math.min(15, Math.floor(profilePatch.vipLevel)));
+      }
+      if (typeof profilePatch.displayName === "string" && profilePatch.displayName.trim()) {
+        next.displayName = sanitizeShortString(profilePatch.displayName, 80);
+      }
+      if (typeof profilePatch.userCode === "string" && profilePatch.userCode.trim()) {
+        next.userCode = sanitizeShortString(profilePatch.userCode, 32);
+      }
+      if (typeof profilePatch.username === "string" && profilePatch.username.trim()) {
+        next.username = sanitizeShortString(profilePatch.username, 80);
+      }
+      if (typeof profilePatch.avatar === "string") {
+        next.avatar = profilePatch.avatar.trim().slice(0, 4096);
+      }
+      if (typeof profilePatch.bio === "string") {
+        next.bio = sanitizeShortString(profilePatch.bio, 400);
+      }
+      if (typeof profilePatch.country === "string") {
+        next.country = sanitizeShortString(profilePatch.country, 64);
+      }
+      if (typeof profilePatch.countryFlag === "string") {
+        next.countryFlag = sanitizeShortString(profilePatch.countryFlag, 16);
+      }
+      if (typeof profilePatch.age === "number" && Number.isFinite(profilePatch.age)) {
+        next.age = Math.max(13, Math.min(99, Math.floor(profilePatch.age)));
+      }
+      if (profilePatch.gender === "male" || profilePatch.gender === "female") {
+        next.gender = profilePatch.gender;
+      }
+      if (typeof profilePatch.activeFrameId === "string") {
+        next.activeFrameId = sanitizeShortString(profilePatch.activeFrameId, 128);
+      }
+      if (typeof profilePatch.activeEntranceId === "string") {
+        next.activeEntranceId = sanitizeShortString(profilePatch.activeEntranceId, 128);
+      }
+      if (typeof profilePatch.activeBadgeId === "string") {
+        next.activeBadgeId = sanitizeShortString(profilePatch.activeBadgeId, 128);
+      }
+      if (Array.isArray(profilePatch.activeBadgeIds)) {
+        next.activeBadgeIds = Array.from(
+          new Set(
+            profilePatch.activeBadgeIds
+              .filter((x): x is string => typeof x === "string" && x.trim().length > 0)
+              .map((x) => sanitizeShortString(x, 128))
+          )
+        ).slice(0, 20);
+      }
+      if (typeof profilePatch.activeBubbleId === "string") {
+        next.activeBubbleId = sanitizeShortString(profilePatch.activeBubbleId, 128);
+      }
+      if (typeof profilePatch.activeProfileCardId === "string") {
+        next.activeProfileCardId = sanitizeShortString(profilePatch.activeProfileCardId, 128);
+      }
+      serverDashboardState.userOverrides[rawUserId] = next;
+    }
+
+    const prevInv = serverDashboardState.userInventories[rawUserId] || {};
+    let invChanged = false;
+    const nextInv = { ...prevInv, updatedAt: nowIso };
+
+    if (body.ownedStoreItems && typeof body.ownedStoreItems === "object" && !Array.isArray(body.ownedStoreItems)) {
+      const mergedOwned: Record<string, { itemId: string; purchasedAt: string; expiresAt: string }> = {
+        ...(prevInv.ownedStoreItems || {}),
+      };
+      for (const [k, rawRec] of Object.entries(body.ownedStoreItems as Record<string, unknown>)) {
+        if (!rawRec || typeof rawRec !== "object") continue;
+        const rec = rawRec as Record<string, unknown>;
+        const itemId = sanitizeShortString(rec.itemId || k, 128);
+        const purchasedAt = sanitizeShortString(rec.purchasedAt || nowIso, 64);
+        const expiresAt = sanitizeShortString(rec.expiresAt || "", 64);
+        if (itemId && expiresAt) {
+          mergedOwned[itemId] = { itemId, purchasedAt, expiresAt };
+        }
+      }
+      nextInv.ownedStoreItems = mergedOwned;
+      invChanged = true;
+    }
+
+    if (body.bagGifts && typeof body.bagGifts === "object" && !Array.isArray(body.bagGifts)) {
+      const cleanBag: Record<string, number> = {};
+      for (const [gid, qty] of Object.entries(body.bagGifts as Record<string, unknown>)) {
+        const cleanId = sanitizeShortString(gid, 128);
+        const n = Number(qty);
+        if (cleanId && Number.isFinite(n) && n > 0) {
+          cleanBag[cleanId] = Math.min(999999, Math.floor(n));
+        }
+      }
+      nextInv.bagGifts = cleanBag;
+      invChanged = true;
+    }
+
+    if (typeof body.dailyCheckInDays === "number" && Number.isFinite(body.dailyCheckInDays)) {
+      nextInv.dailyCheckInDays = Math.max(0, Math.min(3650, Math.floor(body.dailyCheckInDays)));
+      invChanged = true;
+    }
+    if (typeof body.lastCheckInDate === "string" && body.lastCheckInDate.trim()) {
+      nextInv.lastCheckInDate = sanitizeShortString(body.lastCheckInDate, 32);
+      invChanged = true;
+    }
+
+    if (invChanged) {
+      serverDashboardState.userInventories[rawUserId] = nextInv;
+    }
+
+    persistDashboardState();
+    res.json({
+      ok: true,
+      version: serverDashboardState.version,
+      override: serverDashboardState.userOverrides[rawUserId] || null,
+      inventory: serverDashboardState.userInventories[rawUserId] || null,
+    });
+  });
+
+  // Social Moments Posts API (Real Server-Persisted Feed)
+  app.post("/api/moments", (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const authorId = sanitizeShortString(body.authorId, 128);
+    const authorName = sanitizeShortString(body.authorName, 80);
+    const content = sanitizeShortString(body.content, 800);
+    const imageUrl = typeof body.imageUrl === "string" ? body.imageUrl.trim().slice(0, 180000) : "";
+    if (!authorId || !authorName || (!content && !imageUrl)) {
+      res.status(400).json({ error: "يرجى كتابة نص أو إرفاق صورة للمنشور." });
+      return;
+    }
+    const post = {
+      id: `post_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+      authorId,
+      authorName,
+      authorAvatar: typeof body.authorAvatar === "string" ? body.authorAvatar.trim().slice(0, 4096) : "",
+      authorVipLevel: Math.max(0, Math.min(15, Number(body.authorVipLevel) || 0)),
+      authorCountryFlag: sanitizeShortString(body.authorCountryFlag || "🇸🇦", 16),
+      content,
+      imageUrl: imageUrl || undefined,
+      likes: [] as string[],
+      comments: [] as Array<{ id: string; userId: string; userName: string; text: string; createdAt: string }>,
+      createdAt: new Date().toISOString(),
+    };
+    serverDashboardState.socialPosts = [post, ...serverDashboardState.socialPosts].slice(0, 100);
+    persistDashboardState();
+    res.json({ ok: true, post });
+  });
+
+  app.post("/api/moments/:id/like", (req, res) => {
+    const postId = sanitizeShortString(req.params.id, 128);
+    const userId = sanitizeShortString((req.body || {}).userId, 128);
+    if (!postId || !userId) {
+      res.status(400).json({ error: "بيانات الإعجاب غير مكتملة." });
+      return;
+    }
+    const post = serverDashboardState.socialPosts.find((p) => p.id === postId);
+    if (!post) {
+      res.status(404).json({ error: "المنشور غير موجود." });
+      return;
+    }
+    if (post.likes.includes(userId)) {
+      post.likes = post.likes.filter((id) => id !== userId);
+    } else {
+      post.likes = [...post.likes, userId].slice(0, 5000);
+    }
+    persistDashboardState();
+    res.json({ ok: true, post });
+  });
+
+  app.post("/api/moments/:id/comment", (req, res) => {
+    const postId = sanitizeShortString(req.params.id, 128);
+    const body = (req.body || {}) as Record<string, unknown>;
+    const userId = sanitizeShortString(body.userId, 128);
+    const userName = sanitizeShortString(body.userName, 80);
+    const text = sanitizeShortString(body.text, 400);
+    if (!postId || !userId || !text) {
+      res.status(400).json({ error: "يرجى كتابة تعليق صالح." });
+      return;
+    }
+    const post = serverDashboardState.socialPosts.find((p) => p.id === postId);
+    if (!post) {
+      res.status(404).json({ error: "المنشور غير موجود." });
+      return;
+    }
+    post.comments = [
+      ...post.comments,
+      {
+        id: `c_${Date.now()}_${crypto.randomBytes(2).toString("hex")}`,
+        userId,
+        userName: userName || "مستخدم",
+        text,
+        createdAt: new Date().toISOString(),
+      },
+    ].slice(-80);
+    persistDashboardState();
+    res.json({ ok: true, post });
   });
 
   app.get("/api/ip", (req, res) => {

@@ -12,7 +12,7 @@ export type StaffRole =
   | 'Customer Service'
   | 'Moderator';
 
-export type ActiveScreenTab = 'room' | 'game' | 'chat' | 'me';
+export type ActiveScreenTab = 'room' | 'game' | 'moments' | 'chat' | 'me';
 
 export interface User {
   id: string;
@@ -461,4 +461,32 @@ export interface RoomLiveEvent {
   isSystem?: boolean;
   timestamp?: string;
 }
+
+export interface SocialPostComment {
+  id: string;
+  userId: string;
+  userName: string;
+  userAvatar: string;
+  text: string;
+  createdAt: string;
+}
+
+export interface SocialPost {
+  id: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  authorVipLevel: number;
+  authorLevel: number;
+  authorCountryFlag?: string;
+  authorGender?: 'male' | 'female';
+  authorAge?: number;
+  text: string;
+  imageUrl?: string;
+  topic?: string;
+  likes: string[];
+  comments: SocialPostComment[];
+  createdAt: string;
+}
+
 

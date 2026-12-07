@@ -18,6 +18,20 @@ import {
   LogOut,
   LogIn,
   UserCheck,
+  ChevronLeft,
+  Wallet,
+  Coins,
+  Award,
+  TrendingUp,
+  Store,
+  Briefcase,
+  Gift,
+  Settings,
+  HelpCircle,
+  Heart,
+  CalendarCheck2,
+  Building2,
+  IdCard,
 } from 'lucide-react';
 import { VOICE_COUNTRIES } from '../utils/voiceProfileOptions';
 import { ProfileInstallButton } from './PWAInstallManager';
@@ -177,100 +191,109 @@ export const ProfileScreen: React.FC = () => {
   });
 
   return (
-    <div className="relative min-h-dvh w-full max-w-5xl mx-auto bg-[#070a12] text-white pb-24 font-tajawal select-none overflow-x-hidden">
+    <div
+      dir="rtl"
+      className="relative min-h-dvh w-full bg-[#111214] text-white pb-28 font-tajawal select-none overflow-x-hidden"
+    >
       {/* Floating Toast Notification */}
       {toastMsg && (
-        <div className="fixed top-4 inset-x-4 max-w-sm mx-auto z-50 px-4 py-2.5 rounded-2xl bg-[#141a2b]/95 border border-amber-400 text-amber-300 text-xs font-black text-center shadow-2xl">
+        <div className="fixed top-4 inset-x-4 max-w-sm mx-auto z-50 px-4 py-2.5 rounded-2xl bg-[#191a1e]/95 border border-[#2DD4BF] text-[#2DD4BF] text-xs font-black text-center shadow-2xl">
           {toastMsg}
         </div>
       )}
 
-      {/* Compact Sticky Header */}
-      <header className="sticky top-0 z-30 bg-[#070a12]/90 backdrop-blur-xl border-b border-white/10 px-3.5 sm:px-6 py-2 flex items-center justify-between gap-2">
-        <span className="text-sm sm:text-base font-black text-amber-300 flex items-center gap-1.5">
-          <Crown className="w-4 h-4 text-amber-400" />
-          <span>ملفي</span>
-        </span>
+      {/* Sleek Top Action Strip */}
+      <header className="sticky top-0 z-30 bg-[#111214]/95 backdrop-blur-2xl border-b border-white/[0.06]">
+        <div className="max-w-3xl mx-auto px-4 py-2.5 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2">
+            <span className="text-lg font-black text-white">أنا</span>
+            {currentUser.vipLevel > 0 && (
+              <span className="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[10px] font-black text-amber-300">
+                VIP {currentUser.vipLevel}
+              </span>
+            )}
+          </div>
 
-        <div className="flex items-center gap-1.5 sm:gap-2">
-          <ProfileInstallButton variant="header" />
-          <button
-            onClick={() => setCurrentView('agent_portal')}
-            className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-teal-500/15 border border-teal-400/35 text-teal-300 text-[11px] sm:text-xs font-bold flex items-center gap-1 hover:bg-teal-500/25 transition-colors"
-          >
-            <CreditCard className="w-3.5 h-3.5" />
-            <span>الوكيل</span>
-          </button>
-          {isAdminAccount && (
+          <div className="flex items-center gap-1.5">
+            <ProfileInstallButton variant="header" />
             <button
-              onClick={() => setCurrentView('admin_dashboard')}
-              className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-indigo-500/15 border border-indigo-400/35 text-indigo-300 text-[11px] sm:text-xs font-bold flex items-center gap-1 hover:bg-indigo-500/25 transition-colors"
+              type="button"
+              onClick={() => setCurrentView('agent_portal')}
+              className="h-8 px-2.5 rounded-full bg-[#1b1c21] border border-white/[0.08] text-[#2DD4BF] text-[11px] font-bold flex items-center gap-1 hover:bg-white/10"
             >
-              <ShieldAlert className="w-3.5 h-3.5" />
-              <span>الإدارة</span>
+              <CreditCard className="w-3.5 h-3.5" />
+              <span>الوكيل</span>
             </button>
-          )}
-          <button
-            onClick={() => {
-              setEditName(currentUser.displayName);
-              setEditBio(currentUser.bio || 'مرحباً بكم في عالمي الملكي 👑');
-              setEditAvatar(currentUser.avatar);
-              setEditCountry(currentUser.country || 'السعودية');
-              setEditAge(currentUser.age || 24);
-              setEditGender(currentUser.gender || 'male');
-              setSubModal('edit_profile');
-            }}
-            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-amber-400/15 border border-amber-400/40 flex items-center justify-center text-amber-300 hover:bg-amber-400/25 transition-colors"
-            title="تعديل الملف الشخصي"
-          >
-            <Edit3 className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-          </button>
-          <button
-            onClick={() => {
-              if (authUser || adminSession) {
-                void signOutCloud();
-              } else {
-                returnToAuthScreen();
-              }
-            }}
-            className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-xl bg-rose-500/15 border border-rose-400/35 text-rose-300 text-[11px] sm:text-xs font-bold flex items-center gap-1 hover:bg-rose-500/25 transition-colors"
-            title={authUser || adminSession ? 'تسجيل الخروج' : 'تسجيل الدخول'}
-          >
-            {authUser || adminSession ? <LogOut className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
-            <span>{authUser || adminSession ? 'خروج' : 'دخول'}</span>
-          </button>
+            {isAdminAccount && (
+              <button
+                type="button"
+                onClick={() => setCurrentView('admin_dashboard')}
+                className="h-8 px-2.5 rounded-full bg-indigo-500/15 border border-indigo-400/35 text-indigo-300 text-[11px] font-bold flex items-center gap-1 hover:bg-indigo-500/25"
+              >
+                <ShieldAlert className="w-3.5 h-3.5" />
+                <span>الإدارة</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setEditName(currentUser.displayName);
+                setEditBio(currentUser.bio || 'مرحباً بكم في عالمي الملكي 👑');
+                setEditAvatar(currentUser.avatar);
+                setEditCountry(currentUser.country || 'السعودية');
+                setEditAge(currentUser.age || 24);
+                setEditGender(currentUser.gender || 'male');
+                setSubModal('edit_profile');
+              }}
+              className="w-8 h-8 rounded-full bg-[#1b1c21] border border-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-[#2DD4BF]"
+              title="تعديل الملف الشخصي"
+            >
+              <Edit3 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (authUser || adminSession) {
+                  void signOutCloud();
+                } else {
+                  returnToAuthScreen();
+                }
+              }}
+              className="h-8 px-2.5 rounded-full bg-rose-500/12 border border-rose-400/30 text-rose-300 text-[11px] font-bold flex items-center gap-1 hover:bg-rose-500/20"
+              title={authUser || adminSession ? 'تسجيل الخروج' : 'تسجيل الدخول'}
+            >
+              {authUser || adminSession ? <LogOut className="w-3.5 h-3.5" /> : <LogIn className="w-3.5 h-3.5" />}
+              <span>{authUser || adminSession ? 'خروج' : 'دخول'}</span>
+            </button>
+          </div>
         </div>
       </header>
 
-      {/* Main Layout: Fits cleanly on 1 mobile viewport without scrolling, expands cleanly to 2 cols on desktop */}
-      <div className="px-3 sm:px-6 pt-2.5 lg:pt-5 grid grid-cols-1 lg:grid-cols-12 gap-2.5 lg:gap-5 items-start">
-        {/* Column 1: Compact Horizontal Hero Identity + Slim 2-Col Wallet */}
-        <div className="lg:col-span-5 space-y-2.5 lg:space-y-4">
-          <ProfileInstallButton variant="card" />
-          {/* Compact Hero Profile Card */}
-          <div className="relative rounded-2xl lg:rounded-3xl overflow-visible bg-gradient-to-b from-[#13192c] to-[#0c101d] border border-amber-400/25 p-3 lg:p-5 shadow-xl">
-            <div className="flex items-center gap-3.5 text-right">
-              {/* Avatar + Uploaded Frame URL Overlay */}
+      <div className="max-w-3xl mx-auto px-4 pt-4 space-y-4">
+        <ProfileInstallButton variant="card" />
+
+        {/* 1. HAWA Top Identity Row + 4-Col Social Stats */}
+        <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] p-4 shadow-xl space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3.5 min-w-0">
               <div className="relative shrink-0">
                 <div
                   onClick={() => setShowAvatarMenu((prev) => !prev)}
                   title="فتح البروفايل الخاص بي"
-                  className="relative w-20 h-20 lg:w-22 lg:h-22 shrink-0 cursor-pointer flex items-center justify-center"
+                  className="relative w-18 h-18 cursor-pointer flex items-center justify-center"
                 >
                   <div
                     className={
                       equippedFrame?.previewUrl
-                        ? 'w-12 h-12 lg:w-14 lg:h-14 rounded-full overflow-hidden'
-                        : 'w-15 h-15 lg:w-18 lg:h-18 rounded-2xl p-[2px] bg-gradient-to-b from-amber-300 via-yellow-500 to-amber-700 shadow-lg'
+                        ? 'w-12 h-12 rounded-full overflow-hidden'
+                        : 'w-16 h-16 rounded-full p-[2px] bg-gradient-to-tr from-[#2DD4BF] via-emerald-400 to-amber-300 shadow-lg'
                     }
                   >
                     <img
                       src={currentUser.avatar}
                       alt={currentUser.displayName}
                       referrerPolicy="no-referrer"
-                      className={`w-full h-full object-cover ${
-                        equippedFrame?.previewUrl ? 'rounded-full' : 'rounded-[14px]'
-                      }`}
+                      className="w-full h-full rounded-full object-cover"
                     />
                   </div>
                   {equippedFrame?.previewUrl && (
@@ -278,16 +301,13 @@ export const ProfileScreen: React.FC = () => {
                       src={equippedFrame.previewUrl}
                       alt={equippedFrame.nameAr}
                       referrerPolicy="no-referrer"
-                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[84px] h-[84px] lg:w-[96px] lg:h-[96px] object-contain z-20"
+                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[78px] h-[78px] object-contain z-20"
                     />
                   )}
-                  <span className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 z-30 px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-yellow-400 text-[9px] font-black text-slate-950 shadow whitespace-nowrap">
-                    VIP {currentUser.vipLevel || 5}
-                  </span>
                 </div>
 
                 {showAvatarMenu && (
-                  <div className="absolute top-full right-0 mt-2 w-48 rounded-2xl bg-[#141a2d] border border-amber-400/35 shadow-2xl p-1.5 z-40 space-y-1">
+                  <div className="absolute top-full right-0 mt-2 w-48 rounded-2xl bg-[#202229] border border-white/15 shadow-2xl p-1.5 z-40 space-y-1">
                     <button
                       type="button"
                       onClick={() => {
@@ -295,10 +315,10 @@ export const ProfileScreen: React.FC = () => {
                         setViewingProfileUser(currentUser);
                         setActiveModal('profile');
                       }}
-                      className="w-full px-3 py-2 rounded-xl text-xs font-bold text-amber-300 hover:bg-white/10 flex items-center gap-2 text-right transition-colors"
+                      className="w-full px-3 py-2 rounded-xl text-xs font-bold text-[#2DD4BF] hover:bg-white/10 flex items-center gap-2 text-right"
                     >
                       <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>فتح البروفايل الخاص بي</span>
+                      <span>فتح بطاقة البروفايل</span>
                     </button>
                     <button
                       type="button"
@@ -306,306 +326,332 @@ export const ProfileScreen: React.FC = () => {
                         setShowAvatarMenu(false);
                         setSubModal('edit_profile');
                       }}
-                      className="w-full px-3 py-2 rounded-xl text-xs font-semibold text-slate-200 hover:bg-white/10 flex items-center gap-2 text-right transition-colors"
+                      className="w-full px-3 py-2 rounded-xl text-xs font-semibold text-zinc-200 hover:bg-white/10 flex items-center gap-2 text-right"
                     >
-                      <Edit3 className="w-3.5 h-3.5 text-sky-400 shrink-0" />
-                      <span>تعديل الملف الشخصي</span>
+                      <Edit3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>تعديل البيانات</span>
                     </button>
                   </div>
                 )}
               </div>
 
-              {/* Name, ID, Country, Bio */}
-              <div className="min-w-0 flex-1 space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <h1 className="text-base lg:text-lg font-black text-white truncate">
-                      {currentUser.displayName || 'الدبلان'}
-                    </h1>
-                    <span
-                      className={`text-[11px] font-bold shrink-0 tabular-nums ${
-                        currentUser.gender === 'female' ? 'text-rose-300' : 'text-sky-300'
-                      }`}
-                    >
-                      {currentUser.gender === 'female' ? '♀' : '♂'} {currentUser.age ?? 24}
-                    </span>
-                    <span className="text-sm shrink-0" title={currentUser.country}>
-                      {currentUser.countryFlag || '🇸🇦'}
-                    </span>
-                  </div>
+              <div className="min-w-0">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  <h1 className="text-base sm:text-lg font-black text-white truncate">
+                    {currentUser.displayName || 'الدبلان'}
+                  </h1>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
+                      currentUser.gender === 'female'
+                        ? 'bg-rose-500/20 text-rose-300'
+                        : 'bg-sky-500/20 text-sky-300'
+                    }`}
+                  >
+                    {currentUser.gender === 'female' ? '♀' : '♂'} {currentUser.age ?? 24}
+                  </span>
+                  <span className="text-sm">{currentUser.countryFlag || '🇸🇦'}</span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                <div className="mt-1.5 flex items-center gap-2 flex-wrap">
                   <button
+                    type="button"
                     onClick={handleCopyId}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-white/[0.06] hover:bg-white/[0.12] border border-white/10 text-amber-200 font-mono tabular-nums transition-colors"
+                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-mono text-zinc-300"
                   >
-                    <span>ID:{currentUser.userCode || '6919142'}</span>
+                    <span>ID: {currentUser.userCode || '6919142'}</span>
                     {copied ? (
-                      <Check className="w-3 h-3 text-emerald-400" />
+                      <Check className="w-3 h-3 text-[#2DD4BF]" />
                     ) : (
-                      <Copy className="w-3 h-3 text-slate-400" />
+                      <Copy className="w-3 h-3 text-zinc-400" />
                     )}
                   </button>
 
                   <button
+                    type="button"
                     onClick={() => setSubModal('levels')}
-                    className="px-2 py-0.5 rounded-lg bg-orange-500/20 border border-orange-400/30 text-orange-200 font-mono tabular-nums font-bold"
+                    className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[10.5px] font-mono font-bold text-amber-300"
                   >
-                    🔥 Lv.{currentUser.level || 7}
+                    Lv.{currentUser.level || 7}
                   </button>
                 </div>
-
-                {currentUser.bio && (
-                  <p className="text-[11px] text-slate-400 truncate">{currentUser.bio}</p>
-                )}
               </div>
             </div>
 
-            {/* 4 Interactive Social Columns */}
-            <div className="grid grid-cols-4 pt-2 mt-2.5 border-t border-white/10 w-full text-center gap-1">
-              <button
-                onClick={() => {
-                  setSocialTab('visitors');
-                  setSubModal('social_list');
-                }}
-                className="flex flex-col items-center hover:bg-white/[0.04] rounded-xl py-1 transition-colors"
-              >
-                <span className="text-sm font-black font-mono tabular-nums text-white">
-                  {currentUser.visitorsCount || 3}
-                </span>
-                <span className="text-[10px] text-slate-400">زائر</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  setSocialTab('fans');
-                  setSubModal('social_list');
-                }}
-                className="flex flex-col items-center hover:bg-white/[0.04] rounded-xl py-1 transition-colors"
-              >
-                <span className="text-sm font-black font-mono tabular-nums text-white">
-                  {currentUser.followersCount || 2}
-                </span>
-                <span className="text-[10px] text-slate-400">المعجبون</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  setSocialTab('following');
-                  setSubModal('social_list');
-                }}
-                className="flex flex-col items-center hover:bg-white/[0.04] rounded-xl py-1 transition-colors"
-              >
-                <span className="text-sm font-black font-mono tabular-nums text-white">
-                  {currentUser.followingCount || 1}
-                </span>
-                <span className="text-[10px] text-slate-400">المتابعون</span>
-              </button>
-
-              <button
-                onClick={() => {
-                  setSocialTab('friends');
-                  setSubModal('social_list');
-                }}
-                className="flex flex-col items-center hover:bg-white/[0.04] rounded-xl py-1 transition-colors"
-              >
-                <span className="text-sm font-black font-mono tabular-nums text-white">
-                  {Math.max(1, users.length - 1)}
-                </span>
-                <span className="text-[10px] text-slate-400">أصدقاء</span>
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setViewingProfileUser(currentUser);
+                setActiveModal('profile');
+              }}
+              aria-label="عرض البروفايل"
+              className="w-9 h-9 rounded-full bg-white/[0.05] hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white shrink-0"
+            >
+              <ChevronLeft className="w-5 h-5" />
+            </button>
           </div>
 
-          {/* Slim 2-Column Wallet Card */}
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              onClick={() => setActiveModal('wallet')}
-              className="rounded-2xl bg-gradient-to-br from-amber-500/18 to-[#0e1320] border border-amber-400/30 px-3 py-2.5 flex items-center justify-between hover:border-amber-400/60 transition-colors"
-            >
-              <div className="text-right min-w-0">
-                <div className="text-[11px] font-bold text-amber-200">الكونزة</div>
-                <div className="text-sm font-mono tabular-nums font-black text-white truncate">
-                  {currentUser.coins.toLocaleString('en-US')}
-                </div>
-              </div>
-              <span className="text-xl shrink-0">🪙</span>
-            </button>
-
-            <button
-              onClick={() => setActiveModal('wallet')}
-              className="rounded-2xl bg-gradient-to-br from-fuchsia-500/18 to-[#0e1320] border border-fuchsia-400/30 px-3 py-2.5 flex items-center justify-between hover:border-fuchsia-400/60 transition-colors"
-            >
-              <div className="text-right min-w-0">
-                <div className="text-[11px] font-bold text-fuchsia-200">الماس</div>
-                <div className="text-sm font-mono tabular-nums font-black text-white truncate">
-                  {currentUser.diamonds.toLocaleString('en-US')}
-                </div>
-              </div>
-              <span className="text-xl shrink-0">💎</span>
-            </button>
+          {/* 4-Column Social Counters */}
+          <div className="grid grid-cols-4 pt-3 border-t border-white/[0.06] text-center">
+            {[
+              { tab: 'friends' as const, label: 'أصدقاء', val: Math.max(1, users.length - 1) },
+              { tab: 'following' as const, label: 'متابعة', val: currentUser.followingCount || 1 },
+              { tab: 'fans' as const, label: 'المعجبون', val: currentUser.followersCount || 2 },
+              { tab: 'visitors' as const, label: 'زوار', val: currentUser.visitorsCount || 3 },
+            ].map((stat) => (
+              <button
+                key={stat.tab}
+                type="button"
+                onClick={() => {
+                  setSocialTab(stat.tab);
+                  setSubModal('social_list');
+                }}
+                className="py-1 rounded-xl hover:bg-white/[0.04] transition"
+              >
+                <div className="text-base font-black font-mono text-white">{stat.val}</div>
+                <div className="text-[11px] text-zinc-400 mt-0.5">{stat.label}</div>
+              </button>
+            ))}
           </div>
         </div>
 
-        {/* Column 2: Compact 3-Col VIP/Level/Badges + 4×2 Bento Services + 3-Col Footer Strip */}
-        <div className="lg:col-span-7 space-y-2.5 lg:space-y-4">
-          {/* Compact 3-Column VIP, Wealth Level & Badges */}
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              onClick={() => setActiveModal('vip')}
-              className="rounded-2xl bg-gradient-to-br from-[#2a1d0b] to-[#171109] border border-amber-400/40 p-2.5 text-right flex items-center justify-between gap-1 hover:border-amber-300 transition-colors"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-black text-amber-300">VIP {currentUser.vipLevel || 5}</div>
-                <div className="text-[10px] text-amber-100/75 truncate">الامتيازات</div>
-              </div>
-              <span className="text-lg shrink-0">👑</span>
-            </button>
+        {/* 2. Dual Metallic Royal Membership Banners (كبار الشخصيات & VIP) */}
+        <div className="grid grid-cols-2 gap-2.5">
+          <button
+            type="button"
+            onClick={() => setActiveModal('vip')}
+            className="relative h-20 rounded-2xl overflow-hidden border border-sky-400/30 text-right p-3.5 flex flex-col justify-between shadow-lg active:scale-[0.98] transition"
+          >
+            <img
+              src="/assets/hawa/banner_nobles_blue.jpg"
+              alt="كبار الشخصيات"
+              className="absolute inset-0 w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-l from-[#071a38]/90 via-[#0a2552]/55 to-transparent" />
+            <div className="relative z-10">
+              <div className="text-sm font-black text-sky-100">كبار الشخصيات</div>
+              <div className="text-[10.5px] text-sky-200/80 mt-0.5">امتيازات النبلاء الملكية</div>
+            </div>
+            <span className="relative z-10 self-start text-[10px] font-bold text-sky-300">
+              استكشف الآن ←
+            </span>
+          </button>
 
-            <button
-              onClick={() => setSubModal('levels')}
-              className="rounded-2xl bg-[#0e1320] hover:bg-[#141b2e] border border-sky-400/30 p-2.5 text-right flex items-center justify-between gap-1 transition-colors"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-black text-white">المستوى</div>
-                <div className="text-[10px] text-sky-300 font-mono tabular-nums truncate">
-                  Lv.{currentUser.level || 41}
+          <button
+            type="button"
+            onClick={() => setActiveModal('vip')}
+            className="relative h-20 rounded-2xl overflow-hidden border border-amber-400/40 bg-gradient-to-l from-[#4a0e1b] via-[#7c1627] to-[#b54516] text-right p-3.5 flex flex-col justify-between shadow-lg active:scale-[0.98] transition"
+          >
+            <Crown className="w-12 h-12 text-amber-300/25 absolute left-2 top-1/2 -translate-y-1/2" />
+            <div className="relative z-10">
+              <div className="text-sm font-black text-amber-200 flex items-center gap-1">
+                <span>VIP {currentUser.vipLevel || 1}</span>
+                <Crown className="w-3.5 h-3.5 text-amber-300" />
+              </div>
+              <div className="text-[10.5px] text-amber-100/80 mt-0.5">
+                إطارات ودخوليات حصرية
+              </div>
+            </div>
+            <span className="relative z-10 self-start text-[10px] font-bold text-amber-200">
+              ترقية العضوية ←
+            </span>
+          </button>
+        </div>
+
+        {/* 3. Four Quick-Action Glossy Tiles (الشحن | المحفظة | أوسمة | المستوى) */}
+        <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] p-3.5 grid grid-cols-4 gap-2 text-center shadow-lg">
+          <button
+            type="button"
+            onClick={() => setActiveModal('wallet')}
+            className="py-2 rounded-2xl hover:bg-white/[0.04] flex flex-col items-center gap-1.5 active:scale-95 transition"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-black flex items-center justify-center shadow-[0_6px_16px_rgba(245,158,11,0.35)]">
+              <Coins className="w-5 h-5 stroke-[2.3]" />
+            </div>
+            <span className="text-xs font-bold text-white">الشحن</span>
+            <span className="text-[10px] font-mono text-amber-300 truncate max-w-full">
+              {currentUser.coins.toLocaleString('en-US')}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveModal('wallet')}
+            className="relative py-2 rounded-2xl hover:bg-white/[0.04] flex flex-col items-center gap-1.5 active:scale-95 transition"
+          >
+            <span className="absolute top-1 left-2 px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[8.5px] font-black">
+              جديد
+            </span>
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-purple-600 text-white flex items-center justify-center shadow-[0_6px_16px_rgba(192,38,211,0.35)]">
+              <Wallet className="w-5 h-5 stroke-[2.2]" />
+            </div>
+            <span className="text-xs font-bold text-white">المحفظة</span>
+            <span className="text-[10px] font-mono text-fuchsia-300 truncate max-w-full">
+              💎 {currentUser.diamonds.toLocaleString('en-US')}
+            </span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubModal('badges')}
+            className="py-2 rounded-2xl hover:bg-white/[0.04] flex flex-col items-center gap-1.5 active:scale-95 transition"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#2DD4BF] to-teal-600 text-[#071512] flex items-center justify-center shadow-[0_6px_16px_rgba(45,212,191,0.32)]">
+              <Award className="w-5 h-5 stroke-[2.3]" />
+            </div>
+            <span className="text-xs font-bold text-white">أوسمة</span>
+            <span className="text-[10px] text-zinc-400">{equippedBadges.length} مفعلة</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setSubModal('levels')}
+            className="py-2 rounded-2xl hover:bg-white/[0.04] flex flex-col items-center gap-1.5 active:scale-95 transition"
+          >
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 text-white flex items-center justify-center shadow-[0_6px_16px_rgba(56,189,248,0.35)]">
+              <TrendingUp className="w-5 h-5 stroke-[2.3]" />
+            </div>
+            <span className="text-xs font-bold text-white">المستوى</span>
+            <span className="text-[10px] font-mono text-sky-300">Lv.{currentUser.level || 1}</span>
+          </button>
+        </div>
+
+        {/* 4. HAWA Rounded Vertical Menu List */}
+        <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] divide-y divide-white/[0.05] overflow-hidden shadow-xl">
+          {[
+            {
+              id: 'store',
+              label: 'المتجر',
+              sub: 'إطارات، دخوليات، أوراق بروفايل وأوسمة',
+              icon: Store,
+              color: 'from-sky-400 to-blue-600',
+              onClick: () => setActiveModal('store'),
+            },
+            {
+              id: 'backpack',
+              label: 'حقيبتي ومقتنياتي',
+              sub: 'كل ما اشتريته محفوظ على حسابك',
+              icon: Briefcase,
+              color: 'from-indigo-400 to-purple-600',
+              badge: totalBagCount > 0 ? `${totalBagCount}` : undefined,
+              onClick: () => setActiveModal('backpack'),
+            },
+            {
+              id: 'daily',
+              label: 'المهام اليومية وتسجيل الدخول',
+              sub: 'استلم عملات ذهبية مجانية كل يوم',
+              icon: CalendarCheck2,
+              color: 'from-amber-400 to-orange-500',
+              badge: 'هدايا',
+              onClick: () => setActiveModal('daily_checkin'),
+            },
+            {
+              id: 'agency',
+              label: 'الوكالة',
+              sub: 'وكالات المضيفين والشحن المعتمدة',
+              icon: Building2,
+              color: 'from-emerald-400 to-teal-600',
+              onClick: () => setActiveModal('agency'),
+            },
+            {
+              id: 'my_room',
+              label: 'غرفتي الصوتية',
+              sub: 'ادخل غرفتك أو أنشئ غرفة جديدة',
+              icon: Home,
+              color: 'from-[#2DD4BF] to-emerald-500',
+              onClick: () => joinRoom('room_tyy'),
+            },
+            {
+              id: 'cp',
+              label: 'مساحة العشاق CP',
+              sub: 'شريك الروح وخاتم الألماس',
+              icon: Heart,
+              color: 'from-pink-500 to-rose-600',
+              onClick: () => setSubModal('cp_space'),
+            },
+            {
+              id: 'special_id',
+              label: 'متجر الأيدي المميز',
+              sub: 'أرقام أيدي نادرة وملكية',
+              icon: IdCard,
+              color: 'from-purple-500 to-fuchsia-600',
+              onClick: () => setSubModal('special_id'),
+            },
+            {
+              id: 'records',
+              label: 'السجلات والعمليات',
+              sub: 'سجل الشحن والهدايا والمشتريات',
+              icon: FileText,
+              color: 'from-amber-500 to-yellow-600',
+              onClick: () => setSubModal('records'),
+            },
+            {
+              id: 'invite',
+              label: 'دعوة الأصدقاء',
+              sub: 'اربح عملات ذهبية عند دعوة أصدقائك',
+              icon: Gift,
+              color: 'from-rose-400 to-pink-600',
+              onClick: () => setSubModal('invite'),
+            },
+            {
+              id: 'settings',
+              label: 'الإعدادات',
+              sub: 'الصوت، الإشعارات والخصوصية',
+              icon: Settings,
+              color: 'from-zinc-400 to-zinc-600',
+              onClick: () => setSubModal('settings'),
+            },
+            {
+              id: 'about',
+              label: 'المساعدة والدعم الفني',
+              sub: 'حول فوكاشات وخدمة العملاء',
+              icon: HelpCircle,
+              color: 'from-cyan-400 to-sky-600',
+              onClick: () => setSubModal('about'),
+            },
+          ].map((row) => {
+            const RowIcon = row.icon;
+            return (
+              <button
+                key={row.id}
+                type="button"
+                onClick={row.onClick}
+                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.03] active:bg-white/[0.05] transition text-right"
+              >
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-9 h-9 rounded-xl bg-gradient-to-br ${row.color} text-white flex items-center justify-center shadow shrink-0`}
+                  >
+                    <RowIcon className="w-4 h-4 stroke-[2.2]" />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-bold text-white truncate">{row.label}</div>
+                    <div className="text-[11px] text-zinc-500 truncate">{row.sub}</div>
+                  </div>
                 </div>
-              </div>
-              <span className="text-lg shrink-0">🏆</span>
-            </button>
 
-            <button
-              onClick={() => setSubModal('badges')}
-              className="rounded-2xl bg-[#0e1320] hover:bg-[#141b2e] border border-emerald-400/30 p-2.5 text-right flex items-center justify-between gap-1 transition-colors"
-            >
-              <div className="min-w-0">
-                <div className="text-xs font-black text-white">الأوسمة</div>
-                <div className="text-[10px] text-emerald-300 truncate">
-                  {equippedBadges.length} مفعلة
+                <div className="flex items-center gap-2 shrink-0">
+                  {row.badge && (
+                    <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/35 text-rose-300 text-[10px] font-black">
+                      {row.badge}
+                    </span>
+                  )}
+                  <ChevronLeft className="w-4 h-4 text-zinc-500" />
                 </div>
-              </div>
-              <span className="text-lg shrink-0">🎖️</span>
-            </button>
-          </div>
-
-          {/* Compact 4×2 Bento Services Grid (All 8 visible together without scroll) */}
-          <div className="rounded-2xl lg:rounded-3xl bg-[#0e1320] border border-white/10 p-2.5 sm:p-4 grid grid-cols-4 gap-2 sm:gap-3 text-center shadow-xl">
-            <button
-              onClick={() => setSubModal('special_id')}
-              className="py-2 px-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/6 flex flex-col items-center gap-1 transition-colors"
-            >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-b from-purple-500 to-fuchsia-600 text-white flex items-center justify-center shadow text-[11px] font-black">
-                ID
-              </div>
-              <span className="text-[11px] font-bold text-slate-200 truncate w-full">ايدي مميز</span>
-            </button>
-
-            <button
-              onClick={() => setActiveModal('backpack')}
-              className="relative py-2 px-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/6 flex flex-col items-center gap-1 transition-colors"
-            >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-b from-indigo-500 to-purple-600 text-white flex items-center justify-center text-base shadow">
-                🎒
-              </div>
-              <span className="text-[11px] font-bold text-slate-200 truncate w-full">الحقيبة</span>
-              {totalBagCount > 0 && (
-                <span className="absolute top-1 left-1 min-w-[16px] h-[16px] px-1 rounded-full bg-emerald-500 text-slate-950 font-mono tabular-nums font-black text-[9px] flex items-center justify-center">
-                  {totalBagCount}
-                </span>
-              )}
-            </button>
-
-            <button
-              onClick={() => setSubModal('cp_space')}
-              className="py-2 px-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/6 flex flex-col items-center gap-1 transition-colors"
-            >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-b from-pink-500 to-rose-600 text-white flex items-center justify-center text-base shadow">
-                💞
-              </div>
-              <span className="text-[11px] font-bold text-slate-200 truncate w-full">CP</span>
-            </button>
-
-            <button
-              onClick={() => setActiveModal('store')}
-              className="py-2 px-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/6 flex flex-col items-center gap-1 transition-colors"
-            >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-b from-sky-500 to-blue-600 text-white flex items-center justify-center text-base shadow">
-                🏪
-              </div>
-              <span className="text-[11px] font-bold text-slate-200 truncate w-full">المتجر</span>
-            </button>
-
-            <button
-              onClick={() => joinRoom('room_tyy')}
-              className="py-2 px-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/6 flex flex-col items-center gap-1 transition-colors"
-            >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-b from-amber-400 to-orange-500 text-slate-950 flex items-center justify-center shadow">
-                <Home className="w-4 h-4" />
-              </div>
-              <span className="text-[11px] font-bold text-slate-200 truncate w-full">غرفتي</span>
-            </button>
-
-            <button
-              onClick={() => setActiveModal('messages')}
-              className="py-2 px-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/6 flex flex-col items-center gap-1 transition-colors"
-            >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-b from-cyan-500 to-teal-600 text-white flex items-center justify-center text-base shadow">
-                💬
-              </div>
-              <span className="text-[11px] font-bold text-slate-200 truncate w-full">رسائلي</span>
-            </button>
-
-            <button
-              onClick={() => setActiveModal('agency')}
-              className="py-2 px-1 rounded-xl bg-white/[0.03] hover:bg-white/[0.07] border border-white/6 flex flex-col items-center gap-1 transition-colors"
-            >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-b from-emerald-500 to-teal-600 text-white flex items-center justify-center text-base shadow">
-                🏛️
-              </div>
-              <span className="text-[11px] font-bold text-slate-200 truncate w-full">وكالة</span>
-            </button>
-
-            <button
-              onClick={() => setSubModal('records')}
-              className="py-2 px-1 rounded-xl bg-amber-400/10 hover:bg-amber-400/20 border border-amber-400/30 flex flex-col items-center gap-1 transition-colors"
-            >
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-b from-amber-500 to-yellow-600 text-slate-950 flex items-center justify-center shadow">
-                <FileText className="w-4 h-4" />
-              </div>
-              <span className="text-[11px] font-bold text-amber-300 truncate w-full">السجلات</span>
-            </button>
-          </div>
-
-          {/* Compact 3-Column Bottom Strip: Invite / Settings / About */}
-          <div className="grid grid-cols-3 gap-2">
-            <button
-              onClick={() => setSubModal('invite')}
-              className="min-h-[44px] px-2.5 rounded-2xl bg-[#0e1320] hover:bg-[#141b2e] border border-white/10 flex items-center justify-center gap-1.5 text-xs font-bold text-white transition-colors"
-            >
-              <span>🎁</span>
-              <span>دعوة</span>
-            </button>
-
-            <button
-              onClick={() => setSubModal('settings')}
-              className="min-h-[44px] px-2.5 rounded-2xl bg-[#0e1320] hover:bg-[#141b2e] border border-white/10 flex items-center justify-center gap-1.5 text-xs font-bold text-white transition-colors"
-            >
-              <span>⚙️</span>
-              <span>الإعدادات</span>
-            </button>
-
-            <button
-              onClick={() => setSubModal('about')}
-              className="min-h-[44px] px-2.5 rounded-2xl bg-[#0e1320] hover:bg-[#141b2e] border border-white/10 flex items-center justify-center gap-1.5 text-xs font-bold text-white transition-colors"
-            >
-              <span>ℹ️</span>
-              <span>حول</span>
-            </button>
-          </div>
+              </button>
+            );
+          })}
         </div>
       </div>
+
+      {/* Floating Daily Gift Shortcut Pill */}
+      <button
+        type="button"
+        onClick={() => setActiveModal('daily_checkin')}
+        className="fixed bottom-24 left-4 z-30 px-3 py-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black text-[11px] shadow-[0_8px_24px_rgba(245,158,11,0.45)] flex items-center gap-1.5 active:scale-95 transition"
+      >
+        <Gift className="w-4 h-4" />
+        <span>مكافأة اليوم</span>
+      </button>
 
       {/* INTERACTIVE SUB-MODALS FOR EVERY FEATURE ON PROFILE SCREEN */}
       {subModal !== 'none' && (

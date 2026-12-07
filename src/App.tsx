@@ -19,6 +19,9 @@ const GameCenterScreen = lazy(() =>
 const ChatInboxScreen = lazy(() =>
   import('./components/ChatInboxScreen').then((m) => ({ default: m.ChatInboxScreen }))
 );
+const MomentsScreen = lazy(() =>
+  import('./components/MomentsScreen').then((m) => ({ default: m.MomentsScreen }))
+);
 const ProfileScreen = lazy(() =>
   import('./components/ProfileScreen').then((m) => ({ default: m.ProfileScreen }))
 );
@@ -51,6 +54,12 @@ const MessagesDrawer = lazy(() =>
 );
 const CreateRoomModal = lazy(() =>
   import('./components/CreateRoomModal').then((m) => ({ default: m.CreateRoomModal }))
+);
+const LeaderboardModal = lazy(() =>
+  import('./components/LeaderboardModal').then((m) => ({ default: m.LeaderboardModal }))
+);
+const DailyCheckInModal = lazy(() =>
+  import('./components/DailyCheckInModal').then((m) => ({ default: m.DailyCheckInModal }))
 );
 
 const ScreenLoader: React.FC = () => (
@@ -105,6 +114,8 @@ const MainLayout: React.FC = () => {
         return <HomeScreen />;
       case 'game':
         return <GameCenterScreen />;
+      case 'moments':
+        return <MomentsScreen />;
       case 'chat':
         return <ChatInboxScreen />;
       case 'me':
@@ -173,6 +184,12 @@ const MainLayout: React.FC = () => {
         )}
         {activeModal === 'create_room' && (
           <CreateRoomModal isOpen onClose={() => setActiveModal('none')} />
+        )}
+        {activeModal === 'leaderboard' && (
+          <LeaderboardModal isOpen onClose={() => setActiveModal('none')} />
+        )}
+        {activeModal === 'daily_checkin' && (
+          <DailyCheckInModal isOpen onClose={() => setActiveModal('none')} />
         )}
       </Suspense>
     </div>

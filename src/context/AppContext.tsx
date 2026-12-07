@@ -22,6 +22,7 @@ import {
   BettingGameConfig,
   BettingGameEngine,
   RocketLevelConfig,
+  SocialPost,
 } from '../types';
 import { translations, Translations } from '../utils/i18n';
 import {
@@ -211,8 +212,15 @@ interface AppContextType {
     comboCumulativeCoins: number,
     roomTitle?: string
   ) => { won: boolean; multiplier: number; winCoins: number };
-  activeModal: 'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages';
-  setActiveModal: (modal: 'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages') => void;
+  activeModal: 'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages' | 'leaderboard' | 'daily_checkin';
+  setActiveModal: (modal: 'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages' | 'leaderboard' | 'daily_checkin') => void;
+  socialPosts: SocialPost[];
+  createSocialPost: (content: string, imageUrl?: string, topic?: string) => Promise<boolean>;
+  toggleLikeSocialPost: (postId: string) => void;
+  commentSocialPost: (postId: string, text: string) => void;
+  dailyCheckInDays: number;
+  lastCheckInDate: string;
+  claimDailyCheckIn: () => { claimed: boolean; rewardCoins: number; dayIndex: number; message: string };
   viewingProfileUser: User | null;
   setViewingProfileUser: (u: User | null) => void;
 
@@ -559,6 +567,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const [currentUserId, setCurrentUserId] = useState<string>('user_current');
+  const currentUserIdRef = React.useRef<string>(currentUserId);
+  currentUserIdRef.current = currentUserId;
 
   const closedRoomIdsRef = React.useRef<Set<string>>(
     (() => {
@@ -1041,8 +1051,96 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const jackpotTimerRef = React.useRef<number | null>(null);
   const lastJackpotIdRef = React.useRef<string | null>(null);
 
+  // Social Moments Posts (Server-persisted + Local cache)
+  const [socialPosts, setSocialPosts] = useState<SocialPost[]>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_social_posts_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed as SocialPost[];
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_social_posts_v1', JSON.stringify(socialPosts.slice(0, 60)));
+    } catch {
+      // ignore
+    }
+  }, [socialPosts]);
+
+  // Daily Check-In State (Server-persisted per user)
+  const [dailyCheckInDays, setDailyCheckInDays] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('auravoice_checkin_days_v1') || '0');
+      return Number.isFinite(v) && v >= 0 ? v : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [lastCheckInDate, setLastCheckInDate] = useState<string>(() => {
+    try {
+      return localStorage.getItem('auravoice_checkin_date_v1') || '';
+    } catch {
+      return '';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_checkin_days_v1', String(dailyCheckInDays));
+      localStorage.setItem('auravoice_checkin_date_v1', lastCheckInDate);
+    } catch {
+      // ignore
+    }
+  }, [dailyCheckInDays, lastCheckInDate]);
+
+  // Authoritative Server Persistence Sync (prevents coins/items/cosmetics from ever resetting on reload)
+  const syncUserToServer = React.useCallback(
+    (
+      userId: string,
+      payload: {
+        profilePatch?: Partial<User>;
+        ownedStoreItems?: Record<string, OwnedStoreItemRecord>;
+        bagGifts?: Record<string, number>;
+        dailyCheckInDays?: number;
+        lastCheckInDate?: string;
+      }
+    ) => {
+      if (!userId || !payload) return;
+      try {
+        void fetch('/api/user/sync', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          keepalive: true,
+          body: JSON.stringify({
+            userId,
+            ...(payload.profilePatch ? { profilePatch: payload.profilePatch } : {}),
+            ...(payload.ownedStoreItems ? { ownedStoreItems: payload.ownedStoreItems } : {}),
+            ...(payload.bagGifts ? { bagGifts: payload.bagGifts } : {}),
+            ...(typeof payload.dailyCheckInDays === 'number'
+              ? { dailyCheckInDays: payload.dailyCheckInDays }
+              : {}),
+            ...(typeof payload.lastCheckInDate === 'string'
+              ? { lastCheckInDate: payload.lastCheckInDate }
+              : {}),
+          }),
+        }).catch(() => {
+          // best-effort offline fallback
+        });
+      } catch {
+        // ignore
+      }
+    },
+    []
+  );
+
   // Modals
-  const [activeModal, setActiveModal] = useState<'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages'>('none');
+  const [activeModal, setActiveModal] = useState<'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages' | 'leaderboard' | 'daily_checkin'>('none');
   const [viewingProfileUser, setViewingProfileUser] = useState<User | null>(null);
 
   // Local Auth, Firebase Auth & Cloud Sync State
@@ -1882,13 +1980,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ...(typeof patch.isMuted === 'boolean' ? { isMuted: patch.isMuted } : {}),
               ...(typeof patch.vipLevel === 'number' ? { vipLevel: patch.vipLevel } : {}),
               ...(typeof patch.level === 'number' ? { level: patch.level } : {}),
+              ...(typeof patch.displayName === 'string' && patch.displayName.trim()
+                ? { displayName: patch.displayName }
+                : {}),
+              ...(typeof patch.userCode === 'string' && patch.userCode.trim()
+                ? { userCode: patch.userCode }
+                : {}),
+              ...(typeof patch.avatar === 'string' && patch.avatar.trim()
+                ? { avatar: patch.avatar }
+                : {}),
+              ...(typeof patch.bio === 'string' ? { bio: patch.bio } : {}),
+              ...(typeof patch.country === 'string' && patch.country.trim()
+                ? { country: patch.country }
+                : {}),
+              ...(typeof patch.countryFlag === 'string' && patch.countryFlag.trim()
+                ? { countryFlag: patch.countryFlag }
+                : {}),
+              ...(typeof patch.age === 'number' ? { age: patch.age } : {}),
+              ...(patch.gender === 'male' || patch.gender === 'female'
+                ? { gender: patch.gender }
+                : {}),
               ...(typeof patch.activeFrameId === 'string' ? { activeFrameId: patch.activeFrameId } : {}),
               ...(typeof patch.activeEntranceId === 'string'
                 ? { activeEntranceId: patch.activeEntranceId }
                 : {}),
               ...(typeof patch.activeBadgeId === 'string' ? { activeBadgeId: patch.activeBadgeId } : {}),
               ...(Array.isArray(patch.activeBadgeIds)
-                ? { activeBadgeIds: patch.activeBadgeIds }
+                ? { activeBadgeIds: patch.activeBadgeIds as string[] }
                 : {}),
               ...(typeof patch.activeBubbleId === 'string'
                 ? { activeBubbleId: patch.activeBubbleId }
@@ -1900,6 +2018,78 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           })
         );
       }
+    }
+
+    if (state.userInventories && typeof state.userInventories === 'object' && !Array.isArray(state.userInventories)) {
+      const serverInvs = state.userInventories as Record<
+        string,
+        {
+          ownedStoreItems?: Record<string, OwnedStoreItemRecord>;
+          bagGifts?: Record<string, number>;
+          dailyCheckInDays?: number;
+          lastCheckInDate?: string;
+        }
+      >;
+      setOwnedStoreInventory((prev) => {
+        let changed = false;
+        const next = { ...prev };
+        for (const [uid, inv] of Object.entries(serverInvs)) {
+          if (!inv || typeof inv !== 'object') continue;
+          if (inv.ownedStoreItems && typeof inv.ownedStoreItems === 'object') {
+            const mergedUserOwned = {
+              ...(next[uid] || {}),
+              ...inv.ownedStoreItems,
+            };
+            next[uid] = mergedUserOwned;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      const myInv = serverInvs[currentUserIdRef.current];
+      if (myInv && typeof myInv === 'object') {
+        if (myInv.bagGifts && typeof myInv.bagGifts === 'object') {
+          setBagGifts(sanitizeBagGiftsRecord(myInv.bagGifts));
+        }
+        if (typeof myInv.dailyCheckInDays === 'number' && Number.isFinite(myInv.dailyCheckInDays)) {
+          setDailyCheckInDays(myInv.dailyCheckInDays);
+        }
+        if (typeof myInv.lastCheckInDate === 'string' && myInv.lastCheckInDate.trim()) {
+          setLastCheckInDate(myInv.lastCheckInDate);
+        }
+      }
+    }
+
+    if (Array.isArray(state.socialPosts)) {
+      const normalizedPosts: SocialPost[] = (state.socialPosts as Array<Record<string, unknown>>)
+        .filter((p) => p && typeof p === 'object' && typeof p.id === 'string')
+        .map((p) => ({
+          id: String(p.id),
+          authorId: String(p.authorId || ''),
+          authorName: String(p.authorName || 'مستخدم'),
+          authorAvatar: String(p.authorAvatar || ''),
+          authorVipLevel: Number(p.authorVipLevel) || 0,
+          authorLevel: Number(p.authorLevel) || 1,
+          authorCountryFlag: typeof p.authorCountryFlag === 'string' ? p.authorCountryFlag : '🇸🇦',
+          authorGender: p.authorGender === 'female' ? 'female' : 'male',
+          authorAge: typeof p.authorAge === 'number' ? p.authorAge : undefined,
+          text: String(p.content ?? p.text ?? ''),
+          imageUrl: typeof p.imageUrl === 'string' && p.imageUrl.trim() ? p.imageUrl : undefined,
+          topic: typeof p.topic === 'string' ? p.topic : undefined,
+          likes: Array.isArray(p.likes) ? p.likes.map(String) : [],
+          comments: Array.isArray(p.comments)
+            ? (p.comments as Array<Record<string, unknown>>).map((c) => ({
+                id: String(c.id || `c_${Date.now()}`),
+                userId: String(c.userId || ''),
+                userName: String(c.userName || 'مستخدم'),
+                userAvatar: String(c.userAvatar || ''),
+                text: String(c.text || ''),
+                createdAt: String(c.createdAt || new Date().toISOString()),
+              }))
+            : [],
+          createdAt: String(p.createdAt || new Date().toISOString()),
+        }));
+      setSocialPosts(normalizedPosts);
     }
 
     const closedRoomIds = Array.isArray(state.closedRoomIds)
@@ -2302,6 +2492,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
   }, [currentUserId]);
+
+  // Immediately re-hydrate authoritative server balance & inventory whenever active account changes
+  useEffect(() => {
+    let cancelled = false;
+    void fetch('/api/server/state', { cache: 'no-store' })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.dashboardState) {
+          applyServerDashboardState(data.dashboardState as Record<string, unknown>);
+        }
+      })
+      .catch(() => {
+        // offline fallback
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentUserId, applyServerDashboardState]);
 
   // Real-Time Multi-User Server Catalog & Command Sync (Initial Fetch + SSE + WebSocket + 5s Version Heartbeat)
   useEffect(() => {
@@ -3267,6 +3475,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (count > 0) next[giftId] = (next[giftId] || 0) + count;
       });
       void saveUserInventoryToFirestore(currentUser.id, { bagGifts: next });
+      syncUserToServer(currentUser.id, { bagGifts: next });
       return next;
     });
   };
@@ -3280,6 +3489,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (rem <= 0) delete next[giftId];
       else next[giftId] = rem;
       void saveUserInventoryToFirestore(currentUser.id, { bagGifts: next });
+      syncUserToServer(currentUser.id, { bagGifts: next });
       return next;
     });
     return true;
@@ -3346,6 +3556,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (u.id === currentUser.id) {
             const updated = { ...u, coins: u.coins + winCoins };
             void saveUserToFirestore(updated);
+            syncUserToServer(updated.id, { profilePatch: { coins: updated.coins } });
             return updated;
           }
           return u;
@@ -4443,6 +4654,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     modifiedUsersForBgSync.forEach((u) => {
       void saveUserToFirestore(u);
+      syncUserToServer(u.id, {
+        profilePatch: {
+          coins: u.coins,
+          diamonds: u.diamonds,
+          level: u.level,
+        },
+      });
     });
 
     queueBackgroundGiftSync({
@@ -4454,13 +4672,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // Recharge Coins
+  // Recharge Coins (Authoritatively synced to Express server + Firestore)
   const rechargeCoins = (coins: number, paymentMethod: string) => {
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === currentUser.id) {
           const updated = { ...u, coins: Math.max(0, u.coins + coins) };
           void saveUserToFirestore(updated);
+          syncUserToServer(updated.id, { profilePatch: { coins: updated.coins } });
           return updated;
         }
         return u;
@@ -4631,6 +4850,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             vipLevel: Math.max(u.vipLevel, level),
           };
           void saveUserToFirestore(updated);
+          syncUserToServer(updated.id, {
+            profilePatch: { coins: updated.coins, vipLevel: updated.vipLevel },
+          });
           return updated;
         }
         return u;
@@ -4784,12 +5006,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return false;
     }
 
+    let nextCoinsAfterPurchase = Math.max(0, currentUser.coins - item.priceCoins);
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === currentUser.id) {
+          nextCoinsAfterPurchase = Math.max(0, u.coins - item.priceCoins);
           const updated: User = {
             ...u,
-            coins: u.coins - item.priceCoins,
+            coins: nextCoinsAfterPurchase,
           };
           void saveUserToFirestore(updated);
           return updated;
@@ -4813,6 +5037,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         expiresAt: new Date(baseMs + durationMs).toISOString(),
       };
       void saveUserInventoryToFirestore(currentUser.id, { ownedStoreItems: userMap });
+      syncUserToServer(currentUser.id, {
+        profilePatch: { coins: nextCoinsAfterPurchase },
+        ownedStoreItems: userMap,
+      });
       return {
         ...prev,
         [currentUser.id]: userMap,
@@ -4888,6 +5116,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           if (type === 'bubble') updated = { ...u, activeBubbleId: itemId };
           if (type === 'profile_card') updated = { ...u, activeProfileCardId: itemId };
           void saveUserToFirestore(updated);
+          syncUserToServer(updated.id, {
+            profilePatch: {
+              activeFrameId: updated.activeFrameId ?? '',
+              activeEntranceId: updated.activeEntranceId ?? '',
+              activeBadgeId: updated.activeBadgeId ?? '',
+              activeBadgeIds: updated.activeBadgeIds ?? [],
+              activeBubbleId: updated.activeBubbleId ?? '',
+              activeProfileCardId: updated.activeProfileCardId ?? '',
+            },
+          });
           return updated;
         }
         return u;
@@ -4926,6 +5164,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             coins: u.coins + coinsReceived,
           };
           void saveUserToFirestore(updated);
+          syncUserToServer(updated.id, {
+            profilePatch: { coins: updated.coins, diamonds: updated.diamonds },
+          });
           return updated;
         }
         return u;
@@ -4961,6 +5202,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (u.id === currentUser.id) {
           const updated = { ...u, diamonds: u.diamonds - diamondsAmount };
           void saveUserToFirestore(updated);
+          syncUserToServer(updated.id, {
+            profilePatch: { diamonds: updated.diamonds },
+          });
           return updated;
         }
         return u;
@@ -5073,11 +5317,192 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (u.id === currentUser.id) {
           const updated = { ...u, ...updates };
           void saveUserToFirestore(updated);
+          syncUserToServer(updated.id, { profilePatch: updates });
           return updated;
         }
         return u;
       })
     );
+  };
+
+  // Social Moments Actions (Server-Persisted)
+  const createSocialPost = async (
+    content: string,
+    imageUrl?: string,
+    topic?: string
+  ): Promise<boolean> => {
+    const cleanText = content.trim();
+    const cleanImg = imageUrl?.trim() || '';
+    if (!cleanText && !cleanImg) return false;
+    const optimisticPost: SocialPost = {
+      id: `post_${Date.now()}`,
+      authorId: currentUser.id,
+      authorName: currentUser.displayName,
+      authorAvatar: currentUser.avatar,
+      authorVipLevel: currentUser.vipLevel,
+      authorLevel: currentUser.level,
+      authorCountryFlag: currentUser.countryFlag || '🇸🇦',
+      authorGender: currentUser.gender || 'male',
+      authorAge: currentUser.age || 24,
+      text: cleanText,
+      imageUrl: cleanImg || undefined,
+      topic: topic?.trim() || undefined,
+      likes: [],
+      comments: [],
+      createdAt: new Date().toISOString(),
+    };
+    setSocialPosts((prev) => [optimisticPost, ...prev].slice(0, 100));
+    try {
+      const res = await fetch('/api/moments', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          authorId: currentUser.id,
+          authorName: currentUser.displayName,
+          authorAvatar: currentUser.avatar,
+          authorVipLevel: currentUser.vipLevel,
+          authorCountryFlag: currentUser.countryFlag || '🇸🇦',
+          content: cleanText,
+          imageUrl: cleanImg || undefined,
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data?.post?.id) {
+          setSocialPosts((prev) =>
+            prev.map((p) =>
+              p.id === optimisticPost.id
+                ? {
+                    ...optimisticPost,
+                    id: String(data.post.id),
+                    createdAt: String(data.post.createdAt || optimisticPost.createdAt),
+                  }
+                : p
+            )
+          );
+        }
+      }
+    } catch {
+      // keep optimistic local post
+    }
+    sound.playWinChime();
+    return true;
+  };
+
+  const toggleLikeSocialPost = (postId: string) => {
+    setSocialPosts((prev) =>
+      prev.map((p) => {
+        if (p.id !== postId) return p;
+        const liked = p.likes.includes(currentUser.id);
+        return {
+          ...p,
+          likes: liked
+            ? p.likes.filter((id) => id !== currentUser.id)
+            : [...p.likes, currentUser.id],
+        };
+      })
+    );
+    void fetch(`/api/moments/${encodeURIComponent(postId)}/like`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({ userId: currentUser.id }),
+    }).catch(() => {
+      // best effort
+    });
+  };
+
+  const commentSocialPost = (postId: string, text: string) => {
+    const clean = text.trim();
+    if (!clean) return;
+    const newComment = {
+      id: `c_${Date.now()}`,
+      userId: currentUser.id,
+      userName: currentUser.displayName,
+      userAvatar: currentUser.avatar,
+      text: clean,
+      createdAt: new Date().toISOString(),
+    };
+    setSocialPosts((prev) =>
+      prev.map((p) => (p.id === postId ? { ...p, comments: [...p.comments, newComment] } : p))
+    );
+    void fetch(`/api/moments/${encodeURIComponent(postId)}/comment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        userId: currentUser.id,
+        userName: currentUser.displayName,
+        text: clean,
+      }),
+    }).catch(() => {
+      // best effort
+    });
+  };
+
+  // Daily Check-In (7-Day Rewards Cycle, Server-Persisted)
+  const claimDailyCheckIn = (): {
+    claimed: boolean;
+    rewardCoins: number;
+    dayIndex: number;
+    message: string;
+  } => {
+    const todayKey = new Date().toISOString().slice(0, 10);
+    if (lastCheckInDate === todayKey) {
+      return {
+        claimed: false,
+        rewardCoins: 0,
+        dayIndex: Math.min(7, Math.max(1, dailyCheckInDays)),
+        message: 'لقد استلمت مكافأة تسجيل الدخول اليومي بالفعل! عد غداً لمكافأة أكبر.',
+      };
+    }
+    const rewardsTable = [500, 1000, 1500, 2500, 3500, 5000, 10000];
+    const nextDayCount = dailyCheckInDays >= 7 ? 1 : dailyCheckInDays + 1;
+    const rewardCoins = rewardsTable[Math.min(6, Math.max(0, nextDayCount - 1))];
+
+    setDailyCheckInDays(nextDayCount);
+    setLastCheckInDate(todayKey);
+
+    let nextCoins = currentUser.coins + rewardCoins;
+    setUsers((prev) =>
+      prev.map((u) => {
+        if (u.id === currentUser.id) {
+          nextCoins = u.coins + rewardCoins;
+          const updated = { ...u, coins: nextCoins };
+          void saveUserToFirestore(updated);
+          return updated;
+        }
+        return u;
+      })
+    );
+
+    syncUserToServer(currentUser.id, {
+      profilePatch: { coins: nextCoins },
+      dailyCheckInDays: nextDayCount,
+      lastCheckInDate: todayKey,
+    });
+
+    const tx: Transaction = {
+      id: `tx_checkin_${Date.now()}`,
+      userId: currentUser.id,
+      userName: currentUser.displayName,
+      type: 'recharge',
+      coinsDelta: rewardCoins,
+      diamondsDelta: 0,
+      details: `مكافأة تسجيل الدخول اليومي (اليوم ${nextDayCount}) +${rewardCoins.toLocaleString()} عملة`,
+      timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
+      status: 'completed',
+    };
+    setTransactions((prev) => [tx, ...prev]);
+    void saveTransactionToFirestore(tx);
+    sound.playWinChime();
+
+    return {
+      claimed: true,
+      rewardCoins,
+      dayIndex: nextDayCount,
+      message: `مبروك! تم إضافة +${rewardCoins.toLocaleString()} عملة ذهبية لرصيدك.`,
+    };
   };
 
   // Admin Actions
@@ -5871,6 +6296,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           resultingCoins = Math.max(0, u.coins + delta);
           const updated = { ...u, coins: resultingCoins };
           void saveUserToFirestore(updated);
+          syncUserToServer(updated.id, { profilePatch: { coins: resultingCoins } });
           return updated;
         }
         return u;
@@ -6054,6 +6480,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         evaluateLuckyGiftWin,
         activeModal,
         setActiveModal,
+        socialPosts,
+        createSocialPost,
+        toggleLikeSocialPost,
+        commentSocialPost,
+        dailyCheckInDays,
+        lastCheckInDate,
+        claimDailyCheckIn,
         viewingProfileUser,
         setViewingProfileUser,
         isRoomOwner,

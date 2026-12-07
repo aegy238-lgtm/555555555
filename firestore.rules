@@ -454,11 +454,11 @@ service cloud.firestore {
     match /users/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isAdmin() || isSignedIn());
       allow list: if isSignedIn() && resource.data.level >= 1;
-      allow create: if isVerifiedUser() && isValidId(userId) && isValidUserProfile(incoming())
+      allow create: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming())
         && incoming().id == userId
         && (isOwner(userId) || isAdmin())
         && (isAdmin() || (incoming().isBanned == false && incoming().isMuted == false && incoming().vipLevel == 0));
-      allow update: if isVerifiedUser() && isValidId(userId) && isValidUserProfile(incoming())
+      allow update: if isSignedIn() && isValidId(userId) && isValidUserProfile(incoming())
         && incoming().id == existing().id
         && (
           isAdmin() ||
@@ -480,10 +480,10 @@ service cloud.firestore {
       match /private/{docId} {
         allow get: if isSignedIn() && isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
         allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
-        allow create: if isVerifiedUser() && isValidId(userId) && isValidId(docId)
+        allow create: if isSignedIn() && isValidId(userId) && isValidId(docId)
           && isValidUserInventory(incoming(), userId)
           && (isOwner(userId) || isAdmin());
-        allow update: if isVerifiedUser() && isValidId(userId) && isValidId(docId)
+        allow update: if isSignedIn() && isValidId(userId) && isValidId(docId)
           && isValidUserInventory(incoming(), userId)
           && incoming().userId == existing().userId
           && (

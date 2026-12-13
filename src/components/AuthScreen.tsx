@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Mic,
-  Radio,
   Mail,
   Lock,
   User as UserIcon,
@@ -10,8 +9,6 @@ import {
   Globe,
   Calendar,
   Sparkles,
-  Headphones,
-  Volume2,
   ArrowLeft,
   ShieldCheck,
 } from 'lucide-react';
@@ -95,16 +92,17 @@ export const AuthScreen: React.FC = () => {
     setLocalError(null);
     clearAuthError();
 
-    if (!email.trim() || !email.includes('@')) {
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !cleanEmail.includes('@')) {
       setLocalError('يرجى إدخال بريد إلكتروني صحيح.');
       return;
     }
-    if (password.length < 6) {
-      setLocalError('كلمة المرور يجب أن تكون 6 أحرف على الأقل.');
+    if (password.length < 3) {
+      setLocalError('كلمة المرور يجب أن تكون 3 أحرف على الأقل.');
       return;
     }
 
-    await loginWithEmail(email.trim(), password);
+    await loginWithEmail(cleanEmail, password);
   };
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
@@ -233,15 +231,6 @@ export const AuthScreen: React.FC = () => {
                   ))}
                 </div>
               </div>
-            </div>
-          </div>
-
-          {/* Hidden on compact mobile shell */}
-          <div className="hidden">
-            <div>
-              <Headphones className="w-5 h-5 text-amber-400" />
-              <Volume2 className="w-5 h-5 text-sky-400" />
-              <Sparkles className="w-5 h-5 text-rose-400" />
             </div>
           </div>
         </section>
@@ -429,24 +418,25 @@ export const AuthScreen: React.FC = () => {
                     </button>
                   </form>
                 ) : mode === 'login' ? (
-                  <form onSubmit={handleLoginSubmit} className="space-y-3.5">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-200 mb-1.5">
-                        البريد الإلكتروني
-                      </label>
-                      <div className="relative">
-                        <Mail className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          type="email"
-                          dir="ltr"
-                          value={email}
-                          onChange={(e) => setEmail(e.target.value)}
-                          placeholder="name@example.com"
-                          required
-                          className="w-full min-h-[46px] rounded-2xl bg-slate-950/90 border border-white/15 pr-10 pl-4 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none transition-colors text-left"
-                        />
+                  <div className="space-y-3.5">
+                    <form onSubmit={handleLoginSubmit} className="space-y-3.5">
+                      <div>
+                        <label className="block text-xs font-bold text-slate-200 mb-1.5">
+                          البريد الإلكتروني
+                        </label>
+                        <div className="relative">
+                          <Mail className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <input
+                            type="email"
+                            dir="ltr"
+                            value={email}
+                            onChange={(e) => setEmail(e.target.value)}
+                            placeholder="name@example.com"
+                            required
+                            className="w-full min-h-[46px] rounded-2xl bg-slate-950/90 border border-white/15 pr-10 pl-4 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none transition-colors text-left"
+                          />
+                        </div>
                       </div>
-                    </div>
 
                     <div>
                       <label className="block text-xs font-bold text-slate-200 mb-1.5">
@@ -461,7 +451,7 @@ export const AuthScreen: React.FC = () => {
                           onChange={(e) => setPassword(e.target.value)}
                           placeholder="••••••••"
                           required
-                          minLength={6}
+                          minLength={3}
                           className="w-full min-h-[46px] rounded-2xl bg-slate-950/90 border border-white/15 pr-10 pl-11 text-sm text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none transition-colors text-left"
                         />
                         <button
@@ -484,6 +474,7 @@ export const AuthScreen: React.FC = () => {
                       <span>{authLoading ? 'جاري تسجيل الدخول...' : 'تسجيل الدخول'}</span>
                     </button>
                   </form>
+                  </div>
                 ) : (
                   <form onSubmit={handleRegisterSubmit} className="space-y-3.5">
                     {/* Account Name */}

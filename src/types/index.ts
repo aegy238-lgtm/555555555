@@ -176,10 +176,37 @@ export interface VipTier {
   coinCostMonthly: number;
   badgeIcon: string;
   frameColor: string;
+  frameUrl?: string;
   entranceName: string;
   entranceIcon: string;
+  entranceVideoUrl?: string;
+  badgeUrl?: string;
   perks: string[];
   chatColor: string;
+  enabled?: boolean;
+}
+
+export type BannerActionTarget =
+  | 'none'
+  | 'leaderboard'
+  | 'vip'
+  | 'cp_center'
+  | 'top_supporters'
+  | 'store'
+  | 'games'
+  | 'wallet'
+  | 'agency';
+
+export interface HeroBannerItem {
+  id: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  imageUrl: string;
+  actionModal: BannerActionTarget;
+  enabled: boolean;
+  order: number;
+  updatedAt?: string;
 }
 
 export interface StoreItem {

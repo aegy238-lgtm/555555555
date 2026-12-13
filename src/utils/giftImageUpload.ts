@@ -66,13 +66,40 @@ export async function processGiftImageFile(
   }
 
   const lowerName = file.name.toLowerCase();
+  const isSvgaFile =
+    lowerName.endsWith('.svga') ||
+    file.type.includes('svga');
+  if (isSvgaFile) {
+    if (file.size <= MAX_RAW_ANIMATED_BYTES) {
+      const rawUrl = await readFileAsDataUrl(file);
+      if (rawUrl && rawUrl.length <= MAX_DATA_URL_CHARS) {
+        const commaIdx = rawUrl.indexOf(',');
+        const normalizedSvgaUrl =
+          commaIdx > 0
+            ? `data:application/x-svga;base64,${rawUrl.slice(commaIdx + 1)}`
+            : rawUrl;
+        return {
+          ok: true,
+          dataUrl: normalizedSvgaUrl,
+          sizeBytes: file.size,
+          formatLabel: 'SVGA',
+        };
+      }
+    }
+    return {
+      ok: false,
+      error:
+        'حجم ملف SVGA كبير للرفع المباشر كبيانات مدمجة (الحد 115KB). الصق رابط ملف الـ SVGA المباشر في خانة الرابط وسيتم تشغيله فوراً.',
+    };
+  }
+
   const isImageMime =
     file.type.startsWith('image/') ||
     /\.(png|jpe?g|webp|gif|apng|svg|avif|bmp)$/i.test(lowerName);
   if (!isImageMime) {
     return {
       ok: false,
-      error: 'يرجى اختيار ملف صورة صالح (PNG أو JPG أو WebP أو GIF أو APNG).',
+      error: 'يرجى اختيار ملف صورة أو SVGA صالح (PNG / JPG / WebP / GIF / APNG / SVGA).',
     };
   }
 

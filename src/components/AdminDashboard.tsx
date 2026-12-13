@@ -39,17 +39,31 @@ import {
   Upload,
   Gamepad2,
   Rocket,
+  Crown,
+  Megaphone,
+  ArrowUp,
+  ArrowDown,
+  Eye,
+  RotateCcw,
 } from 'lucide-react';
 import {
+  BannerActionTarget,
   BettingGameConfig,
   BettingGameEngine,
   GiftCategory,
   GiftItem,
+  HeroBannerItem,
   RocketLevelConfig,
   SoundEffectType,
   StoreItem,
+  VipTier,
 } from '../types';
-import { DEFAULT_ROCKET_LEVELS } from '../data/appDefaults';
+import {
+  CP_EXCLUSIVE_GIFT,
+  CP_EXCLUSIVE_GIFT_ID,
+  DEFAULT_ROCKET_LEVELS,
+  STARTER_DEFAULT_GIFT_ID,
+} from '../data/appDefaults';
 import { processGiftImageFile } from '../utils/giftImageUpload';
 import { FoodWheelAdminPanel } from './foodWheel/FoodWheelAdminPanel';
 import { BettingGameAdminControls } from './games/BettingGameAdminControls';
@@ -73,7 +87,6 @@ import {
   ServerAgoraStatus,
   VoiceServerStatusSnapshot,
 } from '../utils/agoraVoice';
-import { STARTER_DEFAULT_GIFT_ID } from '../data/appDefaults';
 
 function parseOptionalDurationSec(raw: string): number | undefined {
   const trimmed = raw.trim();
@@ -103,6 +116,8 @@ export const AdminDashboard: React.FC = () => {
     rooms,
     roomBackgrounds,
     gifts,
+    vipTiers,
+    heroBanners,
     agencies,
     agents,
     staff,
@@ -120,6 +135,10 @@ export const AdminDashboard: React.FC = () => {
     adminToggleBan,
     adminToggleMute,
     adminSetVipLevel,
+    adminSaveVipTiers,
+    adminResetVipTiers,
+    adminSaveHeroBanners,
+    adminResetHeroBanners,
     adminCloseRoom,
     adminCreateRoomBackground,
     adminDeleteRoomBackground,
@@ -137,6 +156,8 @@ export const AdminDashboard: React.FC = () => {
     adminUpdateAgencyStatus,
     adminZeroUserAccount,
     adminDeleteUserAccount,
+    adminClearAllMessages,
+    adminResetMonthlyCharisma,
     bettingGames,
     adminCreateBettingGame,
     adminUpdateBettingGame,
@@ -161,7 +182,20 @@ export const AdminDashboard: React.FC = () => {
   } = useApp();
 
   const [activeTab, setActiveTab] = useState<
-    'kpi' | 'users' | 'rooms' | 'gifts' | 'store' | 'games' | 'agents' | 'agencies' | 'staff' | 'ledger' | 'agora' | 'server'
+    | 'kpi'
+    | 'users'
+    | 'rooms'
+    | 'gifts'
+    | 'store'
+    | 'vip'
+    | 'banners'
+    | 'games'
+    | 'agents'
+    | 'agencies'
+    | 'staff'
+    | 'ledger'
+    | 'agora'
+    | 'server'
   >('kpi');
 
   // Full Store Management State (Frames, Entrances, Badges, Bubbles)
@@ -261,6 +295,7 @@ export const AdminDashboard: React.FC = () => {
   const [editSoundUrl, setEditSoundUrl] = useState('');
   const [editDurationSec, setEditDurationSec] = useState('');
   const [editPriceInput, setEditPriceInput] = useState('0');
+  const [editCat, setEditCat] = useState<GiftCategory>('luxury');
   const [editIsLucky, setEditIsLucky] = useState(false);
 
   // New Agent Form (ID-based Recharge Agency Assignment)
@@ -330,6 +365,35 @@ export const AdminDashboard: React.FC = () => {
   // Full Admin Grant Search & Account Picker
   const [adminGrantSearch, setAdminGrantSearch] = useState('');
   const [selectedGrantUserId, setSelectedGrantUserId] = useState('');
+
+  // VIP Tiers Management State
+  const [vipDrafts, setVipDrafts] = useState<VipTier[]>(vipTiers);
+  const [selectedVipEditLevel, setSelectedVipEditLevel] = useState<number>(vipTiers[0]?.level || 1);
+  const [vipPreviewStageUrl, setVipPreviewStageUrl] = useState<string | null>(null);
+  const [vipAssignUserQuery, setVipAssignUserQuery] = useState('');
+  const [vipAssignLevel, setVipAssignLevel] = useState<number>(1);
+
+  useEffect(() => {
+    setVipDrafts(vipTiers);
+    if (vipTiers.length > 0 && !vipTiers.some((t) => t.level === selectedVipEditLevel)) {
+      setSelectedVipEditLevel(vipTiers[0].level);
+    }
+  }, [vipTiers]);
+
+  // Hero Banners & Global Announcements Management State
+  const [bannerDrafts, setBannerDrafts] = useState<HeroBannerItem[]>(heroBanners);
+  const [newBannerTitle, setNewBannerTitle] = useState('');
+  const [newBannerSubtitle, setNewBannerSubtitle] = useState('');
+  const [newBannerBadge, setNewBannerBadge] = useState('عرض جديد ✨');
+  const [newBannerImageUrl, setNewBannerImageUrl] = useState('');
+  const [newBannerAction, setNewBannerAction] = useState<BannerActionTarget>('cp_center');
+  const [jackpotGiftName, setJackpotGiftName] = useState('هدية العشاق الملكية CP');
+  const [jackpotWinnerName, setJackpotWinnerName] = useState(currentUser.displayName || 'الإدارة');
+  const [jackpotWinCoins, setJackpotWinCoins] = useState('5000000');
+
+  useEffect(() => {
+    setBannerDrafts(heroBanners);
+  }, [heroBanners]);
 
   // Self-Hosted Voice Server + Optional Agora Live Voice Settings & Hardware Diagnostics
   const [voiceServerSnapshot, setVoiceServerSnapshot] = useState<VoiceServerStatusSnapshot | null>(null);
@@ -590,6 +654,7 @@ export const AdminDashboard: React.FC = () => {
     setEditSoundUrl(g.soundUrl || '');
     setEditDurationSec(typeof g.effectDurationSec === 'number' ? String(g.effectDurationSec) : '');
     setEditPriceInput(String(g.coinPrice ?? 0));
+    setEditCat(g.category || 'luxury');
     setEditIsLucky(Boolean(g.isLucky || g.category === 'lucky'));
     setImageUploadFeedback(null);
   };
@@ -605,7 +670,7 @@ export const AdminDashboard: React.FC = () => {
       effectDurationSec: parseOptionalDurationSec(editDurationSec),
       coinPrice: parsedEditPrice,
       isLucky: editIsLucky,
-      category: editIsLucky ? 'lucky' : editingGift.category === 'lucky' ? 'classic' : editingGift.category,
+      category: editIsLucky ? 'lucky' : editCat === 'lucky' ? 'classic' : editCat,
     });
     sound.stopPreviewAudio();
     setPreviewingAudioTarget(null);
@@ -861,8 +926,10 @@ export const AdminDashboard: React.FC = () => {
 
   const navTabs: { id: typeof activeTab; label: string; icon: React.ReactNode }[] = [
     { id: 'kpi', label: 'الإحصائيات والحظ', icon: <Sliders className="w-4 h-4" /> },
-    { id: 'gifts', label: 'الهدايا و MP4', icon: <Gift className="w-4 h-4" /> },
+    { id: 'gifts', label: 'الهدايا و SVGA/MP4', icon: <Gift className="w-4 h-4" /> },
     { id: 'store', label: 'المتجر والدخوليات والإطارات', icon: <ShoppingBag className="w-4 h-4" /> },
+    { id: 'vip', label: 'إدارة VIP', icon: <Crown className="w-4 h-4" /> },
+    { id: 'banners', label: 'البنرات والإعلانات', icon: <Megaphone className="w-4 h-4" /> },
     { id: 'games', label: 'ألعاب الرهان', icon: <Gamepad2 className="w-4 h-4" /> },
     { id: 'users', label: 'المستخدمون', icon: <Users className="w-4 h-4" /> },
     { id: 'rooms', label: 'الغرف والخلفيات', icon: <Radio className="w-4 h-4" /> },
@@ -875,7 +942,7 @@ export const AdminDashboard: React.FC = () => {
   ];
 
   return (
-    <div className="w-full max-w-7xl mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 overflow-x-hidden pb-16">
+    <div className="w-full max-w-[1440px] mx-auto px-3 sm:px-6 py-4 sm:py-6 space-y-5 overflow-x-clip pb-16">
       {/* Top Banner — Full Mobile Support */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 p-4 sm:p-5 rounded-3xl bg-gradient-to-l from-[#14192c] via-[#101424] to-[#0b0e18] border border-white/10 shadow-xl">
         <div className="flex items-center gap-3 min-w-0">
@@ -890,7 +957,7 @@ export const AdminDashboard: React.FC = () => {
               <span className="text-[11px] font-mono text-amber-300">Super Admin · 360°</span>
             </div>
             <p className="text-xs text-slate-400 mt-0.5 line-clamp-1">
-              إدارة شاملة للمستخدمين، الغرف، رفع هدايا MP4 والصور، ونسبة فوز هدايا الحظ
+              إدارة شاملة للمستخدمين، الغرف، الهدايا SVGA/MP4، المتجر، امتيازات VIP، البنرات والإعلانات
             </p>
           </div>
         </div>
@@ -919,16 +986,16 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
-      {/* Mobile-First 2-col Grid / Desktop Horizontal Admin Nav */}
+      {/* Full Responsive Multi-Row Admin Navigation (All 14 Tabs Fully Visible Without Clipping) */}
       <nav
         aria-label="أقسام لوحة التحكم"
-        className="grid grid-cols-2 sm:grid-cols-4 lg:flex lg:items-center gap-2"
+        className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-7 gap-2"
       >
         {navTabs.map((tab) => (
           <button
             key={tab.id}
             onClick={() => setActiveTab(tab.id)}
-            className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs font-bold flex items-center justify-center lg:justify-start gap-2 transition-all border ${
+            className={`min-h-[44px] px-3 py-2 rounded-2xl text-xs font-bold flex items-center justify-center gap-2 transition-all border ${
               activeTab === tab.id
                 ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-lg shadow-amber-500/15'
                 : 'bg-[#101524] text-slate-300 border-white/8 hover:bg-white/[0.06]'
@@ -1331,12 +1398,61 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
+          {/* Dedicated CP Exclusive SVGA Gift Shortcut */}
+          <div className="p-4 rounded-2xl bg-gradient-to-l from-pink-950/60 via-[#191224] to-[#101524] border border-pink-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-12 h-12 rounded-2xl bg-pink-500/20 border border-pink-400/40 flex items-center justify-center overflow-hidden shrink-0">
+                <SmartMediaView
+                  mode="thumbnail"
+                  url={
+                    gifts.find((g) => g.id === CP_EXCLUSIVE_GIFT_ID)?.imageUrl ||
+                    CP_EXCLUSIVE_GIFT.imageUrl
+                  }
+                  alt="هدية CP"
+                  className="w-10 h-10 object-contain"
+                  fallback={<span className="text-2xl">💑</span>}
+                />
+              </div>
+              <div className="text-xs space-y-0.5">
+                <div className="font-black text-pink-200">تخصيص هدية السي بي الملكية (CP SVGA)</div>
+                <div className="text-[11px] text-slate-300 font-mono truncate max-w-[260px] sm:max-w-md" dir="ltr">
+                  {gifts.find((g) => g.id === CP_EXCLUSIVE_GIFT_ID)?.videoUrl ||
+                    CP_EXCLUSIVE_GIFT.videoUrl}
+                </div>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const existingCp = gifts.find((g) => g.id === CP_EXCLUSIVE_GIFT_ID);
+                if (existingCp) {
+                  openEditGiftModal(existingCp);
+                } else {
+                  setNewGiftName(CP_EXCLUSIVE_GIFT.nameAr);
+                  setNewGiftPriceInput(String(CP_EXCLUSIVE_GIFT.coinPrice));
+                  setNewGiftDiamondsInput(String(CP_EXCLUSIVE_GIFT.diamondReward));
+                  setNewGiftIcon('💑');
+                  setNewGiftCat('cp');
+                  setNewGiftImageUrl(CP_EXCLUSIVE_GIFT.imageUrl || '');
+                  setNewGiftVideoUrl(CP_EXCLUSIVE_GIFT.videoUrl || '');
+                  setNewGiftDurationSec(String(CP_EXCLUSIVE_GIFT.effectDurationSec || 8));
+                  showAdminNotice('تم تعبئة بيانات هدية CP الملكية (SVGA) في النموذج — اضغط إضافة لحفظها.');
+                }
+              }}
+              className="min-h-[38px] px-4 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 hover:opacity-95 text-white font-black text-xs shrink-0"
+            >
+              {gifts.some((g) => g.id === CP_EXCLUSIVE_GIFT_ID)
+                ? 'تخصيص وتعديل هدية CP'
+                : 'استعادة / إضافة هدية CP'}
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-            {/* Create Gift Form with Image URL + MP4 Video URL */}
+            {/* Create Gift Form with Image URL + SVGA/MP4 Video URL */}
             <div className="lg:col-span-5 bg-[#101524] border border-white/10 rounded-3xl p-4 sm:p-5 shadow-xl space-y-4">
               <h3 className="font-bold text-sm text-white flex items-center gap-2">
                 <Plus className="w-4 h-4 text-amber-400" />
-                <span>إضافة هدية جديدة (جميع الصيغ + صوت مخصص)</span>
+                <span>إضافة هدية جديدة (SVGA / MP4 / صور + صوت مخصص)</span>
               </h3>
 
               <form onSubmit={handleCreateGift} className="space-y-3 text-xs">
@@ -1352,7 +1468,7 @@ export const AdminDashboard: React.FC = () => {
                   />
                 </div>
 
-                {/* Any Image / GIF / WebP / PNG URL + Direct Device Upload (Works for Lucky Gifts & All Gifts) */}
+                {/* Any Image / SVGA / GIF / WebP / PNG URL + Direct Device Upload */}
                 <div className="space-y-1.5">
                   <label className="flex items-center justify-between text-slate-300 font-semibold">
                     <span className="flex items-center gap-1.5">
@@ -1360,7 +1476,7 @@ export const AdminDashboard: React.FC = () => {
                       <span>
                         {newGiftIsLucky || newGiftCat === 'lucky'
                           ? 'صورة هدية الحظ (رفع من الجهاز أو رابط مباشر):'
-                          : 'صورة الهدية (رفع من الجهاز أو رابط PNG / GIF / WebP / APNG):'}
+                          : 'ملف / صورة الهدية (SVGA / PNG / GIF / WebP / APNG):'}
                       </span>
                     </span>
                     {newGiftImageUrl.trim() && (
@@ -1375,26 +1491,26 @@ export const AdminDashboard: React.FC = () => {
                     <label className="min-h-[42px] px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors">
                       <Upload className="w-3.5 h-3.5" />
                       <span>
-                        {uploadingImageTarget === 'new' ? 'جاري الرفع...' : 'رفع صورة'}
+                        {uploadingImageTarget === 'new' ? 'جاري الرفع...' : 'رفع صورة / SVGA'}
                       </span>
                       <input
                         type="file"
-                        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,.apng"
+                        accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,.apng,.svga,application/x-svga"
                         onChange={(e) => void handleGiftImageFileSelect(e, 'new')}
                         className="hidden"
                       />
                     </label>
                     <input
                       type="text"
-                      value={newGiftImageUrl.startsWith('data:image/') ? '' : newGiftImageUrl}
+                      value={newGiftImageUrl.startsWith('data:') ? '' : newGiftImageUrl}
                       onChange={(e) => {
                         setImageUploadFeedback(null);
                         setNewGiftImageUrl(e.target.value);
                       }}
                       placeholder={
-                        newGiftImageUrl.startsWith('data:image/')
-                          ? 'تم رفع صورة من الجهاز ✓ (أو الصق رابطاً بديلاً)'
-                          : 'https://example.com/gift.png أو .apng أو .gif'
+                        newGiftImageUrl.startsWith('data:')
+                          ? 'تم رفع الملف من الجهاز ✓ (أو الصق رابطاً بديلاً)'
+                          : 'https://files.catbox.moe/....svga أو .png أو .gif'
                       }
                       dir="ltr"
                       className="flex-1 min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left focus:outline-none focus:border-sky-400"
@@ -1426,12 +1542,12 @@ export const AdminDashboard: React.FC = () => {
                   )}
                 </div>
 
-                {/* Animation / Video URL Input (MP4, WebM, APNG, GIF, WebP, or Direct CDN URL) */}
+                {/* Animation / SVGA / Video URL Input */}
                 <div>
                   <label className="flex items-center justify-between text-slate-300 mb-1 font-semibold">
                     <span className="flex items-center gap-1.5">
                       <Video className="w-3.5 h-3.5 text-rose-400" />
-                      <span>رابط حركة الهدية (VAP / MP4 شفاف تلقائياً / WebM / APNG / GIF / WebP):</span>
+                      <span>رابط حركة الهدية (SVGA / VAP / MP4 / WebM / APNG / GIF):</span>
                     </span>
                     {newGiftVideoUrl.trim() && (
                       <span className="font-mono text-[10px] text-rose-300">
@@ -1445,7 +1561,7 @@ export const AdminDashboard: React.FC = () => {
                     type="text"
                     value={newGiftVideoUrl}
                     onChange={(e) => setNewGiftVideoUrl(e.target.value)}
-                    placeholder="https://example.com/gift-vap.mp4 أو .vap أو .apng أو .gif (يزيل الخلفية البيضاء تلقائياً)"
+                    placeholder="https://files.catbox.moe/....svga أو .mp4 أو .vap أو .apng"
                     dir="ltr"
                     className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-rose-300 font-mono text-left focus:outline-none focus:border-rose-400"
                   />
@@ -1550,6 +1666,7 @@ export const AdminDashboard: React.FC = () => {
                       className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white focus:outline-none focus:border-amber-400"
                     >
                       <option value="luxury">فاخرة 🏎️</option>
+                      <option value="cp">هدايا السي بي CP 💑</option>
                       <option value="lucky">هدايا الحظ 🍭</option>
                       <option value="classic">كلاسيكية 🌹</option>
                       <option value="romantic">رومانسية 💖</option>
@@ -1899,7 +2016,7 @@ export const AdminDashboard: React.FC = () => {
                     </span>
                     <input
                       type="file"
-                      accept="image/*"
+                      accept="image/*,.svga,application/x-svga"
                       multiple={newStoreType === 'badge'}
                       className="hidden"
                       onChange={(e) => void handleStoreImageFileSelect(e, 'new')}
@@ -1910,7 +2027,7 @@ export const AdminDashboard: React.FC = () => {
                     dir="ltr"
                     value={newStorePreviewUrl}
                     onChange={(e) => setNewStorePreviewUrl(e.target.value)}
-                    placeholder="أو الصق رابط مباشر: https://example.com/item.png أو .gif أو .webp"
+                    placeholder="أو الصق رابط مباشر: https://files.catbox.moe/....svga أو .png أو .gif أو .webp"
                     className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left focus:outline-none focus:border-sky-400"
                   />
                   {storeImageFeedback?.target === 'new' && (
@@ -1930,7 +2047,7 @@ export const AdminDashboard: React.FC = () => {
                       <label className="block text-slate-300 mb-1 font-semibold flex items-center justify-between gap-1.5">
                         <span className="flex items-center gap-1.5">
                           <Video className="w-3.5 h-3.5 text-purple-400" />
-                          <span>رابط حركة الدخولية (VAP / MP4 شفاف تلقائياً / WebM / APNG / GIF / WebP):</span>
+                          <span>رابط حركة الدخولية (SVGA / VAP / MP4 / WebM / APNG / GIF):</span>
                         </span>
                         {newStoreType === 'entrance' && (
                           <span className="font-mono text-[10px] text-purple-300">
@@ -1947,7 +2064,7 @@ export const AdminDashboard: React.FC = () => {
                         dir="ltr"
                         value={newStoreVideoUrl}
                         onChange={(e) => setNewStoreVideoUrl(e.target.value)}
-                        placeholder="https://example.com/entrance-vap.mp4 أو .vap أو .apng أو .gif"
+                        placeholder="https://files.catbox.moe/....svga أو .mp4 أو .vap أو .apng"
                         className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-purple-300 font-mono text-left focus:outline-none focus:border-purple-400"
                       />
                     </div>
@@ -1992,11 +2109,12 @@ export const AdminDashboard: React.FC = () => {
                       className="w-16 h-16 rounded-full object-cover"
                     />
                     {newStorePreviewUrl.trim() ? (
-                      <img
-                        src={newStorePreviewUrl.trim()}
+                      <SmartMediaView
+                        mode="thumbnail"
+                        url={newStorePreviewUrl.trim()}
                         alt="الإطار"
-                        referrerPolicy="no-referrer"
                         className="pointer-events-none absolute -inset-1 w-[calc(100%+8px)] h-[calc(100%+8px)] object-contain z-20"
+                        fallback={null}
                       />
                     ) : (
                       <span className="text-xs text-slate-400 mr-3">معاينة الإطار</span>
@@ -2004,11 +2122,12 @@ export const AdminDashboard: React.FC = () => {
                   </div>
                 ) : newStoreType === 'entrance' && (newStorePreviewUrl.trim() || newStoreVideoUrl.trim()) ? (
                   newStorePreviewUrl.trim() ? (
-                    <img
-                      src={newStorePreviewUrl.trim()}
+                    <SmartMediaView
+                      mode="thumbnail"
+                      url={newStorePreviewUrl.trim()}
                       alt="غلاف الدخولية"
-                      referrerPolicy="no-referrer"
                       className="w-full max-h-36 rounded-xl object-cover"
+                      fallback={<span className="text-3xl">{newStoreIcon}</span>}
                     />
                   ) : (
                     <SmartMediaView
@@ -2155,11 +2274,12 @@ export const AdminDashboard: React.FC = () => {
                                   className="w-14 h-14 rounded-full object-cover"
                                 />
                                 {draft.previewUrl.trim() ? (
-                                  <img
-                                    src={draft.previewUrl.trim()}
+                                  <SmartMediaView
+                                    mode="thumbnail"
+                                    url={draft.previewUrl.trim()}
                                     alt={draft.nameAr}
-                                    referrerPolicy="no-referrer"
                                     className="pointer-events-none absolute -inset-1.5 w-[calc(100%+12px)] h-[calc(100%+12px)] object-contain z-20"
+                                    fallback={<span className="absolute -top-2 -left-1 text-2xl">{item.icon}</span>}
                                   />
                                 ) : (
                                   <span className="absolute -top-2 -left-1 text-2xl">{item.icon}</span>
@@ -2167,11 +2287,12 @@ export const AdminDashboard: React.FC = () => {
                               </div>
                             ) : item.type === 'entrance' && (draft.previewUrl.trim() || draft.videoUrl.trim()) ? (
                               draft.previewUrl.trim() ? (
-                                <img
-                                  src={draft.previewUrl.trim()}
+                                <SmartMediaView
+                                  mode="thumbnail"
+                                  url={draft.previewUrl.trim()}
                                   alt={draft.nameAr}
-                                  referrerPolicy="no-referrer"
                                   className="w-full h-28 rounded-lg object-cover"
+                                  fallback={<span className="text-4xl">{item.icon}</span>}
                                 />
                               ) : (
                                 <SmartMediaView
@@ -2220,7 +2341,7 @@ export const AdminDashboard: React.FC = () => {
                                 <span>{uploadingStoreImageTarget === item.id ? '...' : 'رفع'}</span>
                                 <input
                                   type="file"
-                                  accept="image/*"
+                                  accept="image/*,.svga,application/x-svga"
                                   className="hidden"
                                   onChange={(e) => void handleStoreImageFileSelect(e, item)}
                                 />
@@ -2233,7 +2354,7 @@ export const AdminDashboard: React.FC = () => {
                                   dir="ltr"
                                   value={draft.videoUrl}
                                   onChange={(e) => setStoreField(item, { videoUrl: e.target.value })}
-                                  placeholder="رابط الدخولية (MP4 / WebM / GIF / WebP)"
+                                  placeholder="رابط الدخولية (SVGA / MP4 / WebM / GIF / WebP)"
                                   className="w-full min-h-[36px] bg-slate-900 border border-white/10 rounded-xl px-2.5 text-purple-300 font-mono text-left text-[11px] focus:outline-none focus:border-purple-400"
                                 />
                                 <div className="flex items-center justify-between gap-2 bg-slate-900 border border-white/10 rounded-xl px-2.5 min-h-[34px]">
@@ -3933,6 +4054,49 @@ export const AdminDashboard: React.FC = () => {
                 </div>
               )}
             </div>
+
+            {/* Admin Cleanup / Reset Actions */}
+            <div className="rounded-3xl bg-[#141518] border border-rose-500/30 p-5 space-y-4 shadow-xl">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center font-black">
+                  <Trash2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-black text-white">إجراءات الحذف والتصفير الشامل</h3>
+                  <p className="text-xs text-zinc-400">تصفير رسائل التطبيق وترتيب الكاريزما الشهري فوراً</p>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm('هل أنت متأكد من حذف وتصفير جميع رسائل التطبيق؟')) {
+                      adminClearAllMessages();
+                      showAdminNotice('تم حذف جميع الرسائل وتصفيرها بنجاح.');
+                    }
+                  }}
+                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 font-black text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <Trash2 className="w-4 h-4 text-rose-400" />
+                  <span>حذف وتصفير جميع رسائل التطبيق</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (window.confirm('هل أنت متأكد من تصفير ترتيب الكاريزما الشهري وأرباح الماس؟')) {
+                      adminResetMonthlyCharisma();
+                      showAdminNotice('تم تصفير ترتيب الكاريزما الشهري بنجاح.');
+                    }
+                  }}
+                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-black text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <RefreshCw className="w-4 h-4 text-amber-400" />
+                  <span>تصفير ترتيب الكاريزما الشهري</span>
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* Clean Single Admin Email + Password Account Card */}
@@ -4603,6 +4767,904 @@ export const AdminDashboard: React.FC = () => {
         );
       })()}
 
+      {/* TAB: VIP MANAGEMENT (Levels 1..20, Cost, Custom SVGA/PNG Frame & Entrance, Perks, User VIP Assignment) */}
+      {activeTab === 'vip' && (() => {
+        const sortedDrafts = [...vipDrafts].sort((a, b) => a.level - b.level);
+        const activeVip =
+          sortedDrafts.find((t) => t.level === selectedVipEditLevel) || sortedDrafts[0];
+
+        const updateVipDraftField = (level: number, patch: Partial<VipTier>) => {
+          setVipDrafts((prev) =>
+            prev.map((t) => (t.level === level ? { ...t, ...patch } : t))
+          );
+        };
+
+        const handleAddVipLevel = () => {
+          const maxLevel = sortedDrafts.reduce((mx, t) => Math.max(mx, t.level), 0);
+          if (maxLevel >= 20) {
+            showAdminNotice('الحد الأقصى لمستويات الـ VIP هو 20 مستوى.');
+            return;
+          }
+          const nextLvl = maxLevel + 1;
+          const newTier: VipTier = {
+            level: nextLvl,
+            nameAr: `VIP ${nextLvl} الأسطوري`,
+            nameEn: `Legendary VIP ${nextLvl}`,
+            coinCostMonthly: Math.max(10000, (sortedDrafts[sortedDrafts.length - 1]?.coinCostMonthly || 500000) * 2),
+            badgeIcon: '👑',
+            frameColor: '#f59e0b',
+            entranceName: `دخولية VIP ${nextLvl} الملكية`,
+            entranceIcon: '🐉',
+            perks: ['شارة ملكية مميزة', 'دخولية خاصة بالغرف', 'حماية من الطرد والكتم'],
+            chatColor: '#fde68a',
+            enabled: true,
+          };
+          setVipDrafts((prev) => [...prev, newTier]);
+          setSelectedVipEditLevel(nextLvl);
+        };
+
+        const matchedVipUsers = users.filter((u) => {
+          const q = vipAssignUserQuery.trim().toLowerCase();
+          if (!q) return true;
+          return (
+            u.displayName.toLowerCase().includes(q) ||
+            u.userCode.toLowerCase().includes(q)
+          );
+        }).slice(0, 6);
+
+        return (
+          <div className="space-y-5">
+            {vipPreviewStageUrl && (
+              <div className="fixed inset-0 z-[120] bg-black/75 backdrop-blur-sm flex items-center justify-center">
+                <SmartMediaView
+                  mode="stage"
+                  url={vipPreviewStageUrl}
+                  muted={false}
+                  loop={false}
+                  onEnded={() => setVipPreviewStageUrl(null)}
+                />
+                <button
+                  type="button"
+                  onClick={() => setVipPreviewStageUrl(null)}
+                  className="fixed top-6 left-6 z-[130] px-4 py-2 rounded-full bg-black/85 border border-amber-400/40 text-amber-200 text-xs font-black flex items-center gap-1.5"
+                >
+                  <X className="w-4 h-4" />
+                  <span>إغلاق المعاينة</span>
+                </button>
+              </div>
+            )}
+
+            <div className="p-4 sm:p-5 rounded-3xl bg-[#101524] border border-amber-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-400 to-yellow-600 text-slate-950 flex items-center justify-center shrink-0">
+                  <Crown className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-white">
+                    إدارة مستويات وامتيازات الـ VIP ({sortedDrafts.length} مستوى)
+                  </h2>
+                  <p className="text-[11px] text-slate-400">
+                    عدّل الأسعار، الألقاب، الإطارات وروابط الدخوليات (SVGA / MP4 / GIF / PNG) والمزايا الخاصة بكل مستوى
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleAddVipLevel}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/10 text-amber-300 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  <span>إضافة مستوى جديد</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    adminResetVipTiers();
+                    showAdminNotice('تم استعادة مستويات الـ VIP الافتراضية.');
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-white/8 hover:bg-rose-500/20 border border-white/10 text-slate-200 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>استعادة الافتراضي</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    adminSaveVipTiers(sortedDrafts);
+                    showAdminNotice('تم حفظ ونشر جميع إعدادات الـ VIP بنجاح!');
+                  }}
+                  className="min-h-[38px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black"
+                >
+                  حفظ ونشر كل مستويات VIP
+                </button>
+              </div>
+            </div>
+
+            {/* VIP Tier Selector Strip */}
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {sortedDrafts.map((tier) => (
+                <button
+                  key={tier.level}
+                  type="button"
+                  onClick={() => setSelectedVipEditLevel(tier.level)}
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-2xl text-xs font-black whitespace-nowrap flex items-center gap-1.5 border transition-all shrink-0 ${
+                    selectedVipEditLevel === tier.level
+                      ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-lg'
+                      : tier.enabled === false
+                      ? 'bg-slate-900/50 text-slate-500 border-white/5 opacity-70'
+                      : 'bg-[#101524] text-slate-200 border-white/10 hover:bg-white/10'
+                  }`}
+                >
+                  <span>{tier.badgeIcon}</span>
+                  <span>VIP {tier.level}</span>
+                </button>
+              ))}
+            </div>
+
+            {activeVip && (
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                {/* Editor Form */}
+                <div className="lg:col-span-8 bg-[#101524] border border-white/10 rounded-3xl p-4 sm:p-5 space-y-4 text-xs">
+                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                    <div className="font-black text-sm text-amber-300">
+                      تعديل بيانات VIP {activeVip.level} — {activeVip.nameAr}
+                    </div>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <span className="text-slate-300 font-bold">مفعل في المركز</span>
+                      <input
+                        type="checkbox"
+                        checked={activeVip.enabled !== false}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, { enabled: e.target.checked })
+                        }
+                        className="w-4 h-4 accent-amber-400"
+                      />
+                    </label>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">الاسم بالعربية:</label>
+                      <input
+                        type="text"
+                        value={activeVip.nameAr}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, { nameAr: e.target.value })
+                        }
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">الاسم بالإنجليزية:</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={activeVip.nameEn}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, { nameEn: e.target.value })
+                        }
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-slate-200 font-mono text-left"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">التكلفة الشهرية (كوينز):</label>
+                      <input
+                        type="text"
+                        inputMode="numeric"
+                        dir="ltr"
+                        value={String(activeVip.coinCostMonthly)}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, {
+                            coinCostMonthly: parseFreeNonNegativeNumber(e.target.value),
+                          })
+                        }
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-amber-300 font-mono font-bold text-left"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">أيقونة الشارة:</label>
+                      <input
+                        type="text"
+                        value={activeVip.badgeIcon}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, { badgeIcon: e.target.value })
+                        }
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-center text-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">لون الإطار:</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={activeVip.frameColor}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, { frameColor: e.target.value })
+                        }
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-amber-200 font-mono text-left"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">أيقونة الدخولية:</label>
+                      <input
+                        type="text"
+                        value={activeVip.entranceIcon}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, { entranceIcon: e.target.value })
+                        }
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-center text-lg"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">لون خط الشات:</label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={activeVip.chatColor}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, { chatColor: e.target.value })
+                        }
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-cyan-200 font-mono text-left"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">اسم الدخولية:</label>
+                      <input
+                        type="text"
+                        value={activeVip.entranceName}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, { entranceName: e.target.value })
+                        }
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">
+                        رابط شارة مخصصة (PNG / GIF / SVGA):
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={activeVip.badgeUrl || ''}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, { badgeUrl: e.target.value || undefined })
+                        }
+                        placeholder="اختياري: رابط الشارة..."
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">
+                        رابط إطار VIP مخصص (SVGA / PNG / GIF / WebP):
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={activeVip.frameUrl || ''}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, { frameUrl: e.target.value || undefined })
+                        }
+                        placeholder="https://example.com/vip-frame.svga"
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-amber-300 font-mono text-left"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">
+                        رابط دخولية VIP (SVGA / MP4 / VAP / APNG / GIF):
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={activeVip.entranceVideoUrl || ''}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, {
+                            entranceVideoUrl: e.target.value || undefined,
+                          })
+                        }
+                        placeholder="https://files.catbox.moe/....svga"
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-rose-300 font-mono text-left"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-300 mb-1 font-semibold">
+                      المميزات الخاصة (كل ميزة في سطر منفصل):
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={(activeVip.perks || []).join('\n')}
+                      onChange={(e) =>
+                        updateVipDraftField(activeVip.level, {
+                          perks: e.target.value
+                            .split('\n')
+                            .map((s) => s.trim())
+                            .filter(Boolean),
+                        })
+                      }
+                      className="w-full bg-slate-950 border border-white/12 rounded-xl p-3 text-slate-100 leading-relaxed"
+                    />
+                  </div>
+                </div>
+
+                {/* Live Preview + Quick VIP Assignment */}
+                <div className="lg:col-span-4 space-y-4">
+                  <div className="p-4 rounded-3xl bg-[#101524] border border-amber-400/25 space-y-3 text-center">
+                    <div className="text-xs font-black text-amber-300">معاينة حية لمظهر VIP {activeVip.level}</div>
+                    <div className="relative w-28 h-28 mx-auto flex items-center justify-center">
+                      <div
+                        className="w-20 h-20 rounded-full p-1 flex items-center justify-center shadow-lg"
+                        style={{ backgroundColor: activeVip.frameColor || '#f59e0b' }}
+                      >
+                        <img
+                          src={currentUser.avatar}
+                          alt=""
+                          className="w-full h-full rounded-full object-cover"
+                        />
+                      </div>
+                      {activeVip.frameUrl && (
+                        <SmartMediaView
+                          mode="thumbnail"
+                          url={activeVip.frameUrl}
+                          alt={activeVip.nameAr}
+                          className="pointer-events-none absolute inset-0 w-full h-full object-contain z-20"
+                          fallback={null}
+                        />
+                      )}
+                      <span className="absolute -bottom-1 z-30 px-2.5 py-0.5 rounded-full bg-amber-400 text-slate-950 text-[10px] font-black">
+                        {activeVip.badgeIcon} VIP {activeVip.level}
+                      </span>
+                    </div>
+                    <div className="text-sm font-black text-white">{activeVip.nameAr}</div>
+                    <div className="text-xs text-amber-300 font-mono">
+                      {activeVip.coinCostMonthly.toLocaleString()} كوينز / شهرياً
+                    </div>
+                    {activeVip.entranceVideoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setVipPreviewStageUrl(activeVip.entranceVideoUrl || null)}
+                        className="w-full min-h-[38px] rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-200 text-xs font-bold flex items-center justify-center gap-1.5"
+                      >
+                        <Play className="w-3.5 h-3.5" />
+                        <span>معاينة دخولية VIP بالكامل</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Quick Assign User VIP Level */}
+                  <div className="p-4 rounded-3xl bg-[#101524] border border-white/10 space-y-3 text-xs">
+                    <div className="font-black text-white">تعيين مستوى VIP لحساب مستخدم</div>
+                    <input
+                      type="text"
+                      value={vipAssignUserQuery}
+                      onChange={(e) => setVipAssignUserQuery(e.target.value)}
+                      placeholder="ابحث بالاسم أو ID..."
+                      className="w-full min-h-[38px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white"
+                    />
+                    <div className="flex items-center gap-2">
+                      <span className="text-slate-400 shrink-0">الرتبة:</span>
+                      <select
+                        value={vipAssignLevel}
+                        onChange={(e) => setVipAssignLevel(Number(e.target.value))}
+                        className="flex-1 min-h-[36px] bg-slate-950 border border-white/12 rounded-xl px-2.5 text-amber-300 font-bold"
+                      >
+                        <option value={0}>VIP 0 (إلغاء)</option>
+                        {sortedDrafts.map((t) => (
+                          <option key={t.level} value={t.level}>
+                            VIP {t.level} — {t.nameAr}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    <div className="space-y-1.5 max-h-48 overflow-y-auto">
+                      {matchedVipUsers.map((u) => (
+                        <div
+                          key={u.id}
+                          className="p-2 rounded-xl bg-slate-950 border border-white/8 flex items-center justify-between gap-2"
+                        >
+                          <div className="min-w-0">
+                            <div className="font-bold text-white truncate">{u.displayName}</div>
+                            <div className="text-[10px] text-slate-400 font-mono">
+                              ID: {u.userCode} · VIP {u.vipLevel}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              adminSetVipLevel(u.id, vipAssignLevel);
+                              showAdminNotice(
+                                `تم تحديث رتبة (${u.displayName}) إلى VIP ${vipAssignLevel} فوراً.`
+                              );
+                            }}
+                            className="px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[11px] shrink-0"
+                          >
+                            منح
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
+      {/* TAB: BANNERS & ANNOUNCEMENTS MANAGEMENT */}
+      {activeTab === 'banners' && (() => {
+        const sortedBanners = [...bannerDrafts].sort((a, b) => a.order - b.order);
+
+        const moveBanner = (idx: number, dir: -1 | 1) => {
+          const targetIdx = idx + dir;
+          if (targetIdx < 0 || targetIdx >= sortedBanners.length) return;
+          const copy = [...sortedBanners];
+          const [moved] = copy.splice(idx, 1);
+          copy.splice(targetIdx, 0, moved);
+          setBannerDrafts(copy.map((b, i) => ({ ...b, order: i + 1 })));
+        };
+
+        const handleAddBanner = (e: React.FormEvent) => {
+          e.preventDefault();
+          if (!newBannerTitle.trim()) return;
+          const newItem: HeroBannerItem = {
+            id: `banner_${Date.now()}`,
+            title: newBannerTitle.trim(),
+            subtitle: newBannerSubtitle.trim() || 'اضغط الآن للاستكشاف',
+            badge: newBannerBadge.trim() || 'مميز ✨',
+            imageUrl: newBannerImageUrl.trim() || '/assets/hawa/hero_banner_1.jpg',
+            actionModal: newBannerAction,
+            enabled: true,
+            order: sortedBanners.length + 1,
+            updatedAt: new Date().toISOString(),
+          };
+          const next = [...sortedBanners, newItem];
+          setBannerDrafts(next);
+          adminSaveHeroBanners(next);
+          setNewBannerTitle('');
+          setNewBannerSubtitle('');
+          setNewBannerImageUrl('');
+          showAdminNotice(`تمت إضافة البنر (${newItem.title}) ونشره في الصفحة الرئيسية.`);
+        };
+
+        const handleBannerImageUpload = async (
+          e: React.ChangeEvent<HTMLInputElement>,
+          targetId: 'new' | string
+        ) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          const res = await processGiftImageFile(file, { maxDim: 960 });
+          if (res.ok && res.dataUrl) {
+            if (targetId === 'new') {
+              setNewBannerImageUrl(res.dataUrl);
+            } else {
+              setBannerDrafts((prev) =>
+                prev.map((b) => (b.id === targetId ? { ...b, imageUrl: res.dataUrl! } : b))
+              );
+            }
+            showAdminNotice('تم رفع صورة/ملف البنر بنجاح!');
+          } else {
+            showAdminNotice(res.error || 'تعذر قراءة ملف البنر.');
+          }
+        };
+
+        const actionTargetOptions: { value: BannerActionTarget; label: string }[] = [
+          { value: 'none', label: 'بدون إجراء عند الضغط' },
+          { value: 'leaderboard', label: 'قائمة المتصدرين والترتيب' },
+          { value: 'vip', label: 'مركز VIP الملكي' },
+          { value: 'cp_center', label: 'مركز السي بي CP' },
+          { value: 'top_supporters', label: 'كبار الداعمين' },
+          { value: 'store', label: 'المتجر الملكي' },
+          { value: 'games', label: 'مركز الألعاب' },
+          { value: 'wallet', label: 'المحفظة والشحن' },
+          { value: 'agency', label: 'الوكالات' },
+        ];
+
+        return (
+          <div className="space-y-5">
+            {/* Top Bar */}
+            <div className="p-4 sm:p-5 rounded-3xl bg-[#101524] border border-cyan-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-cyan-400 to-indigo-500 text-slate-950 flex items-center justify-center shrink-0">
+                  <Megaphone className="w-6 h-6" />
+                </div>
+                <div>
+                  <h2 className="text-sm sm:text-base font-black text-white">
+                    إدارة البنرات والإعلانات الرئيسية ({sortedBanners.length} بنر)
+                  </h2>
+                  <p className="text-[11px] text-slate-400">
+                    التحكم الكامل ببنرات الشاشة الرئيسية (صور / GIF / MP4 / SVGA)، الترتيب، وجهة الضغط، وبث البنر الطائر بالغرف
+                  </p>
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    adminResetHeroBanners();
+                    showAdminNotice('تمت استعادة البنرات الإعلانية الافتراضية.');
+                  }}
+                  className="min-h-[38px] px-3.5 rounded-xl bg-white/8 hover:bg-rose-500/20 border border-white/10 text-slate-200 text-xs font-bold flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>استعادة الافتراضي</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    adminSaveHeroBanners(sortedBanners);
+                    showAdminNotice('تم حفظ ونشر جميع البنرات في التطبيق بنجاح.');
+                  }}
+                  className="min-h-[38px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black"
+                >
+                  حفظ ونشر البنرات
+                </button>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+              {/* Left: Create New Banner + Global Broadcast Banner */}
+              <div className="lg:col-span-5 space-y-5">
+                <form
+                  onSubmit={handleAddBanner}
+                  className="bg-[#101524] border border-white/10 rounded-3xl p-4 sm:p-5 space-y-3 text-xs"
+                >
+                  <h3 className="font-bold text-sm text-white flex items-center gap-2">
+                    <Plus className="w-4 h-4 text-cyan-400" />
+                    <span>إضافة بنر إعلاني جديد</span>
+                  </h3>
+
+                  <div>
+                    <label className="block text-slate-300 mb-1 font-semibold">عنوان البنر:</label>
+                    <input
+                      type="text"
+                      required
+                      value={newBannerTitle}
+                      onChange={(e) => setNewBannerTitle(e.target.value)}
+                      placeholder="مثال: بطولة الـ CP الأسبوعية 💑"
+                      className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-slate-300 mb-1 font-semibold">النص الفرعي:</label>
+                    <input
+                      type="text"
+                      value={newBannerSubtitle}
+                      onChange={(e) => setNewBannerSubtitle(e.target.value)}
+                      placeholder="وصف قصير يظهر أسفل العنوان..."
+                      className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-slate-200"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">الوسم العلوي:</label>
+                      <input
+                        type="text"
+                        value={newBannerBadge}
+                        onChange={(e) => setNewBannerBadge(e.target.value)}
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-amber-300 font-bold"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-slate-300 mb-1 font-semibold">وجهة الضغط:</label>
+                      <select
+                        value={newBannerAction}
+                        onChange={(e) => setNewBannerAction(e.target.value as BannerActionTarget)}
+                        className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-2.5 text-white"
+                      >
+                        {actionTargetOptions.map((opt) => (
+                          <option key={opt.value} value={opt.value}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <label className="block text-slate-300 font-semibold">
+                      صورة / حركة البنر (رفع من الجهاز أو رابط PNG / GIF / MP4 / SVGA):
+                    </label>
+                    <div className="flex items-center gap-2">
+                      <label className="min-h-[40px] px-3 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-bold flex items-center gap-1.5 cursor-pointer shrink-0">
+                        <Upload className="w-3.5 h-3.5" />
+                        <span>رفع</span>
+                        <input
+                          type="file"
+                          accept="image/*,.svga,application/x-svga"
+                          className="hidden"
+                          onChange={(e) => void handleBannerImageUpload(e, 'new')}
+                        />
+                      </label>
+                      <input
+                        type="text"
+                        dir="ltr"
+                        value={newBannerImageUrl.startsWith('data:') ? '' : newBannerImageUrl}
+                        onChange={(e) => setNewBannerImageUrl(e.target.value)}
+                        placeholder={
+                          newBannerImageUrl.startsWith('data:')
+                            ? 'تم رفع ملف البنر ✓'
+                            : 'https://example.com/banner.jpg أو .svga'
+                        }
+                        className="flex-1 min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-cyan-300 font-mono text-left"
+                      />
+                    </div>
+                  </div>
+
+                  {newBannerImageUrl.trim() && (
+                    <div className="rounded-2xl overflow-hidden border border-white/10 aspect-[16/7] bg-slate-950">
+                      <SmartMediaView
+                        mode="thumbnail"
+                        url={newBannerImageUrl.trim()}
+                        alt="معاينة البنر"
+                        className="w-full h-full object-cover"
+                        fallback={null}
+                      />
+                    </div>
+                  )}
+
+                  <button
+                    type="submit"
+                    className="w-full min-h-[42px] rounded-xl bg-cyan-400 hover:bg-cyan-300 text-slate-950 font-black"
+                  >
+                    إضافة ونشر البنر الآن
+                  </button>
+                </form>
+
+                {/* Instant Global Room Broadcast Banner */}
+                <div className="bg-[#101524] border border-amber-400/25 rounded-3xl p-4 sm:p-5 space-y-3 text-xs">
+                  <div className="font-black text-sm text-amber-300 flex items-center gap-2">
+                    <Sparkles className="w-4 h-4" />
+                    <span>بث إعلان / جاكبوت فوري لجميع الغرف</span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <input
+                      type="text"
+                      value={jackpotWinnerName}
+                      onChange={(e) => setJackpotWinnerName(e.target.value)}
+                      placeholder="اسم المعلن أو الفائز"
+                      className="min-h-[38px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white"
+                    />
+                    <input
+                      type="text"
+                      value={jackpotGiftName}
+                      onChange={(e) => setJackpotGiftName(e.target.value)}
+                      placeholder="نص / اسم الحدث"
+                      className="min-h-[38px] bg-slate-950 border border-white/12 rounded-xl px-3 text-amber-200"
+                    />
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <input
+                      type="text"
+                      dir="ltr"
+                      inputMode="numeric"
+                      value={jackpotWinCoins}
+                      onChange={(e) => setJackpotWinCoins(sanitizeDigitsOnly(e.target.value))}
+                      placeholder="القيمة بالعملات"
+                      className="flex-1 min-h-[38px] bg-slate-950 border border-white/12 rounded-xl px-3 text-emerald-300 font-mono font-bold text-left"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        triggerGlobalJackpotBanner({
+                          winnerName: jackpotWinnerName.trim() || 'الإدارة',
+                          winnerAvatar: currentUser.avatar,
+                          roomTitle: 'بث إداري عام 📢',
+                          giftName: jackpotGiftName.trim() || 'إعلان مميز',
+                          giftIcon: '📢',
+                          amountWon: parseFreeNonNegativeNumber(jackpotWinCoins),
+                          comboTotalCoins: parseFreeNonNegativeNumber(jackpotWinCoins),
+                          multiplier: 188,
+                        });
+                        showAdminNotice('تم بث البنر العام لجميع الغرف الآن!');
+                      }}
+                      className="min-h-[38px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black shrink-0"
+                    >
+                      بث البنر الآن
+                    </button>
+                  </div>
+                </div>
+              </div>
+
+              {/* Right: Live Carousel Banners List */}
+              <div className="lg:col-span-7 bg-[#101524] border border-white/10 rounded-3xl p-4 sm:p-5 space-y-3.5 text-xs">
+                <h3 className="font-bold text-sm text-white">البنرات الحالية بالواجهة الرئيسية</h3>
+
+                {sortedBanners.length === 0 ? (
+                  <div className="p-8 text-center text-slate-400">
+                    لا توجد بنرات حالياً — أضف بنراً من النموذج أو استعد البنرات الافتراضية.
+                  </div>
+                ) : (
+                  <div className="space-y-3 max-h-[720px] overflow-y-auto pr-1">
+                    {sortedBanners.map((b, idx) => (
+                      <div
+                        key={b.id}
+                        className={`p-3.5 rounded-2xl border space-y-3 ${
+                          b.enabled
+                            ? 'bg-slate-950/85 border-white/12'
+                            : 'bg-slate-950/40 border-white/5 opacity-65'
+                        }`}
+                      >
+                        <div className="flex flex-col sm:flex-row gap-3">
+                          <div className="w-full sm:w-44 aspect-[16/7] rounded-xl overflow-hidden bg-black border border-white/10 shrink-0">
+                            <SmartMediaView
+                              mode="thumbnail"
+                              url={b.imageUrl || '/assets/hawa/hero_banner_1.jpg'}
+                              alt={b.title}
+                              className="w-full h-full object-cover"
+                              fallback={<div className="w-full h-full bg-slate-900" />}
+                            />
+                          </div>
+
+                          <div className="flex-1 space-y-2 min-w-0">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 font-mono text-[10px]">
+                                #{idx + 1}
+                              </span>
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={idx === 0}
+                                  onClick={() => moveBanner(idx, -1)}
+                                  className="p-1.5 rounded-lg bg-white/8 text-slate-200 disabled:opacity-30"
+                                  title="تقديم"
+                                >
+                                  <ArrowUp className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={idx === sortedBanners.length - 1}
+                                  onClick={() => moveBanner(idx, 1)}
+                                  className="p-1.5 rounded-lg bg-white/8 text-slate-200 disabled:opacity-30"
+                                  title="تأخير"
+                                >
+                                  <ArrowDown className="w-3.5 h-3.5" />
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setBannerDrafts((prev) =>
+                                      prev.map((x) =>
+                                        x.id === b.id ? { ...x, enabled: !x.enabled } : x
+                                      )
+                                    )
+                                  }
+                                  className={`px-2 py-1 rounded-lg font-bold text-[10px] flex items-center gap-1 ${
+                                    b.enabled
+                                      ? 'bg-emerald-500/20 text-emerald-300'
+                                      : 'bg-slate-800 text-slate-400'
+                                  }`}
+                                >
+                                  <Eye className="w-3 h-3" />
+                                  <span>{b.enabled ? 'مفعل' : 'مخفي'}</span>
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setBannerDrafts((prev) => prev.filter((x) => x.id !== b.id))
+                                  }
+                                  className="p-1.5 rounded-lg bg-rose-500/15 text-rose-300 hover:bg-rose-500/25"
+                                  title="حذف البنر"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <input
+                                type="text"
+                                value={b.title}
+                                onChange={(e) =>
+                                  setBannerDrafts((prev) =>
+                                    prev.map((x) =>
+                                      x.id === b.id ? { ...x, title: e.target.value } : x
+                                    )
+                                  )
+                                }
+                                placeholder="العنوان"
+                                className="min-h-[34px] bg-slate-900 border border-white/10 rounded-xl px-2.5 text-white font-bold"
+                              />
+                              <input
+                                type="text"
+                                value={b.badge}
+                                onChange={(e) =>
+                                  setBannerDrafts((prev) =>
+                                    prev.map((x) =>
+                                      x.id === b.id ? { ...x, badge: e.target.value } : x
+                                    )
+                                  )
+                                }
+                                placeholder="الوسم"
+                                className="min-h-[34px] bg-slate-900 border border-white/10 rounded-xl px-2.5 text-amber-300 font-bold"
+                              />
+                            </div>
+
+                            <input
+                              type="text"
+                              value={b.subtitle}
+                              onChange={(e) =>
+                                setBannerDrafts((prev) =>
+                                  prev.map((x) =>
+                                    x.id === b.id ? { ...x, subtitle: e.target.value } : x
+                                  )
+                                )
+                              }
+                              placeholder="النص الفرعي"
+                              className="w-full min-h-[34px] bg-slate-900 border border-white/10 rounded-xl px-2.5 text-slate-300"
+                            />
+
+                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                              <div className="flex items-center gap-1.5">
+                                <input
+                                  type="text"
+                                  dir="ltr"
+                                  value={b.imageUrl}
+                                  onChange={(e) =>
+                                    setBannerDrafts((prev) =>
+                                      prev.map((x) =>
+                                        x.id === b.id ? { ...x, imageUrl: e.target.value } : x
+                                      )
+                                    )
+                                  }
+                                  placeholder="رابط صورة / SVGA / MP4"
+                                  className="flex-1 min-w-0 min-h-[34px] bg-slate-900 border border-white/10 rounded-xl px-2.5 text-cyan-300 font-mono text-left text-[11px]"
+                                />
+                                <label className="min-h-[34px] px-2.5 rounded-xl bg-cyan-500/20 text-cyan-200 font-bold flex items-center cursor-pointer shrink-0">
+                                  <Upload className="w-3.5 h-3.5" />
+                                  <input
+                                    type="file"
+                                    accept="image/*,.svga,application/x-svga"
+                                    className="hidden"
+                                    onChange={(e) => void handleBannerImageUpload(e, b.id)}
+                                  />
+                                </label>
+                              </div>
+                              <select
+                                value={b.actionModal}
+                                onChange={(e) =>
+                                  setBannerDrafts((prev) =>
+                                    prev.map((x) =>
+                                      x.id === b.id
+                                        ? { ...x, actionModal: e.target.value as BannerActionTarget }
+                                        : x
+                                    )
+                                  )
+                                }
+                                className="min-h-[34px] bg-slate-900 border border-white/10 rounded-xl px-2.5 text-white"
+                              >
+                                {actionTargetOptions.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* EDIT EXISTING GIFT MODAL (Attach Any Media URL + Custom Sound URL + Duration) */}
       {editingGift && (
         <div
@@ -4639,7 +5701,7 @@ export const AdminDashboard: React.FC = () => {
                   <span>
                     {editIsLucky
                       ? 'صورة هدية الحظ (رفع من الجهاز أو رابط):'
-                      : 'صورة أو APNG / GIF / WebP الهدية:'}
+                      : 'ملف / صورة الهدية (SVGA / APNG / GIF / WebP / PNG):'}
                   </span>
                   {editImageUrl.trim() && (
                     <span className="font-mono text-[10px] text-sky-300">
@@ -4652,10 +5714,10 @@ export const AdminDashboard: React.FC = () => {
                 <div className="flex items-center gap-2">
                   <label className="min-h-[42px] px-3 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/45 text-sky-200 font-bold flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors">
                     <Upload className="w-3.5 h-3.5" />
-                    <span>{uploadingImageTarget === 'edit' ? 'جاري...' : 'رفع صورة'}</span>
+                    <span>{uploadingImageTarget === 'edit' ? 'جاري...' : 'رفع صورة / SVGA'}</span>
                     <input
                       type="file"
-                      accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,.apng"
+                      accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/avif,.apng,.svga,application/x-svga"
                       onChange={(e) => void handleGiftImageFileSelect(e, 'edit')}
                       className="hidden"
                     />
@@ -4663,15 +5725,15 @@ export const AdminDashboard: React.FC = () => {
                   <input
                     type="text"
                     dir="ltr"
-                    value={editImageUrl.startsWith('data:image/') ? '' : editImageUrl}
+                    value={editImageUrl.startsWith('data:') ? '' : editImageUrl}
                     onChange={(e) => {
                       setImageUploadFeedback(null);
                       setEditImageUrl(e.target.value);
                     }}
                     placeholder={
-                      editImageUrl.startsWith('data:image/')
-                        ? 'تم رفع صورة من الجهاز ✓ (أو الصق رابطاً)'
-                        : 'https://example.com/gift.png أو .apng أو .gif'
+                      editImageUrl.startsWith('data:')
+                        ? 'تم رفع الملف من الجهاز ✓ (أو الصق رابطاً)'
+                        : 'https://files.catbox.moe/....svga أو .png أو .gif'
                     }
                     className="flex-1 min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left focus:outline-none focus:border-sky-400"
                   />
@@ -4810,6 +5872,27 @@ export const AdminDashboard: React.FC = () => {
                     className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-cyan-300 font-mono tabular-nums font-bold focus:outline-none focus:border-cyan-400 placeholder:text-[11px] placeholder:font-sans placeholder:text-slate-500"
                   />
                 </div>
+              </div>
+
+              <div>
+                <label className="block text-slate-300 mb-1 font-semibold">تصنيف الهدية:</label>
+                <select
+                  value={editCat}
+                  onChange={(e) => {
+                    const val = e.target.value as GiftCategory;
+                    setEditCat(val);
+                    if (val === 'lucky') setEditIsLucky(true);
+                  }}
+                  className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white focus:outline-none focus:border-amber-400"
+                >
+                  <option value="luxury">فاخرة 🏎️</option>
+                  <option value="cp">هدايا السي بي CP 💑</option>
+                  <option value="lucky">هدايا الحظ 🍭</option>
+                  <option value="classic">كلاسيكية 🌹</option>
+                  <option value="romantic">رومانسية 💖</option>
+                  <option value="magic">سحرية SVGA 🏰</option>
+                  <option value="vip">VIP حصري 👑</option>
+                </select>
               </div>
 
               <label className="flex items-center justify-between p-3 rounded-xl bg-slate-950 border border-white/10 cursor-pointer">

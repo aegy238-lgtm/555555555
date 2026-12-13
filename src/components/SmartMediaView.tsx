@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type * as SvgaTypes from 'svgaplayerweb';
 import { detectMediaKind, isLikelyVapUrl, normalizeMediaUrl } from '../utils/mediaFormats';
 import {
   createFreshMediaBlobUrl,
@@ -7,6 +8,7 @@ import {
   getWarmMediaUrl,
   inspectApngUrl,
   probeAndWarmMediaUrl,
+  type ResolvedMediaKind,
 } from '../utils/apngEngine';
 import {
   detectVideoLayoutFromFrame,
@@ -47,14 +49,432 @@ interface SmartMediaThumbnailProps {
 
 export type SmartMediaViewProps = SmartMediaStageProps | SmartMediaThumbnailProps;
 
-function computeInitialKind(url: string, preferVideo?: boolean): 'video' | 'image' {
+function computeInitialKind(url: string, preferVideo?: boolean): ResolvedMediaKind {
   const cachedKind = getCachedResolvedMediaKind(url);
   if (cachedKind) return cachedKind;
   const kind = detectMediaKind(url);
+  if (kind === 'svga') return 'svga';
   if (kind === 'video') return 'video';
   if (kind === 'animated_image' || kind === 'image') return 'image';
   return preferVideo ? 'video' : 'image';
 }
+
+// ============================================================================
+// SVGA VECTOR / BITMAP CANVAS PLAYER (Lazy-loaded Runtime + CORS Proxy + Cache)
+// ============================================================================
+type SvgaRuntime = typeof SvgaTypes;
+type SvgaVideoEntity = SvgaTypes.VideoEntity;
+type SvgaPlayerInstance = SvgaTypes.Player;
+
+const svgaEntityCache = new Map<string, SvgaVideoEntity>();
+const svgaInflightLoads = new Map<string, Promise<SvgaVideoEntity>>();
+let svgaRuntimePromise: Promise<SvgaRuntime | null> | null = null;
+
+function resolveSvgaExports(mod: unknown): SvgaRuntime | null {
+  const rec = mod as { default?: SvgaRuntime } & Partial<SvgaRuntime>;
+  if (rec && typeof rec.Parser === 'function' && typeof rec.Player === 'function') {
+    return rec as SvgaRuntime;
+  }
+  if (rec?.default && typeof rec.default.Parser === 'function' && typeof rec.default.Player === 'function') {
+    return rec.default;
+  }
+  if (typeof window !== 'undefined') {
+    const winSvga = (window as unknown as { SVGA?: SvgaRuntime }).SVGA;
+    if (winSvga && typeof winSvga.Parser === 'function' && typeof winSvga.Player === 'function') {
+      return winSvga;
+    }
+  }
+  return null;
+}
+
+function getSvgaRuntimeAsync(): Promise<SvgaRuntime | null> {
+  if (!svgaRuntimePromise) {
+    svgaRuntimePromise = import('svgaplayerweb')
+      .then((mod) => resolveSvgaExports(mod))
+      .catch(() => null);
+  }
+  return svgaRuntimePromise;
+}
+
+function toWorkerSafeAbsoluteUrl(url: string): string {
+  if (!url || typeof window === 'undefined') return url;
+  if (/^(data:|blob:|https?:)/i.test(url)) return url;
+  try {
+    return new URL(url, window.location.origin).href;
+  } catch {
+    return url;
+  }
+}
+
+function parseSvgaOnce(svga: SvgaRuntime, url: string): Promise<SvgaVideoEntity> {
+  const workerUrl = toWorkerSafeAbsoluteUrl(url);
+  return new Promise<SvgaVideoEntity>((resolve, reject) => {
+    try {
+      const parser = new svga.Parser();
+      parser.load(
+        workerUrl,
+        (entity) => resolve(entity),
+        (err) => reject(err instanceof Error ? err : new Error(String(err || 'SVGA load error')))
+      );
+    } catch (err) {
+      reject(err instanceof Error ? err : new Error(String(err)));
+    }
+  });
+}
+
+async function loadSvgaEntityCached(
+  rawUrl: string,
+  svgaArg?: SvgaRuntime | null
+): Promise<SvgaVideoEntity> {
+  const clean = normalizeMediaUrl(rawUrl);
+  if (!clean) {
+    throw new Error('Empty SVGA URL');
+  }
+  const cached = svgaEntityCache.get(clean);
+  if (cached) return cached;
+
+  const inflight = svgaInflightLoads.get(clean);
+  if (inflight) return inflight;
+
+  const svga = svgaArg || (await getSvgaRuntimeAsync());
+  if (!svga) {
+    throw new Error('SVGA runtime unavailable');
+  }
+
+  const job = (async () => {
+    try {
+      const entity = await parseSvgaOnce(svga, clean);
+      svgaEntityCache.set(clean, entity);
+      return entity;
+    } catch (firstErr) {
+      const isExternalHttp =
+        /^https?:\/\//i.test(clean) &&
+        typeof window !== 'undefined' &&
+        !clean.startsWith(window.location.origin);
+      if (isExternalHttp) {
+        const proxied = getMediaProxyUrl(clean);
+        if (proxied) {
+          const entity = await parseSvgaOnce(svga, proxied);
+          svgaEntityCache.set(clean, entity);
+          return entity;
+        }
+      }
+      throw firstErr;
+    }
+  })().finally(() => {
+    svgaInflightLoads.delete(clean);
+  });
+
+  svgaInflightLoads.set(clean, job);
+  return job;
+}
+
+function anchorSvgaCanvasStyles(container: HTMLDivElement): void {
+  container.dir = 'ltr';
+  container.style.direction = 'ltr';
+  container.style.textAlign = 'left';
+  const canvases = container.querySelectorAll('canvas');
+  canvases.forEach((canvas) => {
+    canvas.style.position = 'absolute';
+    canvas.style.top = '0px';
+    canvas.style.left = '0px';
+    canvas.style.margin = '0px';
+    canvas.style.maxWidth = 'none';
+    canvas.style.maxHeight = 'none';
+    canvas.style.transformOrigin = '50% 50%';
+    canvas.style.pointerEvents = 'none';
+  });
+}
+
+function computeBestSvgaContentMode(
+  container: HTMLDivElement,
+  entity: SvgaVideoEntity,
+  mode: 'thumbnail' | 'stage'
+): 'AspectFit' | 'AspectFill' {
+  if (mode === 'thumbnail') return 'AspectFit';
+  const vw = entity?.videoSize?.width || 0;
+  const vh = entity?.videoSize?.height || 0;
+  const rect = container.getBoundingClientRect();
+  const cw = container.clientWidth || rect.width || 0;
+  const ch = container.clientHeight || rect.height || 0;
+  if (!vw || !vh || !cw || !ch) return 'AspectFit';
+
+  const videoRatio = vw / vh;
+  const viewRatio = cw / ch;
+
+  // Portrait full-room SVGA inside portrait room shell -> fill room dimensions cleanly edge-to-edge
+  if (videoRatio < 0.85 && viewRatio < 0.95) {
+    const ratioGap = Math.max(viewRatio / videoRatio, videoRatio / viewRatio);
+    if (ratioGap <= 1.55) {
+      return 'AspectFill';
+    }
+  }
+
+  // Square or landscape SVGA inside room -> keep entire effect fitted to room width without edge clipping
+  return 'AspectFit';
+}
+
+interface SvgaCanvasPlayerProps {
+  url: string;
+  loop: boolean;
+  mode: 'thumbnail' | 'stage';
+  durationMs?: number;
+  hasExplicitDuration?: boolean;
+  resetKey?: string | number;
+  className?: string;
+  onReady?: () => void;
+  onEnded?: () => void;
+  onFatalError?: () => void;
+}
+
+const SvgaCanvasPlayer: React.FC<SvgaCanvasPlayerProps> = ({
+  url,
+  loop,
+  mode,
+  durationMs = 6000,
+  hasExplicitDuration = false,
+  resetKey,
+  className = '',
+  onReady,
+  onEnded,
+  onFatalError,
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const playerRef = useRef<SvgaPlayerInstance | null>(null);
+  const entityRef = useRef<SvgaVideoEntity | null>(null);
+  const [ready, setReady] = useState<boolean>(false);
+
+  const onReadyRef = useRef(onReady);
+  const onEndedRef = useRef(onEnded);
+  const onFatalErrorRef = useRef(onFatalError);
+  onReadyRef.current = onReady;
+  onEndedRef.current = onEnded;
+  onFatalErrorRef.current = onFatalError;
+
+  const endTimerRef = useRef<number | null>(null);
+  const finishedTriggeredRef = useRef<boolean>(false);
+  const readyKeyRef = useRef<string | number | undefined>(undefined);
+
+  const clearEndTimer = () => {
+    if (endTimerRef.current !== null) {
+      window.clearTimeout(endTimerRef.current);
+      endTimerRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    let resizeObserver: ResizeObserver | null = null;
+    let pendingLayoutRaf: number | null = null;
+    let activePlayer: SvgaPlayerInstance | null = null;
+    finishedTriggeredRef.current = false;
+    readyKeyRef.current = undefined;
+    clearEndTimer();
+    setReady(false);
+
+    const container = containerRef.current;
+    if (!container) {
+      onFatalErrorRef.current?.();
+      return;
+    }
+
+    container.innerHTML = '';
+
+    const triggerEndOnce = () => {
+      if (cancelled || loop || finishedTriggeredRef.current) return;
+      finishedTriggeredRef.current = true;
+      clearEndTimer();
+      onEndedRef.current?.();
+    };
+
+    const syncFit = () => {
+      if (cancelled || !activePlayer || playerRef.current !== activePlayer || !entityRef.current) {
+        return;
+      }
+      anchorSvgaCanvasStyles(container);
+      const cw = container.clientWidth || container.getBoundingClientRect().width;
+      const ch = container.clientHeight || container.getBoundingClientRect().height;
+      if (cw <= 0 || ch <= 0) return;
+      const nextMode = computeBestSvgaContentMode(container, entityRef.current, mode);
+      activePlayer.setContentMode(nextMode);
+      anchorSvgaCanvasStyles(container);
+    };
+
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(() => {
+        syncFit();
+      });
+      resizeObserver.observe(container);
+    }
+
+    getSvgaRuntimeAsync()
+      .then(async (svga) => {
+        if (cancelled) return;
+        if (!svga) {
+          throw new Error('SVGA runtime unavailable');
+        }
+        const player = new svga.Player(container);
+        activePlayer = player;
+        playerRef.current = player;
+        anchorSvgaCanvasStyles(container);
+
+        const entity = await loadSvgaEntityCached(url, svga);
+        if (cancelled || playerRef.current !== player) return;
+        entityRef.current = entity;
+
+        const useLoopingPlayback = loop || (mode === 'stage' && hasExplicitDuration);
+        player.loops = useLoopingPlayback ? 0 : 1;
+        player.clearsAfterStop = mode === 'stage' && !loop;
+        player.setContentMode(computeBestSvgaContentMode(container, entity, mode));
+        player.setVideoItem(entity);
+        anchorSvgaCanvasStyles(container);
+
+        // Re-sync after next paint in case parent room bounds settled asynchronously
+        pendingLayoutRaf = window.requestAnimationFrame(() => {
+          syncFit();
+        });
+
+        if (mode === 'stage' && !loop) {
+          if (!hasExplicitDuration) {
+            player.onFinished(() => {
+              triggerEndOnce();
+            });
+          }
+          const naturalMs =
+            entity?.frames && entity?.FPS
+              ? Math.min(25000, Math.max(1500, Math.round((entity.frames / entity.FPS) * 1000) + 450))
+              : 6500;
+          const waitMs = hasExplicitDuration ? Math.max(1000, durationMs) : naturalMs + 1200;
+          endTimerRef.current = window.setTimeout(triggerEndOnce, waitMs);
+        }
+
+        player.startAnimation();
+        setReady(true);
+        if (readyKeyRef.current !== resetKey) {
+          readyKeyRef.current = resetKey;
+          onReadyRef.current?.();
+        }
+      })
+      .catch(() => {
+        if (!cancelled) {
+          onFatalErrorRef.current?.();
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      clearEndTimer();
+      if (pendingLayoutRaf !== null) {
+        window.cancelAnimationFrame(pendingLayoutRaf);
+      }
+      if (resizeObserver) {
+        resizeObserver.disconnect();
+      }
+      if (activePlayer) {
+        try {
+          activePlayer.stopAnimation(true);
+          activePlayer.clear();
+        } catch {
+          // ignore cleanup error
+        }
+        if (playerRef.current === activePlayer) {
+          playerRef.current = null;
+        }
+      }
+      entityRef.current = null;
+      if (containerRef.current) {
+        containerRef.current.innerHTML = '';
+      }
+    };
+  }, [url, loop, mode, durationMs, hasExplicitDuration]);
+
+  // Instant restart when gift combo resetKey increments
+  const prevResetKeyRef = useRef<string | number | undefined>(resetKey);
+  useEffect(() => {
+    if (prevResetKeyRef.current === resetKey) return;
+    prevResetKeyRef.current = resetKey;
+
+    const container = containerRef.current;
+    const player = playerRef.current;
+    const entity = entityRef.current;
+    if (!player || !entity) return;
+
+    finishedTriggeredRef.current = false;
+    clearEndTimer();
+
+    if (container) {
+      player.setContentMode(computeBestSvgaContentMode(container, entity, mode));
+      anchorSvgaCanvasStyles(container);
+    }
+
+    try {
+      player.stopAnimation(false);
+      player.stepToFrame(0, true);
+    } catch {
+      try {
+        player.startAnimation();
+      } catch {
+        // ignore restart error
+      }
+    }
+
+    if (mode === 'stage' && !loop) {
+      const naturalMs =
+        entity?.frames && entity?.FPS
+          ? Math.min(25000, Math.max(1500, Math.round((entity.frames / entity.FPS) * 1000) + 450))
+          : 6500;
+      const waitMs = hasExplicitDuration ? Math.max(1000, durationMs) : naturalMs + 1200;
+      endTimerRef.current = window.setTimeout(() => {
+        if (!finishedTriggeredRef.current) {
+          finishedTriggeredRef.current = true;
+          onEndedRef.current?.();
+        }
+      }, waitMs);
+    }
+
+    if (readyKeyRef.current !== resetKey) {
+      readyKeyRef.current = resetKey;
+      onReadyRef.current?.();
+    }
+  }, [resetKey, mode, loop, durationMs, hasExplicitDuration]);
+
+  if (mode === 'thumbnail') {
+    return (
+      <div
+        ref={containerRef}
+        dir="ltr"
+        className={`relative overflow-hidden ${className}`}
+        style={{ direction: 'ltr', textAlign: 'left', opacity: ready ? 1 : 0.01 }}
+      />
+    );
+  }
+
+  return (
+    <div
+      dir="ltr"
+      className={`absolute inset-0 z-40 pointer-events-none overflow-hidden ${className}`}
+      style={{ direction: 'ltr' }}
+    >
+      <div
+        className="absolute inset-0 bg-[radial-gradient(circle_at_center,rgba(251,191,36,0.18),transparent_72%)] transition-opacity duration-200"
+        style={{ opacity: ready ? 1 : 0 }}
+      />
+      <div
+        ref={containerRef}
+        dir="ltr"
+        style={{
+          direction: 'ltr',
+          textAlign: 'left',
+          transform: 'translate3d(0, 0, 0)',
+          backfaceVisibility: 'hidden',
+        }}
+        className={`absolute inset-0 w-full h-full overflow-hidden transition-opacity duration-150 ${
+          ready ? 'opacity-100' : 'opacity-0'
+        }`}
+      />
+    </div>
+  );
+};
 
 export const SmartMediaView: React.FC<SmartMediaViewProps> = (props) => {
   if (props.mode === 'thumbnail') {
@@ -71,7 +491,7 @@ const SmartMediaThumbnail: React.FC<SmartMediaThumbnailProps> = ({
   fallback = null,
 }) => {
   const cleanUrl = normalizeMediaUrl(url);
-  const [renderAs, setRenderAs] = useState<'video' | 'image' | 'failed'>(() =>
+  const [renderAs, setRenderAs] = useState<ResolvedMediaKind | 'failed'>(() =>
     cleanUrl ? computeInitialKind(cleanUrl, preferVideo) : 'failed'
   );
 
@@ -99,6 +519,19 @@ const SmartMediaThumbnail: React.FC<SmartMediaThumbnailProps> = ({
 
   if (!cleanUrl || renderAs === 'failed') {
     return <>{fallback}</>;
+  }
+
+  if (renderAs === 'svga') {
+    return (
+      <SvgaCanvasPlayer
+        key={cleanUrl}
+        url={cleanUrl}
+        loop={true}
+        mode="thumbnail"
+        className={className}
+        onFatalError={() => setRenderAs('failed')}
+      />
+    );
   }
 
   if (renderAs === 'video') {
@@ -575,7 +1008,7 @@ const SmartMediaStage: React.FC<SmartMediaStageProps> = ({
   const cleanPrimary = normalizeMediaUrl(url);
   const cleanFallback = normalizeMediaUrl(fallbackUrl);
 
-  const [renderAs, setRenderAs] = useState<'video' | 'image'>(() =>
+  const [renderAs, setRenderAs] = useState<ResolvedMediaKind>(() =>
     computeInitialKind(cleanPrimary, preferVideo)
   );
   const [activeUrl, setActiveUrl] = useState<string>(cleanPrimary);
@@ -772,6 +1205,35 @@ const SmartMediaStage: React.FC<SmartMediaStageProps> = ({
   }, [resetKey, ready, renderAs, cleanPrimary]);
 
   if (!activeUrl) return null;
+
+  if (renderAs === 'svga') {
+    return (
+      <SvgaCanvasPlayer
+        url={activeUrl}
+        loop={loop}
+        mode="stage"
+        durationMs={durationMs}
+        hasExplicitDuration={hasExplicitDuration}
+        resetKey={resetKey}
+        className={className}
+        onReady={signalReadyOnce}
+        onEnded={() => {
+          setReady(false);
+          onEndedRef.current?.();
+        }}
+        onFatalError={() => {
+          setReady(false);
+          if (cleanFallback && activeUrl !== cleanFallback) {
+            loadedAtRef.current = 0;
+            setActiveUrl(cleanFallback);
+            setRenderAs(computeInitialKind(cleanFallback, false));
+          } else {
+            onEndedRef.current?.();
+          }
+        }}
+      />
+    );
+  }
 
   if (renderAs === 'video') {
     return (

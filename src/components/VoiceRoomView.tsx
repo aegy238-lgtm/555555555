@@ -456,7 +456,7 @@ export const VoiceRoomView: React.FC = () => {
 
   // Gift Drawer State
   const [giftDrawerTab, setGiftDrawerTab] = useState<
-    'all' | 'classic' | 'luxury' | 'lucky' | 'bag'
+    'all' | 'classic' | 'luxury' | 'lucky' | 'cp' | 'bag'
   >('all');
   const [selectedGiftId, setSelectedGiftId] = useState<string>(gifts[0]?.id || '');
   const [giftCount, setGiftCount] = useState<number>(1);
@@ -1721,6 +1721,9 @@ export const VoiceRoomView: React.FC = () => {
     if (giftDrawerTab === 'lucky') {
       return g.isLucky || g.category === 'lucky' || g.animationType === 'lollipop_matrix';
     }
+    if (giftDrawerTab === 'cp') {
+      return g.category === 'cp';
+    }
     if (giftDrawerTab === 'classic') {
       return g.category === 'classic' || g.category === 'romantic';
     }
@@ -1972,11 +1975,12 @@ export const VoiceRoomView: React.FC = () => {
               }
             >
               {glide.giftImageUrl ? (
-                <img
-                  src={glide.giftImageUrl}
+                <SmartMediaView
+                  mode="thumbnail"
+                  url={glide.giftImageUrl}
                   alt=""
-                  referrerPolicy="no-referrer"
-                  className={glide.isLucky ? 'w-7 h-7 object-contain' : 'w-7 h-7 object-contain'}
+                  className="w-7 h-7 object-contain"
+                  fallback={<span>{glide.giftIcon}</span>}
                 />
               ) : (
                 glide.giftIcon
@@ -1992,11 +1996,12 @@ export const VoiceRoomView: React.FC = () => {
           <div className="absolute top-[108px] inset-x-3 z-40 pointer-events-none flex justify-center">
             <div className="px-4 py-2 rounded-2xl bg-gradient-to-r from-[#1c1308]/95 via-[#2e1f0c]/95 to-[#1c1308]/95 border border-amber-400/50 backdrop-blur-md shadow-xl flex items-center gap-2.5 animate-gift-banner">
               {luxuryNotice.giftImageUrl ? (
-                <img
-                  src={luxuryNotice.giftImageUrl}
+                <SmartMediaView
+                  mode="thumbnail"
+                  url={luxuryNotice.giftImageUrl}
                   alt={luxuryNotice.giftName}
-                  referrerPolicy="no-referrer"
                   className="w-7 h-7 rounded-lg object-contain shrink-0"
+                  fallback={<span className="text-xl">{luxuryNotice.giftIcon}</span>}
                 />
               ) : (
                 <span className="text-xl">{luxuryNotice.giftIcon}</span>
@@ -2404,11 +2409,12 @@ export const VoiceRoomView: React.FC = () => {
                     seatPulse.isLucky ? (
                       <div className="absolute -top-3 z-30 flex items-center gap-0.5 text-[11px] font-mono tabular-nums font-black text-amber-300 animate-combo-pop pointer-events-none">
                         {seatPulse.giftImageUrl ? (
-                          <img
-                            src={seatPulse.giftImageUrl}
+                          <SmartMediaView
+                            mode="thumbnail"
+                            url={seatPulse.giftImageUrl}
                             alt=""
-                            referrerPolicy="no-referrer"
                             className="w-5 h-5 object-contain"
+                            fallback={<span className="text-sm leading-none">{seatPulse.icon}</span>}
                           />
                         ) : (
                           <span className="text-sm leading-none">{seatPulse.icon}</span>
@@ -2463,11 +2469,12 @@ export const VoiceRoomView: React.FC = () => {
                             )}
                           </div>
 
-                          <img
-                            src={seatFrame!.previewUrl}
+                          <SmartMediaView
+                            mode="thumbnail"
+                            url={seatFrame!.previewUrl}
                             alt={seatFrame!.nameAr}
-                            referrerPolicy="no-referrer"
                             className="pointer-events-none select-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[84px] h-[84px] object-contain z-20 drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
+                            fallback={null}
                           />
                         </>
                       ) : (
@@ -2612,11 +2619,12 @@ export const VoiceRoomView: React.FC = () => {
               {/* Gift Icon / Custom URL */}
               <div className="w-9 h-9 rounded-full bg-white/8 border border-white/10 flex items-center justify-center text-2xl shrink-0 overflow-hidden">
                 {item.giftImageUrl ? (
-                  <img
-                    src={item.giftImageUrl}
+                  <SmartMediaView
+                    mode="thumbnail"
+                    url={item.giftImageUrl}
                     alt={item.giftName}
-                    referrerPolicy="no-referrer"
                     className="w-7 h-7 object-contain"
+                    fallback={<span>{item.giftIcon}</span>}
                   />
                 ) : (
                   item.giftIcon
@@ -3069,6 +3077,7 @@ export const VoiceRoomView: React.FC = () => {
               <div className="flex items-center gap-4 text-xs border-b border-white/8 pb-2 overflow-x-auto no-scrollbar">
                 {[
                   { id: 'all', label: 'الكل' },
+                  { id: 'cp', label: 'هدايا CP 💑' },
                   { id: 'classic', label: 'كلاسيكي' },
                   { id: 'luxury', label: 'فاخر' },
                   { id: 'lucky', label: 'هدايا الحظ' },

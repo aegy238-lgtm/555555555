@@ -12,13 +12,15 @@ export interface ApngInfo {
 const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 const MAX_WARM_BLOB_BYTES = 25 * 1024 * 1024; // 25MB cap for RAM blob caching
 
+export type ResolvedMediaKind = 'video' | 'image' | 'svga';
+
 const apngCache = new Map<string, ApngInfo | null>();
 const inflightRequests = new Map<string, Promise<ApngInfo | null>>();
 const preloadedStaticImages = new Set<string>();
-const resolvedMediaKindCache = new Map<string, 'video' | 'image'>();
-const warmMediaBlobCache = new Map<string, { blob: Blob; kind: 'video' | 'image' }>();
-const stableWarmBlobUrls = new Map<string, { blobUrl: string; kind: 'video' | 'image' }>();
-const inflightWarmTasks = new Map<string, Promise<'video' | 'image' | null>>();
+const resolvedMediaKindCache = new Map<string, ResolvedMediaKind>();
+const warmMediaBlobCache = new Map<string, { blob: Blob; kind: ResolvedMediaKind }>();
+const stableWarmBlobUrls = new Map<string, { blobUrl: string; kind: ResolvedMediaKind }>();
+const inflightWarmTasks = new Map<string, Promise<ResolvedMediaKind | null>>();
 const warmVideoElements = new Map<string, HTMLVideoElement>();
 
 function hasPngSignature(bytes: Uint8Array): boolean {
@@ -155,7 +157,7 @@ export function createFreshApngBlobUrl(url?: string | null): string | null {
   return null;
 }
 
-export function getCachedResolvedMediaKind(url?: string | null): 'video' | 'image' | null {
+export function getCachedResolvedMediaKind(url?: string | null): ResolvedMediaKind | null {
   const clean = normalizeMediaUrl(url);
   if (!clean) return null;
   return resolvedMediaKindCache.get(clean) ?? null;
@@ -163,7 +165,7 @@ export function getCachedResolvedMediaKind(url?: string | null): 'video' | 'imag
 
 export function createFreshMediaBlobUrl(
   url?: string | null
-): { blobUrl: string; kind: 'video' | 'image' } | null {
+): { blobUrl: string; kind: ResolvedMediaKind } | null {
   const clean = normalizeMediaUrl(url);
   if (!clean || typeof URL === 'undefined') return null;
 
@@ -182,7 +184,7 @@ export function createFreshMediaBlobUrl(
 
 export function getWarmMediaUrl(
   url?: string | null
-): { url: string; kind: 'video' | 'image'; isEphemeralBlob: boolean } | null {
+): { url: string; kind: ResolvedMediaKind; isEphemeralBlob: boolean } | null {
   const clean = normalizeMediaUrl(url);
   if (!clean || typeof URL === 'undefined') return null;
 
@@ -252,13 +254,28 @@ function cacheWarmImageElement(url: string): Promise<boolean> {
   });
 }
 
-function detectBufferKind(buffer: ArrayBuffer, contentType: string): 'video' | 'image' | null {
+function detectBufferKind(
+  buffer: ArrayBuffer,
+  contentType: string
+): ResolvedMediaKind | null {
   const ct = contentType.toLowerCase();
+  if (ct.includes('svga')) return 'svga';
   if (ct.startsWith('video/')) return 'video';
   if (ct.startsWith('image/')) return 'image';
 
   const bytes = new Uint8Array(buffer.slice(0, 16));
   if (bytes.length >= 4) {
+    // SVGA v2 (zlib deflate header: 0x78 0x01 / 0x5e / 0x9c / 0xda)
+    if (
+      bytes[0] === 0x78 &&
+      (bytes[1] === 0x01 || bytes[1] === 0x5e || bytes[1] === 0x9c || bytes[1] === 0xda)
+    ) {
+      return 'svga';
+    }
+    // SVGA v1 (ZIP archive header: PK\x03\x04)
+    if (bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04) {
+      return 'svga';
+    }
     // PNG / APNG
     if (hasPngSignature(bytes)) return 'image';
     // GIF87a / GIF89a
@@ -299,11 +316,11 @@ function detectBufferKind(buffer: ArrayBuffer, contentType: string): 'video' | '
 
 /**
  * Resolves exact media kind (even for extensionless CDN URLs) and warms the Blob in RAM
- * so throwing gifts / entrances of ANY format (MP4, WebM, APNG, GIF, WebP, PNG) starts at 0ms.
+ * so throwing gifts / entrances of ANY format (SVGA, MP4, WebM, APNG, GIF, WebP, PNG) starts at 0ms.
  */
 export async function probeAndWarmMediaUrl(
   url?: string | null
-): Promise<'video' | 'image' | null> {
+): Promise<ResolvedMediaKind | null> {
   const clean = normalizeMediaUrl(url);
   if (!clean) return null;
 
@@ -315,66 +332,93 @@ export async function probeAndWarmMediaUrl(
   if (inflight) return inflight;
 
   const detected = detectMediaKind(clean);
-  const task = (async (): Promise<'video' | 'image' | null> => {
+  const task = (async (): Promise<ResolvedMediaKind | null> => {
     try {
       // Handle data URI immediately
       if (clean.startsWith('data:')) {
-        const kind: 'video' | 'image' = detected === 'video' ? 'video' : 'image';
+        const kind: ResolvedMediaKind =
+          detected === 'svga' ? 'svga' : detected === 'video' ? 'video' : 'image';
         resolvedMediaKindCache.set(clean, kind);
         return kind;
       }
 
-      // Attempt CORS fetch so we get exact Content-Type / magic bytes + RAM Blob
-      try {
-        const resp = await fetch(clean, { mode: 'cors', credentials: 'omit' });
-        if (resp.ok) {
-          const contentType = resp.headers.get('content-type') || '';
-          const contentLength = Number(resp.headers.get('content-length') || '0');
-          if (contentLength > MAX_WARM_BLOB_BYTES) {
-            const largeKind: 'video' | 'image' =
-              contentType.toLowerCase().startsWith('image/')
-                ? 'image'
-                : contentType.toLowerCase().startsWith('video/') || detected === 'video'
-                ? 'video'
-                : 'image';
-            resolvedMediaKindCache.set(clean, largeKind);
-            if (largeKind === 'video') cacheWarmVideoElement(clean);
-            else void cacheWarmImageElement(clean);
-            return largeKind;
-          }
+      // Skip double binary fetch for known SVGA URLs (handled + cached by SVGA Parser)
+      if (detected === 'svga') {
+        resolvedMediaKindCache.set(clean, 'svga');
+        return 'svga';
+      }
 
-          const buffer = await resp.arrayBuffer();
-          const magicKind = detectBufferKind(buffer, contentType);
-          const finalKind: 'video' | 'image' =
-            magicKind || (detected === 'video' ? 'video' : 'image');
-
-          resolvedMediaKindCache.set(clean, finalKind);
-
-          if (buffer.byteLength <= MAX_WARM_BLOB_BYTES) {
-            const mime =
-              contentType ||
-              (finalKind === 'video' ? 'video/mp4' : 'image/png');
-            const blob = new Blob([buffer], { type: mime });
-            warmMediaBlobCache.set(clean, { blob, kind: finalKind });
-
-            if (finalKind === 'image') {
-              const apngInfo = parseApngBuffer(buffer, mime);
-              apngCache.set(clean, apngInfo);
-              if (!apngInfo.isApng && typeof URL !== 'undefined') {
-                const stableUrl = URL.createObjectURL(blob);
-                stableWarmBlobUrls.set(clean, { blobUrl: stableUrl, kind: 'image' });
-                void cacheWarmImageElement(stableUrl);
-              }
-            } else if (typeof URL !== 'undefined') {
-              const stableUrl = URL.createObjectURL(blob);
-              stableWarmBlobUrls.set(clean, { blobUrl: stableUrl, kind: 'video' });
-              cacheWarmVideoElement(stableUrl);
-            }
-          }
-          return finalKind;
+      const tryFetchAndClassify = async (targetUrl: string): Promise<ResolvedMediaKind | null> => {
+        const resp = await fetch(targetUrl, { mode: 'cors', credentials: 'omit' });
+        if (!resp.ok) return null;
+        const contentType = resp.headers.get('content-type') || '';
+        const contentLength = Number(resp.headers.get('content-length') || '0');
+        if (contentLength > MAX_WARM_BLOB_BYTES) {
+          const largeKind: ResolvedMediaKind =
+            contentType.toLowerCase().includes('svga')
+              ? 'svga'
+              : contentType.toLowerCase().startsWith('image/')
+              ? 'image'
+              : contentType.toLowerCase().startsWith('video/') || detected === 'video'
+              ? 'video'
+              : 'image';
+          resolvedMediaKindCache.set(clean, largeKind);
+          if (largeKind === 'video') cacheWarmVideoElement(clean);
+          else if (largeKind === 'image') void cacheWarmImageElement(clean);
+          return largeKind;
         }
+
+        const buffer = await resp.arrayBuffer();
+        const magicKind = detectBufferKind(buffer, contentType);
+        const finalKind: ResolvedMediaKind =
+          magicKind || (detected === 'video' ? 'video' : 'image');
+
+        resolvedMediaKindCache.set(clean, finalKind);
+
+        if (buffer.byteLength <= MAX_WARM_BLOB_BYTES && finalKind !== 'svga') {
+          const mime =
+            contentType ||
+            (finalKind === 'video' ? 'video/mp4' : 'image/png');
+          const blob = new Blob([buffer], { type: mime });
+          warmMediaBlobCache.set(clean, { blob, kind: finalKind });
+
+          if (finalKind === 'image') {
+            const apngInfo = parseApngBuffer(buffer, mime);
+            apngCache.set(clean, apngInfo);
+            if (!apngInfo.isApng && typeof URL !== 'undefined') {
+              const stableUrl = URL.createObjectURL(blob);
+              stableWarmBlobUrls.set(clean, { blobUrl: stableUrl, kind: 'image' });
+              void cacheWarmImageElement(stableUrl);
+            }
+          } else if (typeof URL !== 'undefined') {
+            const stableUrl = URL.createObjectURL(blob);
+            stableWarmBlobUrls.set(clean, { blobUrl: stableUrl, kind: 'video' });
+            cacheWarmVideoElement(stableUrl);
+          }
+        }
+        return finalKind;
+      };
+
+      // Attempt CORS fetch first, then fallback to same-origin media proxy for extensionless external URLs
+      try {
+        const directRes = await tryFetchAndClassify(clean);
+        if (directRes) return directRes;
       } catch {
-        // CORS blocked or offline: probe cleanly via Image / Video elements below
+        // Direct CORS fetch blocked: retry via /api/media-proxy if external URL
+      }
+
+      if (
+        /^https?:\/\//i.test(clean) &&
+        typeof window !== 'undefined' &&
+        !clean.startsWith(window.location.origin)
+      ) {
+        try {
+          const proxyUrl = `${window.location.origin}/api/media-proxy?url=${encodeURIComponent(clean)}`;
+          const proxiedRes = await tryFetchAndClassify(proxyUrl);
+          if (proxiedRes) return proxiedRes;
+        } catch {
+          // Proxy unavailable
+        }
       }
 
       if (detected === 'video') {
@@ -424,7 +468,7 @@ export async function inspectApngUrl(url?: string | null): Promise<ApngInfo | nu
   if (inflight) return inflight;
 
   const kind = detectMediaKind(clean);
-  if (kind === 'video') {
+  if (kind === 'video' || kind === 'svga') {
     apngCache.set(clean, null);
     return null;
   }
@@ -436,7 +480,8 @@ export async function inspectApngUrl(url?: string | null): Promise<ApngInfo | nu
     pathLower.endsWith('.webp') ||
     pathLower.endsWith('.jpg') ||
     pathLower.endsWith('.jpeg') ||
-    pathLower.endsWith('.svg')
+    pathLower.endsWith('.svg') ||
+    pathLower.endsWith('.svga')
   ) {
     apngCache.set(clean, null);
     return null;

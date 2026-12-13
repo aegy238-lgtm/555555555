@@ -58,7 +58,12 @@ export default defineConfig(() => {
         },
         workbox: {
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
-          globIgnores: ['**/AgoraRTC*', '**/AdminDashboard*', '**/assets/aistudio/**'],
+          globIgnores: [
+            '**/AgoraRTC*',
+            '**/AdminDashboard*',
+            '**/InteractiveGamesHub*',
+            '**/svgaplayerweb*',
+          ],
           navigateFallbackDenylist: [/^\/api\//, /^\/ws\//],
           maximumFileSizeToCacheInBytes: 3 * 1024 * 1024,
           runtimeCaching: [
@@ -97,8 +102,7 @@ export default defineConfig(() => {
           ],
         },
         devOptions: {
-          enabled: true,
-          type: 'module',
+          enabled: false,
         },
       }),
     ],

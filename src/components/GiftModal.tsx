@@ -124,6 +124,7 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
         <div className="flex items-center gap-2 px-4 py-2.5 bg-[#090d17] border-b border-white/8 overflow-x-auto no-scrollbar">
           {[
             { id: 'all', label: `الكل (${gifts.length})` },
+            { id: 'cp', label: 'هدايا CP 💑' },
             { id: 'lucky', label: 'هدايا الحظ 🍭' },
             { id: 'classic', label: 'كلاسيكية 🌹' },
             { id: 'luxury', label: 'فاخرة 🏎️' },

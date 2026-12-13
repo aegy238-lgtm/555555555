@@ -1,9 +1,26 @@
-export type DetectedMediaKind = 'video' | 'animated_image' | 'image' | 'unknown';
+export type DetectedMediaKind = 'video' | 'animated_image' | 'image' | 'svga' | 'unknown';
 
 const VIDEO_EXTS = ['mp4', 'vap', 'webm', 'mov', 'm4v', 'ogv', 'mkv'];
 const ANIMATED_IMG_EXTS = ['gif', 'webp', 'apng'];
 const STATIC_IMG_EXTS = ['png', 'jpg', 'jpeg', 'svg', 'avif', 'bmp', 'ico'];
+const SVGA_EXTS = ['svga'];
 const AUDIO_EXTS = ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'weba'];
+
+export function isLikelySvgaUrl(url?: string | null): boolean {
+  const clean = normalizeMediaUrl(url).toLowerCase();
+  if (!clean) return false;
+  if (
+    clean.startsWith('data:application/x-svga') ||
+    clean.startsWith('data:application/svga') ||
+    clean.startsWith('data:application/zip')
+  ) {
+    return true;
+  }
+  const pathPart = clean.split('#')[0].split('?')[0];
+  if (pathPart.endsWith('.svga')) return true;
+  if (/[?&](?:format|fm|f|ext|type|mime|mime_type)=svga(?:&|$)/.test(clean)) return true;
+  return false;
+}
 
 export function isLikelyVapUrl(url?: string | null): boolean {
   const clean = normalizeMediaUrl(url).toLowerCase();
@@ -25,6 +42,8 @@ export function detectMediaKind(url?: string | null): DetectedMediaKind {
 
   const lower = clean.toLowerCase();
 
+  if (isLikelySvgaUrl(clean)) return 'svga';
+
   // Check data URIs first
   if (lower.startsWith('data:')) {
     if (lower.startsWith('data:video/')) return 'video';
@@ -44,6 +63,7 @@ export function detectMediaKind(url?: string | null): DetectedMediaKind {
   const dotIdx = lastSegment.lastIndexOf('.');
   if (dotIdx > 0) {
     const ext = lastSegment.slice(dotIdx + 1);
+    if (SVGA_EXTS.includes(ext)) return 'svga';
     if (VIDEO_EXTS.includes(ext)) return 'video';
     if (ANIMATED_IMG_EXTS.includes(ext)) return 'animated_image';
     if (STATIC_IMG_EXTS.includes(ext)) return 'image';
@@ -55,6 +75,9 @@ export function detectMediaKind(url?: string | null): DetectedMediaKind {
     const formatMatch = queryPart.match(/(?:^|&)(?:format|fm|f|ext|type|mime|mime_type)=([^&]+)/);
     if (formatMatch) {
       const val = decodeURIComponent(formatMatch[1]);
+      if (val.includes('svga')) {
+        return 'svga';
+      }
       if (VIDEO_EXTS.some((ext) => val.includes(ext)) || val.includes('video')) {
         return 'video';
       }
@@ -76,6 +99,7 @@ export function getMediaFormatLabel(url?: string | null): string {
   const clean = normalizeMediaUrl(url);
   if (!clean) return '';
 
+  if (isLikelySvgaUrl(clean)) return 'SVGA';
   if (isLikelyVapUrl(clean)) return 'VAP';
 
   const lower = clean.toLowerCase();
@@ -94,6 +118,7 @@ export function getMediaFormatLabel(url?: string | null): string {
   if (dotIdx > 0) {
     const ext = lastSegment.slice(dotIdx + 1).toUpperCase();
     if (
+      SVGA_EXTS.includes(ext.toLowerCase()) ||
       VIDEO_EXTS.includes(ext.toLowerCase()) ||
       ANIMATED_IMG_EXTS.includes(ext.toLowerCase()) ||
       STATIC_IMG_EXTS.includes(ext.toLowerCase()) ||
@@ -104,6 +129,7 @@ export function getMediaFormatLabel(url?: string | null): string {
   }
 
   const kind = detectMediaKind(clean);
+  if (kind === 'svga') return 'SVGA';
   if (kind === 'video') return 'VIDEO';
   if (kind === 'animated_image') return 'GIF/WEBP';
   if (kind === 'image') return 'IMG';

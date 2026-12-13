@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
+import { SmartMediaView } from './SmartMediaView';
 import {
   Copy,
   Check,
@@ -297,11 +298,12 @@ export const ProfileScreen: React.FC = () => {
                     />
                   </div>
                   {equippedFrame?.previewUrl && (
-                    <img
-                      src={equippedFrame.previewUrl}
+                    <SmartMediaView
+                      mode="thumbnail"
+                      url={equippedFrame.previewUrl}
                       alt={equippedFrame.nameAr}
-                      referrerPolicy="no-referrer"
                       className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[78px] h-[78px] object-contain z-20"
+                      fallback={null}
                     />
                   )}
                 </div>

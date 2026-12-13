@@ -3,6 +3,24 @@
   "updatedAt": "2026-11-25T00:54:07.278Z",
   "gifts": [
     {
+      "id": "gift_cp_exclusive_svga",
+      "name": "Royal CP Gift",
+      "nameAr": "هدية العشاق الملكية CP",
+      "category": "cp",
+      "coinPrice": 5200,
+      "diamondReward": 2600,
+      "icon": "💑",
+      "imageUrl": "https://files.catbox.moe/keegwi.svga",
+      "videoUrl": "https://files.catbox.moe/keegwi.svga",
+      "effectDurationSec": 8,
+      "accentColor": "#ec4899",
+      "animationType": "svga",
+      "soundEffect": "magic",
+      "isLucky": false,
+      "descriptionAr": "هدية السي بي الملكية الحصرية بتأثير SVGA كامل الغرفة.",
+      "updatedAt": "2026-12-13T12:00:00.000Z"
+    },
+    {
       "id": "gift_custom_1795568052614",
       "name": "ss",
       "nameAr": "ss",

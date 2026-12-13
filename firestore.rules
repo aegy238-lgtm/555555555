@@ -400,6 +400,22 @@ service cloud.firestore {
           && data.adminUserIds.size() <= 100
           && (data.adminUserIds.size() == 0 || data.adminUserIds[0] is string)
           && isOptionalStringMax(data, 'updatedAt', 64)
+        ) || (
+          settingId == 'vipTiers'
+          && data.keys().hasAll(['tiers', 'serverUpdatedAt'])
+          && data.keys().hasOnly(['tiers', 'updatedAt', 'serverUpdatedAt'])
+          && data.tiers is list
+          && data.tiers.size() <= 20
+          && (data.tiers.size() == 0 || data.tiers[0] is map)
+          && isOptionalStringMax(data, 'updatedAt', 64)
+        ) || (
+          settingId == 'heroBanners'
+          && data.keys().hasAll(['banners', 'serverUpdatedAt'])
+          && data.keys().hasOnly(['banners', 'updatedAt', 'serverUpdatedAt'])
+          && data.banners is list
+          && data.banners.size() <= 30
+          && (data.banners.size() == 0 || data.banners[0] is map)
+          && isOptionalStringMax(data, 'updatedAt', 64)
         )
       );
     }
@@ -608,12 +624,12 @@ service cloud.firestore {
     // 9. Global App Settings (Lucky Gift Odds, Voice Config, Jackpot Ticker, Betting Games Config, Rocket Config, Full Admin Roles)
     match /appSettings/{settingId} {
       allow get: if isValidId(settingId) && (
-        settingId in ['luckyConfig', 'agoraConfig', 'jackpot', 'gamesConfig', 'rocketConfig'] ||
+        settingId in ['luckyConfig', 'agoraConfig', 'jackpot', 'gamesConfig', 'rocketConfig', 'vipTiers', 'heroBanners'] ||
         (settingId == 'adminRoles' && isSignedIn())
       );
       allow list: if false;
       allow create, update: if isVerifiedUser() && isValidId(settingId)
-        && settingId in ['luckyConfig', 'agoraConfig', 'jackpot', 'gamesConfig', 'rocketConfig', 'adminRoles']
+        && settingId in ['luckyConfig', 'agoraConfig', 'jackpot', 'gamesConfig', 'rocketConfig', 'adminRoles', 'vipTiers', 'heroBanners']
         && isValidAppSetting(settingId, incoming())
         && (isAdmin() || settingId == 'jackpot');
       allow delete: if isSignedIn() && isValidId(settingId) && isAdmin();

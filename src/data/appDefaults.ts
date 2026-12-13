@@ -1,6 +1,7 @@
 import {
   Agency,
   GiftItem,
+  HeroBannerItem,
   RechargeAgent,
   RocketLevelConfig,
   RoomBackground,
@@ -72,6 +73,58 @@ export const STARTER_DEFAULT_GIFT: GiftItem = {
   isStarterDefault: true,
   descriptionAr: 'هدية ترحيبية افتراضية تظهر تلقائياً حتى إضافة هدايا جديدة من لوحة المدير.',
 };
+
+export const CP_EXCLUSIVE_GIFT_ID = 'gift_cp_exclusive_svga';
+
+export const CP_EXCLUSIVE_GIFT: GiftItem = {
+  id: CP_EXCLUSIVE_GIFT_ID,
+  name: 'Royal CP Gift',
+  nameAr: 'هدية العشاق الملكية CP',
+  category: 'cp',
+  coinPrice: 5200,
+  diamondReward: 2600,
+  icon: '💑',
+  imageUrl: 'https://files.catbox.moe/keegwi.svga',
+  videoUrl: 'https://files.catbox.moe/keegwi.svga',
+  effectDurationSec: 8,
+  accentColor: '#ec4899',
+  animationType: 'svga',
+  soundEffect: 'magic',
+  descriptionAr: 'هدية السي بي الملكية الحصرية بتأثير SVGA كامل الغرفة.',
+};
+
+export const DEFAULT_HERO_BANNERS: HeroBannerItem[] = [
+  {
+    id: 'banner_gala',
+    imageUrl: '/assets/hawa/hero_banner_1.jpg',
+    badge: 'موسم القمة 👑',
+    title: 'بطولة الغرف الصوتية الملكية',
+    subtitle: 'تصدر قائمة الأثرياء والغرف واربح أوسمة وهدايا حصرية',
+    actionModal: 'leaderboard',
+    enabled: true,
+    order: 1,
+  },
+  {
+    id: 'banner_vip',
+    imageUrl: '/assets/hawa/hero_banner_2.jpg',
+    badge: 'امتيازات VIP 💎',
+    title: 'كرنفال كبار الشخصيات والهدايا',
+    subtitle: 'دخوليات فخمة، إطارات ذهبية ومكافآت يومية محفوظة على حسابك',
+    actionModal: 'vip',
+    enabled: true,
+    order: 2,
+  },
+  {
+    id: 'banner_cp_svga',
+    imageUrl: '/assets/hawa/card_couples.jpg',
+    badge: 'هدايا CP الحصرية 💑',
+    title: 'هدية السي بي الملكية بتقنية SVGA',
+    subtitle: 'أرسل هدية الارتباط الخاصة داخل الغرف وشاهد التأثير السينمائي الكامل',
+    actionModal: 'cp_center',
+    enabled: true,
+    order: 3,
+  },
+];
 
 export const LEGACY_MOCK_GIFT_IDS: string[] = [
   'g_rose',

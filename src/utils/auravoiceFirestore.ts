@@ -19,6 +19,7 @@ import type {
   BettingGameConfig,
   GiftItem,
   GlobalJackpotBannerState,
+  HeroBannerItem,
   LuckyGiftConfig,
   RechargeAgent,
   RocketLevelConfig,
@@ -28,6 +29,7 @@ import type {
   StoreItem,
   Transaction,
   User,
+  VipTier,
   VoiceRoom,
 } from '../types';
 
@@ -843,6 +845,77 @@ export async function saveGlobalJackpotToFirestore(
   }
 }
 
+export async function saveVipTiersToFirestore(tiers: VipTier[]): Promise<boolean> {
+  const path = 'appSettings/vipTiers';
+  try {
+    const cleanTiers = (tiers || []).slice(0, 20).map((t, idx) =>
+      stripUndefined({
+        level: clampNumber(t.level, 1, 20, idx + 1),
+        nameAr: clampString(t.nameAr, 64, `VIP ${idx + 1}`),
+        nameEn: clampString(t.nameEn, 64, `VIP ${idx + 1}`),
+        coinCostMonthly: clampNumber(t.coinCostMonthly, 0, 1000000000, 10000),
+        badgeIcon: clampString(t.badgeIcon, 16, '👑'),
+        badgeUrl: t.badgeUrl ? clampString(t.badgeUrl, 200000, '') : undefined,
+        frameColor: clampString(t.frameColor, 64, '#f59e0b'),
+        frameUrl: t.frameUrl ? clampString(t.frameUrl, 200000, '') : undefined,
+        entranceName: clampString(t.entranceName, 80, 'دخولية ملكية'),
+        entranceIcon: clampString(t.entranceIcon, 16, '✨'),
+        entranceVideoUrl: t.entranceVideoUrl ? clampString(t.entranceVideoUrl, 200000, '') : undefined,
+        chatColor: clampString(t.chatColor, 64, '#fde68a'),
+        perks: Array.isArray(t.perks)
+          ? t.perks.slice(0, 12).map((p) => clampString(p, 140, '')).filter(Boolean)
+          : [],
+        enabled: t.enabled !== false,
+      })
+    );
+    await setDoc(
+      doc(db, 'appSettings', 'vipTiers'),
+      stripUndefined({
+        tiers: cleanTiers,
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
+export async function saveHeroBannersToFirestore(banners: HeroBannerItem[]): Promise<boolean> {
+  const path = 'appSettings/heroBanners';
+  try {
+    const cleanBanners = (banners || []).slice(0, 30).map((b, idx) =>
+      stripUndefined({
+        id: sanitizeId(b.id, `banner_${idx + 1}`),
+        title: clampString(b.title, 120, 'بنر إعلاني'),
+        subtitle: clampString(b.subtitle, 220, ''),
+        badge: clampString(b.badge, 48, 'مميز'),
+        imageUrl: clampString(b.imageUrl, 200000, ''),
+        actionModal: clampString(b.actionModal, 32, 'none'),
+        enabled: b.enabled !== false,
+        order: clampNumber(b.order, 0, 999, idx + 1),
+        updatedAt: clampString(b.updatedAt || new Date().toISOString(), 64, ''),
+      })
+    );
+    await setDoc(
+      doc(db, 'appSettings', 'heroBanners'),
+      stripUndefined({
+        banners: cleanBanners,
+        updatedAt: new Date().toISOString(),
+        serverUpdatedAt: serverTimestamp(),
+      }),
+      { merge: true }
+    );
+    return true;
+  } catch (error) {
+    logAndSwallow(error, OperationType.WRITE, path);
+    return false;
+  }
+}
+
 // ============================================================================
 // Full Seed / Push Utility (Seeds all gifts, store items, rooms, settings to qweee3-cafb0)
 // ============================================================================
@@ -1253,6 +1326,8 @@ export function subscribeAppSettings(handlers: {
   onGamesConfig?: (games: BettingGameConfig[]) => void;
   onRocketLevels?: (levels: RocketLevelConfig[]) => void;
   onAdminUserIds?: (ids: string[]) => void;
+  onVipTiers?: (tiers: VipTier[]) => void;
+  onHeroBanners?: (banners: HeroBannerItem[]) => void;
 }): Unsubscribe {
   const unsubLucky = onSnapshot(
     doc(db, 'appSettings', 'luckyConfig'),
@@ -1329,6 +1404,32 @@ export function subscribeAppSettings(handlers: {
     (error) => logAndSwallow(error, OperationType.GET, 'appSettings/adminRoles')
   );
 
+  const unsubVipTiers = onSnapshot(
+    doc(db, 'appSettings', 'vipTiers'),
+    (snap) => {
+      if (snap.exists() && handlers.onVipTiers) {
+        const d = snap.data() as { tiers?: VipTier[] };
+        if (Array.isArray(d?.tiers) && d.tiers.length > 0) {
+          handlers.onVipTiers(d.tiers);
+        }
+      }
+    },
+    (error) => logAndSwallow(error, OperationType.GET, 'appSettings/vipTiers')
+  );
+
+  const unsubHeroBanners = onSnapshot(
+    doc(db, 'appSettings', 'heroBanners'),
+    (snap) => {
+      if (snap.exists() && handlers.onHeroBanners) {
+        const d = snap.data() as { banners?: HeroBannerItem[] };
+        if (Array.isArray(d?.banners)) {
+          handlers.onHeroBanners(d.banners);
+        }
+      }
+    },
+    (error) => logAndSwallow(error, OperationType.GET, 'appSettings/heroBanners')
+  );
+
   return () => {
     unsubLucky();
     unsubAgora();
@@ -1336,6 +1437,8 @@ export function subscribeAppSettings(handlers: {
     unsubGames();
     unsubRocket();
     unsubAdminRoles();
+    unsubVipTiers();
+    unsubHeroBanners();
   };
 }
 

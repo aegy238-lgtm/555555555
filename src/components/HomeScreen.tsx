@@ -20,6 +20,8 @@ import {
   ChevronLeft,
 } from 'lucide-react';
 
+import { SmartMediaView } from './SmartMediaView';
+import { DEFAULT_HERO_BANNERS } from '../data/appDefaults';
 import royalMajlisBg from '../assets/images/room_bg_royal_majlis_1795294234181.jpg';
 import midnightLoungeBg from '../assets/images/room_bg_midnight_lounge_1795294231147.jpg';
 import starlightSkyBg from '../assets/images/room_bg_starlight_sky_1795294232054.jpg';
@@ -49,6 +51,7 @@ export const HomeScreen: React.FC = () => {
   const {
     rooms,
     roomBackgrounds,
+    heroBanners,
     currentUser,
     isRoomModerator,
     joinRoom,
@@ -68,12 +71,24 @@ export const HomeScreen: React.FC = () => {
   const [passwordError, setPasswordError] = useState<string | null>(null);
   const [joinFeedbackToast, setJoinFeedbackToast] = useState<string | null>(null);
 
+  const visibleBanners = React.useMemo(() => {
+    const active = heroBanners
+      .filter((b) => b.enabled !== false)
+      .sort((a, b) => a.order - b.order);
+    return active.length > 0 ? active : DEFAULT_HERO_BANNERS;
+  }, [heroBanners]);
+
   useEffect(() => {
+    setHeroIndex((prev) => (prev >= visibleBanners.length ? 0 : prev));
+  }, [visibleBanners.length]);
+
+  useEffect(() => {
+    if (visibleBanners.length <= 1) return;
     const timer = window.setInterval(() => {
-      setHeroIndex((prev) => (prev + 1) % HERO_SLIDES.length);
+      setHeroIndex((prev) => (prev + 1) % visibleBanners.length);
     }, 5000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [visibleBanners.length]);
 
   const triggerJoinToast = (msg: string) => {
     setJoinFeedbackToast(msg);
@@ -137,7 +152,7 @@ export const HomeScreen: React.FC = () => {
       ? [...filteredRooms].reverse()
       : filteredRooms;
 
-  const activeSlide = HERO_SLIDES[heroIndex];
+  const activeSlide = visibleBanners[heroIndex % visibleBanners.length] || visibleBanners[0];
 
   return (
     <div
@@ -300,46 +315,56 @@ export const HomeScreen: React.FC = () => {
         ) : (
           <>
             {/* Hero Carousel Banner */}
-            <div className="relative rounded-[20px] overflow-hidden border border-white/[0.08] shadow-2xl aspect-[16/7] bg-[#191a1e]">
-              <img
-                src={activeSlide.image}
-                alt={activeSlide.title}
-                className="w-full h-full object-cover transition-all duration-700"
-              />
-              <div className="absolute inset-0 bg-gradient-to-l from-black/80 via-black/35 to-transparent" />
-              <button
-                type="button"
-                onClick={() => setActiveModal(activeSlide.actionModal)}
-                className="absolute inset-0 p-3.5 flex flex-col justify-between text-right"
-              >
-                <span className="self-start px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[10px] font-black">
-                  {activeSlide.badge}
-                </span>
-                <div className="max-w-[78%]">
-                  <h2 className="text-sm font-black text-white drop-shadow">
-                    {activeSlide.title}
-                  </h2>
-                  <p className="text-[11px] text-zinc-200/90 mt-0.5 line-clamp-1">
-                    {activeSlide.subtitle}
-                  </p>
-                </div>
-              </button>
+            {activeSlide && (
+              <div className="relative rounded-[20px] overflow-hidden border border-white/[0.08] shadow-2xl aspect-[16/7] bg-[#191a1e]">
+                <SmartMediaView
+                  mode="thumbnail"
+                  url={activeSlide.imageUrl || '/assets/hawa/hero_banner_1.jpg'}
+                  alt={activeSlide.title}
+                  className="w-full h-full object-cover transition-all duration-700"
+                  fallback={
+                    <div className="w-full h-full bg-gradient-to-br from-indigo-900 via-purple-900 to-slate-900" />
+                  }
+                />
+                <div className="absolute inset-0 bg-gradient-to-l from-black/80 via-black/35 to-transparent" />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (activeSlide.actionModal && activeSlide.actionModal !== 'none') {
+                      setActiveModal(activeSlide.actionModal);
+                    }
+                  }}
+                  className="absolute inset-0 p-3.5 flex flex-col justify-between text-right"
+                >
+                  <span className="self-start px-2.5 py-0.5 rounded-full bg-black/55 backdrop-blur-md border border-amber-400/40 text-amber-300 text-[10px] font-black">
+                    {activeSlide.badge}
+                  </span>
+                  <div className="max-w-[78%]">
+                    <h2 className="text-sm font-black text-white drop-shadow">
+                      {activeSlide.title}
+                    </h2>
+                    <p className="text-[11px] text-zinc-200/90 mt-0.5 line-clamp-1">
+                      {activeSlide.subtitle}
+                    </p>
+                  </div>
+                </button>
 
-              {/* Carousel Dots */}
-              <div className="absolute bottom-2.5 left-3.5 flex items-center gap-1.5 z-10">
-                {HERO_SLIDES.map((s, idx) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setHeroIndex(idx)}
-                    aria-label={s.title}
-                    className={`h-1.5 rounded-full transition-all ${
-                      idx === heroIndex ? 'w-5 bg-[#2DD4BF]' : 'w-1.5 bg-white/40'
-                    }`}
-                  />
-                ))}
+                {/* Carousel Dots */}
+                <div className="absolute bottom-2.5 left-3.5 flex items-center gap-1.5 z-10">
+                  {visibleBanners.map((s, idx) => (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setHeroIndex(idx)}
+                      aria-label={s.title}
+                      className={`h-1.5 rounded-full transition-all ${
+                        idx === heroIndex ? 'w-5 bg-[#2DD4BF]' : 'w-1.5 bg-white/40'
+                      }`}
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             {/* 3 Luxury Feature Cards Row: الترتيب | العشاق | الفعاليات */}
             <div className="grid grid-cols-3 gap-2">
@@ -367,8 +392,8 @@ export const HomeScreen: React.FC = () => {
 
               <button
                 type="button"
-                onClick={() => setActiveModal('vip')}
-                className="group relative h-[84px] rounded-2xl overflow-hidden border border-rose-400/25 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
+                onClick={() => setActiveModal('cp_center')}
+                className="group relative h-[84px] rounded-2xl overflow-hidden border border-pink-500/30 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
               >
                 <img
                   src="/assets/hawa/card_couples.jpg"
@@ -382,29 +407,29 @@ export const HomeScreen: React.FC = () => {
                     <div className="text-xs font-black text-white leading-tight">
                       العشاق
                     </div>
-                    <div className="text-[9.5px] text-pink-200/85">مساحة VIP & CP</div>
+                    <div className="text-[9.5px] text-pink-200/85">مركز السي بي</div>
                   </div>
                 </div>
               </button>
 
               <button
                 type="button"
-                onClick={() => setActiveModal('daily_checkin')}
-                className="group relative h-[84px] rounded-2xl overflow-hidden border border-[#2DD4BF]/30 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
+                onClick={() => setActiveModal('top_supporters')}
+                className="group relative h-[84px] rounded-2xl overflow-hidden border border-amber-400/30 bg-[#191a1e] text-right shadow-lg active:scale-[0.98] transition"
               >
                 <img
                   src="/assets/hawa/card_events.jpg"
-                  alt="الفعاليات"
+                  alt="الداعمين"
                   className="absolute inset-0 w-full h-full object-cover opacity-80 group-hover:scale-105 transition duration-500"
                 />
                 <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/30 to-transparent" />
                 <div className="relative z-10 h-full p-2 flex flex-col justify-between">
-                  <Sparkles className="w-4 h-4 text-[#2DD4BF]" />
+                  <Trophy className="w-4 h-4 text-amber-300" />
                   <div>
                     <div className="text-xs font-black text-white leading-tight">
-                      الفعاليات
+                      الداعمين
                     </div>
-                    <div className="text-[9.5px] text-[#2DD4BF]">مكافآت يومية</div>
+                    <div className="text-[9.5px] text-amber-300">أقوى الأثرياء</div>
                   </div>
                 </div>
               </button>

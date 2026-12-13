@@ -1,18 +1,7 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import {
-  Crown,
-  Check,
-  X,
-  Coins,
-  Sparkles,
-  ShieldCheck,
-  Flame,
-  Zap,
-  Gift,
-  Star,
-  Lock,
-} from 'lucide-react';
+import { X, Sparkles } from 'lucide-react';
+import { SmartMediaView } from './SmartMediaView';
 
 interface VipCenterModalProps {
   isOpen: boolean;
@@ -22,15 +11,27 @@ interface VipCenterModalProps {
 export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose }) => {
   const { vipTiers, currentUser, purchaseVip, rechargeCoins, setActiveModal } = useApp();
 
+  const visibleTiers = React.useMemo(() => {
+    const enabled = vipTiers.filter((t) => t.enabled !== false);
+    return enabled.length > 0 ? enabled : vipTiers;
+  }, [vipTiers]);
+
   const [selectedVipLevel, setSelectedVipLevel] = useState<number>(
-    currentUser.vipLevel > 0 ? currentUser.vipLevel : 4
+    currentUser.vipLevel > 0 ? currentUser.vipLevel : visibleTiers[0]?.level || 4
   );
   const [durationMonths, setDurationMonths] = useState<number>(1);
   const [previewEntrance, setPreviewEntrance] = useState(false);
 
+  useEffect(() => {
+    if (visibleTiers.length > 0 && !visibleTiers.some((t) => t.level === selectedVipLevel)) {
+      setSelectedVipLevel(visibleTiers[0].level);
+    }
+  }, [visibleTiers, selectedVipLevel]);
+
   if (!isOpen) return null;
 
-  const currentTier = vipTiers.find((v) => v.level === selectedVipLevel) || vipTiers[0];
+  const currentTier = visibleTiers.find((v) => v.level === selectedVipLevel) || visibleTiers[0];
+  if (!currentTier) return null;
 
   const discountMultiplier = durationMonths === 3 ? 0.9 : durationMonths === 12 ? 0.75 : 1.0;
   const totalCost = Math.round(currentTier.coinCostMonthly * durationMonths * discountMultiplier);
@@ -38,7 +39,6 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
 
   const handleSubscribe = () => {
     if (!hasEnoughCoins) {
-      // Top up helper so the user can test any VIP level immediately
       rechargeCoins(totalCost, 'VIP Instant Upgrade Bonus');
     }
     const success = purchaseVip(currentTier.level, durationMonths);
@@ -61,7 +61,28 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal select-none">
       <div className="w-full max-w-[430px] bg-gradient-to-b from-[#1a130c] via-[#120d08] to-[#0c0805] border-t-2 border-amber-500/60 rounded-t-[28px] shadow-[0_0_50px_rgba(245,158,11,0.3)] overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)] text-white">
-        
+        {previewEntrance && currentTier.entranceVideoUrl && (
+          <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center pointer-events-auto">
+            <div className="relative w-full max-w-[430px] h-[100dvh] max-h-[100dvh] md:h-[min(900px,calc(100dvh-1.5rem))] md:rounded-[30px] md:border md:border-amber-500/25 bg-[#090c14]/90 overflow-hidden shadow-2xl">
+              <SmartMediaView
+                mode="stage"
+                url={currentTier.entranceVideoUrl}
+                muted={false}
+                loop={false}
+                onEnded={() => setPreviewEntrance(false)}
+              />
+              <button
+                type="button"
+                onClick={() => setPreviewEntrance(false)}
+                className="absolute top-5 left-5 z-[80] px-4 py-2 rounded-full bg-black/80 border border-amber-400/40 text-amber-200 text-xs font-black flex items-center gap-1.5"
+              >
+                <X className="w-4 h-4" />
+                <span>إغلاق المعاينة</span>
+              </button>
+            </div>
+          </div>
+        )}
+
         {/* Top Royal Header */}
         <div className="px-4 py-3.5 bg-gradient-to-r from-amber-950/90 via-stone-900 to-amber-950/90 border-b border-amber-500/30 flex items-center justify-between">
           <button
@@ -90,9 +111,9 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
           </button>
         </div>
 
-        {/* Horizontal VIP 1 - 15 Selector */}
+        {/* Horizontal VIP Selector */}
         <div className="px-3 py-2.5 bg-black/60 border-b border-amber-500/20 flex items-center gap-2 overflow-x-auto no-scrollbar">
-          {vipTiers.map((tier) => {
+          {visibleTiers.map((tier) => {
             const isSelected = selectedVipLevel === tier.level;
             const isUnlocked = currentUser.vipLevel >= tier.level;
 
@@ -108,7 +129,17 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
                     : 'bg-white/5 text-stone-400 border border-white/10'
                 }`}
               >
-                <span>{tier.badgeIcon}</span>
+                {tier.badgeUrl ? (
+                  <SmartMediaView
+                    mode="thumbnail"
+                    url={tier.badgeUrl}
+                    alt={tier.nameAr}
+                    className="w-4 h-4 object-contain"
+                    fallback={<span>{tier.badgeIcon}</span>}
+                  />
+                ) : (
+                  <span>{tier.badgeIcon}</span>
+                )}
                 <span>VIP {tier.level}</span>
               </button>
             );
@@ -117,12 +148,11 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
 
         {/* Scrollable Body */}
         <div className="flex-1 overflow-y-auto p-4 space-y-4">
-          
           {/* 3D Animated Emblem Card */}
           <div className="relative rounded-3xl p-5 bg-gradient-to-br from-amber-900/40 via-[#1f150b] to-amber-950/60 border-2 border-amber-400/70 shadow-2xl overflow-hidden flex flex-col items-center text-center">
             <div className="absolute -top-12 inset-x-0 h-28 bg-amber-400/20 blur-2xl pointer-events-none" />
 
-            {/* Live Entrance Preview Overlay */}
+            {/* Live Entrance Preview Banner */}
             {previewEntrance && (
               <div className="mb-3 w-full py-2 px-3 rounded-2xl bg-gradient-to-r from-amber-500 via-yellow-300 to-amber-600 text-slate-950 font-black text-xs flex items-center justify-center gap-2 animate-bounce shadow-lg">
                 <span className="text-xl">{currentTier.entranceIcon}</span>
@@ -132,22 +162,39 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
               </div>
             )}
 
-            {/* 3D Crest + User Avatar */}
-            <div className="relative w-24 h-24 rounded-full p-1 bg-gradient-to-tr from-amber-500 via-yellow-200 to-amber-600 shadow-[0_0_30px_rgba(245,158,11,0.7)] flex items-center justify-center mb-3">
-              <img
-                src={currentUser.avatar}
-                alt={currentUser.displayName}
-                className="w-full h-full rounded-full object-cover border-2 border-slate-950"
-              />
-              <span className="absolute -top-3 text-2xl drop-shadow">👑</span>
-              <span className="absolute -bottom-2 px-3 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-black text-xs border border-white shadow">
+            {/* 3D Crest + User Avatar + Optional Custom VIP Frame */}
+            <div className="relative w-28 h-28 flex items-center justify-center mb-3">
+              <div
+                className="relative w-22 h-22 rounded-full p-1 shadow-[0_0_30px_rgba(245,158,11,0.7)] flex items-center justify-center"
+                style={{ backgroundColor: currentTier.frameColor || '#f59e0b' }}
+              >
+                <img
+                  src={currentUser.avatar}
+                  alt={currentUser.displayName}
+                  className="w-full h-full rounded-full object-cover border-2 border-slate-950"
+                />
+              </div>
+              {currentTier.frameUrl && (
+                <SmartMediaView
+                  mode="thumbnail"
+                  url={currentTier.frameUrl}
+                  alt={currentTier.nameAr}
+                  className="pointer-events-none absolute inset-0 w-full h-full object-contain z-20"
+                  fallback={null}
+                />
+              )}
+              <span className="absolute -top-2 z-30 text-2xl drop-shadow">👑</span>
+              <span className="absolute -bottom-1 z-30 px-3 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-black text-xs border border-white shadow">
                 VIP {currentTier.level}
               </span>
             </div>
 
             <h3 className="text-lg font-black text-amber-300 mt-1">{currentTier.nameAr}</h3>
             <p className="text-xs text-stone-300 mt-0.5">
-              الدخولية الملكية: <span className="text-yellow-300 font-bold">{currentTier.entranceName} {currentTier.entranceIcon}</span>
+              الدخولية الملكية:{' '}
+              <span className="text-yellow-300 font-bold">
+                {currentTier.entranceName} {currentTier.entranceIcon}
+              </span>
             </p>
 
             <button
@@ -158,6 +205,23 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
               <span>معاينة دخولية الغرفة الحية</span>
             </button>
           </div>
+
+          {/* Custom Admin Perks Pills */}
+          {Array.isArray(currentTier.perks) && currentTier.perks.length > 0 && (
+            <div className="rounded-2xl bg-amber-500/10 border border-amber-400/30 p-3 space-y-1.5 text-right">
+              <div className="text-xs font-black text-amber-300">المميزات الخاصة بهذه الرتبة</div>
+              <div className="flex flex-wrap gap-1.5">
+                {currentTier.perks.map((perk, idx) => (
+                  <span
+                    key={idx}
+                    className="px-2.5 py-1 rounded-xl bg-black/40 border border-amber-400/25 text-[11px] font-bold text-amber-100"
+                  >
+                    ✨ {perk}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           {/* 8 3D VIP Privileges Grid */}
           <div className="space-y-2">

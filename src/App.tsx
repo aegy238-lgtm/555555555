@@ -43,6 +43,12 @@ const BackpackModal = lazy(() =>
 const GameCenterModal = lazy(() =>
   import('./components/GameCenterModal').then((m) => ({ default: m.GameCenterModal }))
 );
+const CpCenterModal = lazy(() =>
+  import('./components/CpCenterModal').then((m) => ({ default: m.CpCenterModal }))
+);
+const TopSupportersModal = lazy(() =>
+  import('./components/TopSupportersModal').then((m) => ({ default: m.TopSupportersModal }))
+);
 const AgencyPortalModal = lazy(() =>
   import('./components/AgencyPortalModal').then((m) => ({ default: m.AgencyPortalModal }))
 );
@@ -207,6 +213,12 @@ const MainLayout: React.FC = () => {
         )}
         {activeModal === 'daily_checkin' && (
           <DailyCheckInModal isOpen onClose={() => setActiveModal('none')} />
+        )}
+        {activeModal === 'cp_center' && (
+          <CpCenterModal onClose={() => setActiveModal('none')} />
+        )}
+        {activeModal === 'top_supporters' && (
+          <TopSupportersModal onClose={() => setActiveModal('none')} />
         )}
       </Suspense>
     </div>

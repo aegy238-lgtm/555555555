@@ -484,11 +484,12 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
             referrerPolicy="no-referrer"
             className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover ring-1 ring-amber-300/25 shadow-inner"
           />
-          <img
-            src={item.previewUrl}
+          <SmartMediaView
+            mode="thumbnail"
+            url={item.previewUrl}
             alt={item.nameAr}
-            referrerPolicy="no-referrer"
             className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[112px] h-[112px] sm:w-[144px] sm:h-[144px] object-contain z-20 drop-shadow-[0_6px_18px_rgba(245,180,45,0.28)]"
+            fallback={null}
           />
         </div>
       );
@@ -498,11 +499,13 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
       if (item.previewUrl?.trim()) {
         return (
           <div className="relative w-full h-full overflow-hidden">
-            <img
-              src={item.previewUrl.trim()}
+            <SmartMediaView
+              mode="thumbnail"
+              url={item.previewUrl.trim()}
+              preferVideo={!item.previewUrl}
               alt={item.nameAr}
-              referrerPolicy="no-referrer"
               className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
+              fallback={<span className="text-5xl sm:text-6xl flex items-center justify-center w-full h-full">{item.icon}</span>}
             />
             <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
           </div>
@@ -524,11 +527,12 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
       return (
         <div className="relative w-full h-full overflow-hidden">
           {item.previewUrl ? (
-            <img
-              src={item.previewUrl}
+            <SmartMediaView
+              mode="thumbnail"
+              url={item.previewUrl}
               alt={item.nameAr}
-              referrerPolicy="no-referrer"
               className="w-full h-full object-cover"
+              fallback={<div className="w-full h-full bg-gradient-to-br from-amber-500 via-yellow-600 to-amber-900" />}
             />
           ) : (
             <div className="w-full h-full bg-gradient-to-br from-amber-500 via-yellow-600 to-amber-900" />

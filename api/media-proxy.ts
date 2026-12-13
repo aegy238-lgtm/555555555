@@ -8,6 +8,10 @@ const ALLOWED_MEDIA_PREFIXES = [
   'audio/',
   'application/octet-stream',
   'binary/octet-stream',
+  'application/x-svga',
+  'application/svga',
+  'application/zip',
+  'application/x-zip-compressed',
 ];
 
 function isPrivateOrReservedIp(ip: string): boolean {

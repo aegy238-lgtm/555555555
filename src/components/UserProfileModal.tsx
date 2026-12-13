@@ -21,6 +21,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { GiftModal } from './GiftModal';
+import { SmartMediaView } from './SmartMediaView';
 
 interface UserProfileModalProps {
   isOpen: boolean;
@@ -254,11 +255,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
 
                 {/* Equipped Custom Avatar Frame Overlay */}
                 {userFrame?.previewUrl && (
-                  <img
-                    src={userFrame.previewUrl}
+                  <SmartMediaView
+                    mode="thumbnail"
+                    url={userFrame.previewUrl}
                     alt={userFrame.nameAr}
-                    referrerPolicy="no-referrer"
                     className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[124px] h-[124px] object-contain z-30 drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+                    fallback={null}
                   />
                 )}
               </div>
@@ -276,11 +278,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             {/* Layer 1: Background Image (Custom Uploaded Profile Card Theme OR Royal Golden Imperial Paper) */}
             {hasCustomProfileCard && userProfileCard?.previewUrl ? (
               <div className="absolute inset-0 z-0 pointer-events-none select-none">
-                <img
-                  src={userProfileCard.previewUrl}
+                <SmartMediaView
+                  mode="thumbnail"
+                  url={userProfileCard.previewUrl}
                   alt={userProfileCard.nameAr}
-                  referrerPolicy="no-referrer"
                   className="w-full h-full object-cover object-top"
+                  fallback={null}
                 />
                 {/* Bottom-only soft readability fade so transparent PNG top crests stay crisp & unobstructed */}
                 <div className="absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t from-black/68 via-black/25 to-transparent" />
@@ -381,11 +384,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                         />
                       </div>
                       {userFrame?.previewUrl && (
-                        <img
-                          src={userFrame.previewUrl}
+                        <SmartMediaView
+                          mode="thumbnail"
+                          url={userFrame.previewUrl}
                           alt={userFrame.nameAr}
-                          referrerPolicy="no-referrer"
                           className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120px] h-[120px] object-contain z-30 drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+                          fallback={null}
                         />
                       )}
                     </div>
@@ -488,11 +492,12 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                     className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gradient-to-r from-[#2e1065]/90 via-[#4c1d95]/90 to-[#2e1065]/90 border border-amber-300/80 text-[11px] font-black text-amber-200 shadow-md"
                   >
                     {badge.previewUrl ? (
-                      <img
-                        src={badge.previewUrl}
+                      <SmartMediaView
+                        mode="thumbnail"
+                        url={badge.previewUrl}
                         alt={badge.nameAr}
-                        referrerPolicy="no-referrer"
                         className="w-5 h-5 object-contain"
+                        fallback={<span>{badge.icon}</span>}
                       />
                     ) : (
                       <span>{badge.icon}</span>

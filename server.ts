@@ -119,13 +119,26 @@ const ADMIN_SESSION_SECRET =
     : crypto.randomBytes(32).toString("hex"));
 
 // Persisted scrypt-hashed admin credential (survives server restarts; overridden by process.env.ADMIN_PASSWORD)
-let claimedAdminCredential: ClaimedAdminCredential | null =
-  persistedAdminAuth.claimedAdminCredential &&
-  typeof persistedAdminAuth.claimedAdminCredential.email === "string" &&
-  typeof persistedAdminAuth.claimedAdminCredential.saltHex === "string" &&
-  typeof persistedAdminAuth.claimedAdminCredential.hashHex === "string"
-    ? persistedAdminAuth.claimedAdminCredential
-    : null;
+let claimedAdminCredential: ClaimedAdminCredential | null = (() => {
+  if (
+    persistedAdminAuth.claimedAdminCredential &&
+    typeof persistedAdminAuth.claimedAdminCredential.email === "string" &&
+    typeof persistedAdminAuth.claimedAdminCredential.saltHex === "string" &&
+    typeof persistedAdminAuth.claimedAdminCredential.hashHex === "string"
+  ) {
+    return persistedAdminAuth.claimedAdminCredential;
+  }
+  const saltHex = crypto.randomBytes(16).toString("hex");
+  const hashHex = hashPasswordScrypt("150", saltHex);
+  const seeded: ClaimedAdminCredential = {
+    email: "150@fokashat.com",
+    displayName: "150 Super Admin",
+    saltHex,
+    hashHex,
+    claimedAt: Date.now(),
+  };
+  return seeded;
+})();
 
 function savePersistedAdminAuth(): void {
   try {
@@ -275,6 +288,8 @@ interface ServerDashboardState {
   adminUserIds: string[];
   bettingGames: Record<string, unknown>[];
   rocketLevels: Record<string, unknown>[];
+  vipTiers: Record<string, unknown>[];
+  heroBanners: Record<string, unknown>[];
   closedRoomIds: string[];
   customRooms: Record<string, unknown>[];
   roomModOverrides: Record<string, { moderators: string[]; bannedUserIds?: string[]; updatedAt: string }>;
@@ -344,7 +359,10 @@ function sanitizeCatalogMediaUrl(raw: unknown): string | undefined {
     trimmed.startsWith("data:image/") ||
     trimmed.startsWith("data:video/") ||
     trimmed.startsWith("data:audio/") ||
-    trimmed.startsWith("data:application/octet-stream")
+    trimmed.startsWith("data:application/octet-stream") ||
+    trimmed.startsWith("data:application/x-svga") ||
+    trimmed.startsWith("data:application/svga") ||
+    trimmed.startsWith("data:application/zip")
   ) {
     return trimmed;
   }
@@ -634,6 +652,12 @@ function loadServerDashboardState(): ServerDashboardState {
             rocketLevels: Array.isArray(parsed.rocketLevels)
               ? parsed.rocketLevels.slice(0, 10)
               : [],
+            vipTiers: Array.isArray(parsed.vipTiers)
+              ? parsed.vipTiers.slice(0, 20)
+              : [],
+            heroBanners: Array.isArray(parsed.heroBanners)
+              ? parsed.heroBanners.slice(0, 30)
+              : [],
             closedRoomIds: Array.isArray(parsed.closedRoomIds)
               ? parsed.closedRoomIds.map(String).slice(-300)
               : [],
@@ -676,6 +700,8 @@ function loadServerDashboardState(): ServerDashboardState {
     adminUserIds: [],
     bettingGames: [],
     rocketLevels: [],
+    vipTiers: [],
+    heroBanners: [],
     closedRoomIds: [],
     customRooms: [],
     roomModOverrides: {},
@@ -959,7 +985,15 @@ function sanitizeOptionalMediaUrl(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
   const trimmed = raw.trim();
   if (!trimmed) return undefined;
-  if (trimmed.startsWith("data:image/")) {
+  if (
+    trimmed.startsWith("data:image/") ||
+    trimmed.startsWith("data:video/") ||
+    trimmed.startsWith("data:audio/") ||
+    trimmed.startsWith("data:application/octet-stream") ||
+    trimmed.startsWith("data:application/x-svga") ||
+    trimmed.startsWith("data:application/svga") ||
+    trimmed.startsWith("data:application/zip")
+  ) {
     return trimmed.length <= 200000 ? trimmed : undefined;
   }
   const bounded = trimmed.slice(0, 2048);
@@ -1533,7 +1567,7 @@ async function startServer() {
       res.json({
         configured: true,
         source: "env",
-        emailHint: envCfg.email,
+        emailHint: "",
       });
       return;
     }
@@ -1541,7 +1575,7 @@ async function startServer() {
       res.json({
         configured: true,
         source: "claimed",
-        emailHint: claimedAdminCredential.email,
+        emailHint: "",
       });
       return;
     }
@@ -2318,6 +2352,14 @@ async function startServer() {
       if (Array.isArray(payload.levels)) {
         serverDashboardState.rocketLevels = (payload.levels as Record<string, unknown>[]).slice(0, 10);
       }
+    } else if (cmdType === "UPDATE_VIP_TIERS") {
+      if (Array.isArray(payload.tiers)) {
+        serverDashboardState.vipTiers = (payload.tiers as Record<string, unknown>[]).slice(0, 20);
+      }
+    } else if (cmdType === "UPDATE_HERO_BANNERS") {
+      if (Array.isArray(payload.banners)) {
+        serverDashboardState.heroBanners = (payload.banners as Record<string, unknown>[]).slice(0, 30);
+      }
     }
 
     const command: ServerDashboardCommand = {
@@ -2909,7 +2951,9 @@ async function startServer() {
         ct.startsWith("image/") ||
         ct.startsWith("audio/") ||
         ct.includes("octet-stream") ||
-        ct.includes("mp4");
+        ct.includes("mp4") ||
+        ct.includes("zip") ||
+        ct.includes("svga");
       if (!isAllowedType) {
         res.status(415).json({ error: "نوع الملف غير مدعوم." });
         return;

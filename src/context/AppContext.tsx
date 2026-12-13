@@ -23,6 +23,7 @@ import {
   BettingGameEngine,
   RocketLevelConfig,
   SocialPost,
+  HeroBannerItem,
 } from '../types';
 import { translations, Translations } from '../utils/i18n';
 import {
@@ -34,6 +35,9 @@ import {
   INITIAL_STAFF,
   INITIAL_TRANSACTIONS,
   DEFAULT_ROCKET_LEVELS,
+  DEFAULT_HERO_BANNERS,
+  CP_EXCLUSIVE_GIFT,
+  CP_EXCLUSIVE_GIFT_ID,
   STARTER_DEFAULT_GIFT,
   STARTER_DEFAULT_GIFT_ID,
   LEGACY_MOCK_GIFT_IDS,
@@ -88,6 +92,8 @@ import {
   saveAdminUserIdsToFirestore,
   saveAgoraConfigToFirestore,
   saveGlobalJackpotToFirestore,
+  saveVipTiersToFirestore,
+  saveHeroBannersToFirestore,
   seedAllAppDataToFirestore,
   subscribeGiftsCollection,
   subscribeStoreItemsCollection,
@@ -187,6 +193,7 @@ interface AppContextType {
   activeRoomMessages: RoomChatMessage[];
   gifts: GiftItem[];
   vipTiers: VipTier[];
+  heroBanners: HeroBannerItem[];
   storeItems: StoreItem[];
   agencies: Agency[];
   agents: RechargeAgent[];
@@ -212,8 +219,8 @@ interface AppContextType {
     comboCumulativeCoins: number,
     roomTitle?: string
   ) => { won: boolean; multiplier: number; winCoins: number };
-  activeModal: 'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages' | 'leaderboard' | 'daily_checkin';
-  setActiveModal: (modal: 'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages' | 'leaderboard' | 'daily_checkin') => void;
+  activeModal: 'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages' | 'leaderboard' | 'daily_checkin' | 'cp_center' | 'top_supporters';
+  setActiveModal: (modal: 'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages' | 'leaderboard' | 'daily_checkin' | 'cp_center' | 'top_supporters') => void;
   socialPosts: SocialPost[];
   createSocialPost: (content: string, imageUrl?: string, topic?: string) => Promise<boolean>;
   toggleLikeSocialPost: (postId: string) => void;
@@ -307,6 +314,10 @@ interface AppContextType {
   adminToggleBan: (userId: string) => void;
   adminToggleMute: (userId: string) => void;
   adminSetVipLevel: (userId: string, level: number) => void;
+  adminSaveVipTiers: (tiers: VipTier[]) => void;
+  adminResetVipTiers: () => void;
+  adminSaveHeroBanners: (banners: HeroBannerItem[]) => void;
+  adminResetHeroBanners: () => void;
   adminCloseRoom: (roomId: string) => void;
   adminCreateRoomBackground: (bg: { nameAr: string; imageUrl: string }) => RoomBackground;
   adminDeleteRoomBackground: (bgId: string) => void;
@@ -321,6 +332,8 @@ interface AppContextType {
   adminUpdateAgencyStatus: (agencyId: string, status: 'active' | 'pending' | 'suspended') => void;
   adminZeroUserAccount: (userId: string) => void;
   adminDeleteUserAccount: (userId: string) => void;
+  adminClearAllMessages: () => void;
+  adminResetMonthlyCharisma: () => void;
   bettingGames: BettingGameConfig[];
   adminCreateBettingGame: (game: {
     nameAr: string;
@@ -665,17 +678,132 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed)) {
           const clean = sanitizeRealGifts(parsed);
+          const seededFlag = localStorage.getItem('auravoice_cp_gift_seeded_v1');
+          if (!seededFlag) {
+            try {
+              localStorage.setItem('auravoice_cp_gift_seeded_v1', '1');
+            } catch {
+              // ignore
+            }
+            if (!clean.some((g) => g.id === CP_EXCLUSIVE_GIFT_ID)) {
+              return [CP_EXCLUSIVE_GIFT, ...clean];
+            }
+          }
           if (clean.length > 0) return clean;
         }
       } catch (e) {
         // ignore
       }
     }
+    try {
+      localStorage.setItem('auravoice_cp_gift_seeded_v1', '1');
+    } catch {
+      // ignore
+    }
     const snapshotClean = sanitizeRealGifts(SNAPSHOT_GIFTS);
-    return snapshotClean.length > 0 ? snapshotClean : [STARTER_DEFAULT_GIFT];
+    return snapshotClean.length > 0 ? snapshotClean : [CP_EXCLUSIVE_GIFT, STARTER_DEFAULT_GIFT];
   });
 
-  const [vipTiers] = useState<VipTier[]>(VIP_TIERS);
+  const normalizeVipTiers = React.useCallback((raw: unknown): VipTier[] => {
+    if (!Array.isArray(raw) || raw.length === 0) return VIP_TIERS;
+    const valid = raw
+      .filter((t): t is Partial<VipTier> => Boolean(t && typeof t === 'object'))
+      .map((t, idx) => {
+        const lvl = Math.min(20, Math.max(1, Math.round(Number(t.level) || idx + 1)));
+        const fallback = VIP_TIERS.find((def) => def.level === lvl) || VIP_TIERS[VIP_TIERS.length - 1];
+        return {
+          level: lvl,
+          nameAr:
+            typeof t.nameAr === 'string' && t.nameAr.trim() ? t.nameAr.trim() : fallback?.nameAr || `VIP ${lvl}`,
+          nameEn:
+            typeof t.nameEn === 'string' && t.nameEn.trim() ? t.nameEn.trim() : fallback?.nameEn || `VIP ${lvl}`,
+          coinCostMonthly:
+            typeof t.coinCostMonthly === 'number' && Number.isFinite(t.coinCostMonthly)
+              ? Math.max(0, Math.round(t.coinCostMonthly))
+              : fallback?.coinCostMonthly || 10000,
+          badgeIcon:
+            typeof t.badgeIcon === 'string' && t.badgeIcon.trim()
+              ? t.badgeIcon.trim()
+              : fallback?.badgeIcon || '👑',
+          badgeUrl: typeof t.badgeUrl === 'string' && t.badgeUrl.trim() ? t.badgeUrl.trim() : undefined,
+          frameColor:
+            typeof t.frameColor === 'string' && t.frameColor.trim()
+              ? t.frameColor.trim()
+              : fallback?.frameColor || '#f59e0b',
+          frameUrl: typeof t.frameUrl === 'string' && t.frameUrl.trim() ? t.frameUrl.trim() : undefined,
+          entranceName:
+            typeof t.entranceName === 'string' && t.entranceName.trim()
+              ? t.entranceName.trim()
+              : fallback?.entranceName || 'دخولية ملكية',
+          entranceIcon:
+            typeof t.entranceIcon === 'string' && t.entranceIcon.trim()
+              ? t.entranceIcon.trim()
+              : fallback?.entranceIcon || '✨',
+          entranceVideoUrl:
+            typeof t.entranceVideoUrl === 'string' && t.entranceVideoUrl.trim()
+              ? t.entranceVideoUrl.trim()
+              : undefined,
+          perks: Array.isArray(t.perks)
+            ? t.perks.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
+            : fallback?.perks || [],
+          chatColor:
+            typeof t.chatColor === 'string' && t.chatColor.trim()
+              ? t.chatColor.trim()
+              : fallback?.chatColor || '#fde68a',
+          enabled: t.enabled !== false,
+        };
+      })
+      .sort((a, b) => a.level - b.level);
+    return valid.length > 0 ? valid : VIP_TIERS;
+  }, []);
+
+  const [vipTiers, setVipTiers] = useState<VipTier[]>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_vip_tiers_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return VIP_TIERS;
+  });
+
+  const normalizeHeroBanners = React.useCallback((raw: unknown): HeroBannerItem[] => {
+    if (!Array.isArray(raw)) return DEFAULT_HERO_BANNERS;
+    return raw
+      .filter((b): b is Partial<HeroBannerItem> => Boolean(b && typeof b === 'object'))
+      .map((b, idx) => ({
+        id: typeof b.id === 'string' && b.id.trim() ? b.id.trim() : `banner_${Date.now()}_${idx}`,
+        title: typeof b.title === 'string' && b.title.trim() ? b.title.trim() : 'بنر إعلاني',
+        subtitle: typeof b.subtitle === 'string' ? b.subtitle.trim() : '',
+        badge: typeof b.badge === 'string' && b.badge.trim() ? b.badge.trim() : 'مميز ✨',
+        imageUrl: typeof b.imageUrl === 'string' ? b.imageUrl.trim() : '',
+        actionModal: (b.actionModal || 'none') as HeroBannerItem['actionModal'],
+        enabled: b.enabled !== false,
+        order: typeof b.order === 'number' && Number.isFinite(b.order) ? b.order : idx + 1,
+        updatedAt: typeof b.updatedAt === 'string' ? b.updatedAt : undefined,
+      }))
+      .sort((a, b) => a.order - b.order);
+  }, []);
+
+  const [heroBanners, setHeroBanners] = useState<HeroBannerItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_hero_banners_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) {
+          return parsed;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return DEFAULT_HERO_BANNERS;
+  });
   const [storeItems, setStoreItems] = useState<StoreItem[]>(() => {
     try {
       const saved = localStorage.getItem('auravoice_store_items_v1');
@@ -1140,7 +1268,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   );
 
   // Modals
-  const [activeModal, setActiveModal] = useState<'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages' | 'leaderboard' | 'daily_checkin'>('none');
+  const [activeModal, setActiveModal] = useState<'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages' | 'leaderboard' | 'daily_checkin' | 'cp_center' | 'top_supporters'>('none');
   const [viewingProfileUser, setViewingProfileUser] = useState<User | null>(null);
 
   // Local Auth, Firebase Auth & Cloud Sync State
@@ -1388,6 +1516,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore storage quota errors
     }
   }, [bettingGames]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_vip_tiers_v1', JSON.stringify(vipTiers));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [vipTiers]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_hero_banners_v1', JSON.stringify(heroBanners));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [heroBanners]);
 
   // Restore saved local auth user profile + attach Firebase Auth observer
   useEffect(() => {
@@ -1757,6 +1899,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           );
         }
       },
+      onVipTiers: (tiers) => {
+        if (Array.isArray(tiers) && tiers.length > 0) {
+          setVipTiers(normalizeVipTiers(tiers));
+        }
+      },
+      onHeroBanners: (banners) => {
+        if (Array.isArray(banners)) {
+          setHeroBanners(normalizeHeroBanners(banners));
+        }
+      },
     });
 
     return () => {
@@ -1947,6 +2099,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (Array.isArray(state.rocketLevels) && state.rocketLevels.length > 0) {
       setRocketLevels(normalizeRocketLevels(state.rocketLevels));
+    }
+
+    if (Array.isArray(state.vipTiers) && state.vipTiers.length > 0) {
+      setVipTiers(normalizeVipTiers(state.vipTiers));
+    }
+
+    if (Array.isArray(state.heroBanners)) {
+      setHeroBanners(normalizeHeroBanners(state.heroBanners));
     }
 
     if (Array.isArray(state.adminUserIds)) {
@@ -2464,6 +2624,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (cmdType === 'UPDATE_BETTING_GAMES') {
       if (Array.isArray(payload.games)) {
         setBettingGames(payload.games as BettingGameConfig[]);
+      }
+    } else if (cmdType === 'UPDATE_VIP_TIERS') {
+      if (Array.isArray(payload.tiers) && payload.tiers.length > 0) {
+        setVipTiers(normalizeVipTiers(payload.tiers));
+      }
+    } else if (cmdType === 'UPDATE_HERO_BANNERS') {
+      if (Array.isArray(payload.banners)) {
+        setHeroBanners(normalizeHeroBanners(payload.banners));
       }
     } else if (cmdType === 'AGENT_RECHARGE_USER') {
       const agent =
@@ -4912,12 +5080,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const vipInfo = vipTiers.find((v) => v.level === currentUser.vipLevel) || vipTiers[0];
     if (!resolvedItem && (currentUser.vipLevel < 1 || hasRemovedEntrance)) return;
 
+    const vipEntranceFallbackItem: StoreItem | undefined =
+      !resolvedItem && vipInfo?.entranceVideoUrl
+        ? {
+            id: `vip_ent_${vipInfo.level}`,
+            type: 'entrance',
+            nameAr: vipInfo.entranceName || 'دخولية ملكية',
+            nameEn: vipInfo.nameEn || 'VIP Entrance',
+            priceCoins: 0,
+            durationDays: 30,
+            previewUrl: vipInfo.entranceVideoUrl,
+            videoUrl: vipInfo.entranceVideoUrl,
+            previewGradient: 'from-amber-400 to-orange-500',
+            icon: vipInfo.entranceIcon || '🚘',
+            descriptionAr: '',
+          }
+        : undefined;
+
     sound.unlockAudio();
     if (entranceTimerRef.current) {
       window.clearTimeout(entranceTimerRef.current);
       entranceTimerRef.current = null;
     }
-    const resolved = resolveEntranceStageMedia(resolvedItem);
+    const resolved = resolveEntranceStageMedia(resolvedItem || vipEntranceFallbackItem);
     setEntranceBanner({
       id: `ent_${Date.now()}`,
       userName: currentUser.displayName,
@@ -4926,7 +5111,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       entranceName: resolvedItem?.nameAr || vipInfo?.entranceName || 'دخولية ملكية',
       entranceIcon: resolvedItem?.icon || vipInfo?.entranceIcon || '🚘',
       entrancePreviewUrl: resolved.previewThumbUrl,
-      entranceVideoUrl: resolvedItem?.videoUrl?.trim() || undefined,
+      entranceVideoUrl: resolvedItem?.videoUrl?.trim() || vipInfo?.entranceVideoUrl?.trim() || undefined,
       entranceMediaUrl: resolved.primaryUrl,
       preferVideo: resolved.preferVideo,
       isVideoEntrance: resolved.isVideoEntrance,
@@ -5596,6 +5781,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void sendAdminCommand('SET_VIP_LEVEL', { userId, vipLevel: level });
   };
 
+  const adminSaveVipTiers = (tiers: VipTier[]) => {
+    const cleanTiers = normalizeVipTiers(tiers);
+    setVipTiers(cleanTiers);
+    void saveVipTiersToFirestore(cleanTiers);
+    void sendAdminCommand('UPDATE_VIP_TIERS', { tiers: cleanTiers });
+    setCloudMessage('تم حفظ وتحديث مستويات ومزايا الـ VIP لجميع المستخدمين بنجاح.');
+  };
+
+  const adminResetVipTiers = () => {
+    setVipTiers(VIP_TIERS);
+    void saveVipTiersToFirestore(VIP_TIERS);
+    void sendAdminCommand('UPDATE_VIP_TIERS', { tiers: VIP_TIERS });
+    setCloudMessage('تم استعادة مستويات VIP الافتراضية بنجاح.');
+  };
+
+  const adminSaveHeroBanners = (banners: HeroBannerItem[]) => {
+    const cleanBanners = normalizeHeroBanners(banners);
+    setHeroBanners(cleanBanners);
+    void saveHeroBannersToFirestore(cleanBanners);
+    void sendAdminCommand('UPDATE_HERO_BANNERS', { banners: cleanBanners });
+    setCloudMessage('تم حفظ ونشر البنرات والإعلانات الرئيسية لجميع المستخدمين بنجاح.');
+  };
+
+  const adminResetHeroBanners = () => {
+    setHeroBanners(DEFAULT_HERO_BANNERS);
+    void saveHeroBannersToFirestore(DEFAULT_HERO_BANNERS);
+    void sendAdminCommand('UPDATE_HERO_BANNERS', { banners: DEFAULT_HERO_BANNERS });
+    setCloudMessage('تم استعادة البنرات الإعلانية الافتراضية بنجاح.');
+  };
+
   const deleteVoiceRoom = (roomId: string) => {
     const room = rooms.find((r) => r.id === roomId);
     if (!isAdminAccount && (!room || !isRoomOwner(room, currentUser.id))) return;
@@ -6013,6 +6228,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void saveUserInventoryToFirestore(userId, { bagGifts: {}, ownedStoreItems: {} });
     void sendAdminCommand('ZERO_USER_ACCOUNT', { userId });
     setCloudMessage('تم تصفير رصيد وحقيبة ومستوى الحساب بنجاح.');
+  };
+
+  const adminClearAllMessages = () => {
+    try {
+      localStorage.removeItem('auravoice_inbox_messages_v1');
+    } catch {}
+    void sendAdminCommand('CLEAR_ALL_MESSAGES', {});
+    setCloudMessage('تم حذف وتصفير جميع الرسائل والمحادثات داخل التطبيق بنجاح.');
+  };
+
+  const adminResetMonthlyCharisma = () => {
+    setRooms((prev) =>
+      prev.map((r) => ({
+        ...r,
+        totalDiamondsEarned: 0,
+        giftsLeaderboard: [],
+      }))
+    );
+    void sendAdminCommand('RESET_MONTHLY_CHARISMA', {});
+    setCloudMessage('تم تصفير ترتيب الكاريزما الشهري وأرباح الماس بنجاح.');
   };
 
   const adminDeleteUserAccount = (userId: string) => {
@@ -6459,6 +6694,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeRoomMessages,
         gifts,
         vipTiers,
+        heroBanners,
         storeItems,
         agencies,
         agents,
@@ -6529,6 +6765,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminToggleBan,
         adminToggleMute,
         adminSetVipLevel,
+        adminSaveVipTiers,
+        adminResetVipTiers,
+        adminSaveHeroBanners,
+        adminResetHeroBanners,
         adminCloseRoom,
         adminCreateRoomBackground,
         adminDeleteRoomBackground,
@@ -6543,6 +6783,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminUpdateAgencyStatus,
         adminZeroUserAccount,
         adminDeleteUserAccount,
+        adminClearAllMessages,
+        adminResetMonthlyCharisma,
         bettingGames,
         adminCreateBettingGame,
         adminUpdateBettingGame,

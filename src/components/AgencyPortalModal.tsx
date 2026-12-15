@@ -42,52 +42,52 @@ export const AgencyPortalModal: React.FC<AgencyPortalModalProps> = ({ isOpen, on
   const agencyHosts = users.filter((u) => u.agencyId === selectedAgency.id);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
-      <div className="w-full max-w-[430px] bg-slate-900 border-t border-slate-800 rounded-t-[28px] shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)]">
+    <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center p-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
+      <div className="w-full max-w-[430px] h-[100dvh] md:h-[min(880px,calc(100dvh-1.5rem))] bg-slate-900 md:border md:border-slate-800 md:rounded-[28px] shadow-2xl overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]">
         
         {/* Header */}
-        <div className="p-4 sm:p-5 border-b border-slate-800 bg-slate-950 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-rose-500 to-amber-600 text-white flex items-center justify-center shadow-lg shadow-rose-500/20">
-              <Briefcase className="w-6 h-6" />
+        <div className="px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 border-b border-slate-800 bg-slate-950 flex items-center justify-between gap-2 shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-rose-500 to-amber-600 text-white flex items-center justify-center shadow-lg shadow-rose-500/20 shrink-0">
+              <Briefcase className="w-5 h-5" />
             </div>
-            <div>
-              <h2 className="text-base sm:text-lg font-black text-slate-100">
-                نظام إدارة الوكالات واستقطاب المضيفين
+            <div className="min-w-0">
+              <h2 className="text-sm sm:text-base font-black text-slate-100 truncate">
+                نظام إدارة الوكالات والمضيفين
               </h2>
-              <p className="text-xs text-slate-400">
-                بناء فرق البث الصوتي، نسب العمولات، ومتابعة الأرباح الشهرية
+              <p className="text-[11px] text-slate-400 truncate">
+                بناء فرق البث الصوتي ومتابعة العمولات والأرباح
               </p>
             </div>
           </div>
 
           <button
             onClick={onClose}
-            className="p-1.5 rounded-full bg-slate-800 text-slate-400 hover:text-white"
+            className="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0"
           >
-            <X className="w-5 h-5" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex items-center gap-2 px-4 py-2.5 bg-slate-950/80 border-b border-slate-800">
+        <div className="flex items-center gap-2 px-4 py-2.5 bg-slate-950/80 border-b border-slate-800 overflow-x-auto no-scrollbar shrink-0">
           <button
             onClick={() => setActiveTab('my_agency')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all ${
               activeTab === 'my_agency'
                 ? 'bg-rose-500 text-white shadow-md shadow-rose-500/20'
-                : 'bg-slate-850 text-slate-400 hover:text-slate-200'
+                : 'bg-slate-800/70 text-slate-400 hover:text-slate-200'
             }`}
           >
-            وكالتي المعتمدة (لوحة التحكم)
+            وكالتي المعتمدة
           </button>
 
           <button
             onClick={() => setActiveTab('explore')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all ${
               activeTab === 'explore'
                 ? 'bg-amber-500 text-slate-950 shadow-md shadow-amber-500/20'
-                : 'bg-slate-850 text-slate-400 hover:text-slate-200'
+                : 'bg-slate-800/70 text-slate-400 hover:text-slate-200'
             }`}
           >
             دليل الوكالات الرسمية
@@ -95,13 +95,13 @@ export const AgencyPortalModal: React.FC<AgencyPortalModalProps> = ({ isOpen, on
 
           <button
             onClick={() => setActiveTab('apply')}
-            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap shrink-0 transition-all ${
               activeTab === 'apply'
                 ? 'bg-teal-500 text-slate-950 shadow-md shadow-teal-500/20'
-                : 'bg-slate-850 text-slate-400 hover:text-slate-200'
+                : 'bg-slate-800/70 text-slate-400 hover:text-slate-200'
             }`}
           >
-            التقديم لإنشاء وكالة جديدة
+            إنشاء وكالة جديدة
           </button>
         </div>
 

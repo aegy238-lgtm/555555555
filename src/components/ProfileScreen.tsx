@@ -2,9 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { SmartMediaView } from './SmartMediaView';
 import {
-  Copy,
   Check,
-  Edit3,
   ShieldAlert,
   CreditCard,
   X,
@@ -15,24 +13,13 @@ import {
   Home,
   FileText,
   Sparkles,
-  Crown,
   LogOut,
   LogIn,
   UserCheck,
   ChevronLeft,
-  Wallet,
-  Coins,
-  Award,
-  TrendingUp,
-  Store,
-  Briefcase,
-  Gift,
-  Settings,
-  HelpCircle,
   Heart,
-  CalendarCheck2,
-  Building2,
   IdCard,
+  Edit3,
 } from 'lucide-react';
 import { VOICE_COUNTRIES } from '../utils/voiceProfileOptions';
 import { ProfileInstallButton } from './PWAInstallManager';
@@ -48,6 +35,7 @@ type ProfileSubModal =
   | 'invite'
   | 'records'
   | 'settings'
+  | 'language'
   | 'about';
 
 export const ProfileScreen: React.FC = () => {
@@ -56,6 +44,7 @@ export const ProfileScreen: React.FC = () => {
     users,
     transactions,
     storeItems,
+    ownedStoreItems,
     joinRoom,
     setActiveModal,
     setViewingProfileUser,
@@ -64,6 +53,8 @@ export const ProfileScreen: React.FC = () => {
     updateUserProfile,
     rechargeCoins,
     bagGifts,
+    lang,
+    setLang,
     authUser,
     adminSession,
     signOutCloud,
@@ -95,7 +86,7 @@ export const ProfileScreen: React.FC = () => {
   }, [subModal]);
 
   // Edit profile form state
-  const [editName, setEditName] = useState(currentUser.displayName || 'الدبلان');
+  const [editName, setEditName] = useState(currentUser.displayName || 'العقرب');
   const [editBio, setEditBio] = useState(currentUser.bio || 'مرحباً بكم في عالمي الملكي 👑');
   const [editCountry, setEditCountry] = useState(currentUser.country || 'السعودية');
   const [editAvatar, setEditAvatar] = useState(currentUser.avatar);
@@ -129,9 +120,9 @@ export const ProfileScreen: React.FC = () => {
   };
 
   const handleCopyId = () => {
-    navigator.clipboard?.writeText(currentUser.userCode || '6919142');
+    navigator.clipboard?.writeText(currentUser.userCode || '2728742');
     setCopied(true);
-    showToast(`تم نسخ الأيدي بنجاح: ${currentUser.userCode || '6919142'}`);
+    showToast(`تم نسخ الأيدي بنجاح: ${currentUser.userCode || '2728742'}`);
     setTimeout(() => setCopied(false), 2000);
   };
 
@@ -144,7 +135,7 @@ export const ProfileScreen: React.FC = () => {
       displayName: editName.trim() || currentUser.displayName,
       bio: editBio.trim(),
       country: matchedCountry?.name || editCountry,
-      countryFlag: matchedCountry?.flag || currentUser.countryFlag || '🌍',
+      countryFlag: matchedCountry?.flag || currentUser.countryFlag || '🇸🇦',
       age: Math.min(99, Math.max(13, Number(editAge) || 24)),
       gender: editGender,
       avatar: editAvatar.trim() || currentUser.avatar,
@@ -155,10 +146,10 @@ export const ProfileScreen: React.FC = () => {
 
   const avatarPresets = [
     currentUser.avatar,
-    'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=300&q=80',
-    'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?auto=format&fit=crop&w=300&q=80',
-    'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=300&q=80',
-    'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?auto=format&fit=crop&w=300&q=80',
+    '/assets/games/lucky-77/avatar_player.png',
+    '/assets/games/world-cup/avatar_user.png',
+    '/assets/games/royal-roulette/avatar_1.png',
+    '/assets/games/royal-roulette/avatar_2.png',
   ];
 
   const allBadgesCatalog = [
@@ -171,7 +162,7 @@ export const ProfileScreen: React.FC = () => {
   ];
 
   const specialIdsCatalog = [
-    { code: '6919142', label: 'أيدي ملكي مميز', price: 0, tag: 'مملوك' },
+    { code: '2728742', label: 'أيدي ملكي مميز', price: 0, tag: 'مملوك' },
     { code: '777777', label: 'سباعي ملكي نادر جداً', price: 25000, tag: 'نادر 🔥' },
     { code: '888888', label: 'ثماني الإمبراطور الذهبي', price: 35000, tag: 'VIP 👑' },
     { code: '100001', label: 'أيدي النخبة الأول', price: 15000, tag: 'مميز ✨' },
@@ -180,7 +171,8 @@ export const ProfileScreen: React.FC = () => {
   ];
 
   const cpPartner = users.find((u) => u.id === cpPartnerId) || users[1] || currentUser;
-  const totalBagCount = Object.values(bagGifts).reduce((s, c) => s + c, 0);
+  const totalBagCount =
+    Object.keys(ownedStoreItems).length + Object.values(bagGifts).reduce((s, c) => s + c, 0);
   const equippedFrame = storeItems.find(
     (i) => i.type === 'frame' && i.id === currentUser.activeFrameId
   );
@@ -191,485 +183,498 @@ export const ProfileScreen: React.FC = () => {
     return tx.type === recordsFilter;
   });
 
+  const openEditProfile = () => {
+    setEditName(currentUser.displayName);
+    setEditBio(currentUser.bio || 'مرحباً بكم في عالمي الملكي 👑');
+    setEditAvatar(currentUser.avatar);
+    setEditCountry(currentUser.country || 'السعودية');
+    setEditAge(currentUser.age || 24);
+    setEditGender(currentUser.gender || 'male');
+    setSubModal('edit_profile');
+  };
+
+  const recentVisitsTotal = Math.max(
+    currentUser.visitorsCount || 0,
+    (currentUser.visitorsCount || 0) + (currentUser.likesCount || 0)
+  );
+
   return (
     <div
       dir="rtl"
-      className="relative min-h-dvh w-full bg-[#111214] text-white pb-28 font-tajawal overflow-x-clip"
+      className="relative min-h-dvh w-full bg-[#1a191f] text-white pb-24 font-tajawal overflow-x-clip"
     >
       {/* Floating Toast Notification */}
       {toastMsg && (
-        <div className="fixed top-4 inset-x-4 max-w-sm mx-auto z-50 px-4 py-2.5 rounded-2xl bg-[#191a1e]/95 border border-[#2DD4BF] text-[#2DD4BF] text-xs font-black text-center shadow-2xl">
+        <div className="fixed top-4 inset-x-4 max-w-sm mx-auto z-50 px-4 py-2.5 rounded-2xl bg-[#28272c]/95 border border-[#2EE6D0] text-[#2EE6D0] text-xs font-black text-center shadow-2xl">
           {toastMsg}
         </div>
       )}
 
-      {/* Sleek Top Action Strip */}
-      <header className="sticky top-0 z-30 bg-[#111214]/95 backdrop-blur-2xl border-b border-white/[0.06]">
-        <div className="w-full px-3 pt-[max(0.625rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-1.5">
-          <div className="flex items-center gap-1.5 min-w-0">
-            <span className="text-base font-black text-white shrink-0">أنا</span>
-            {currentUser.vipLevel > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-400/15 border border-amber-400/35 text-[10px] font-black text-amber-300 shrink-0">
-                VIP {currentUser.vipLevel}
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1 shrink-0">
-            <ProfileInstallButton variant="header" />
+      {/* Atmospheric Dark Header Backdrop (Matches Screenshot 2 exact tones) */}
+      <div className="relative bg-gradient-to-b from-[#2f3138] via-[#22232a] to-[#1a191f] pt-[max(0.85rem,env(safe-area-inset-top))] px-3.5 pb-3.5">
+        {/* Top-Left Edit & Admin Controls */}
+        <div className="flex items-center justify-end gap-2 mb-1">
+          {isAdminAccount && (
             <button
               type="button"
-              onClick={() => setCurrentView('agent_portal')}
-              className="h-7.5 px-2 rounded-full bg-[#1b1c21] border border-white/[0.08] text-[#2DD4BF] text-[10.5px] font-bold flex items-center gap-1 hover:bg-white/10"
+              onClick={() => setCurrentView('admin_dashboard')}
+              className="w-8 h-8 rounded-full bg-indigo-500/20 border border-indigo-400/35 text-indigo-300 flex items-center justify-center hover:bg-indigo-500/30 transition"
+              title="لوحة الإدارة"
             >
-              <CreditCard className="w-3 h-3" />
-              <span>الوكيل</span>
+              <ShieldAlert className="w-4 h-4" />
             </button>
-            {isAdminAccount && (
-              <button
-                type="button"
-                onClick={() => setCurrentView('admin_dashboard')}
-                className="h-7.5 px-2 rounded-full bg-indigo-500/15 border border-indigo-400/35 text-indigo-300 text-[10.5px] font-bold flex items-center gap-1 hover:bg-indigo-500/25"
-              >
-                <ShieldAlert className="w-3 h-3" />
-                <span>الإدارة</span>
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => {
-                setEditName(currentUser.displayName);
-                setEditBio(currentUser.bio || 'مرحباً بكم في عالمي الملكي 👑');
-                setEditAvatar(currentUser.avatar);
-                setEditCountry(currentUser.country || 'السعودية');
-                setEditAge(currentUser.age || 24);
-                setEditGender(currentUser.gender || 'male');
-                setSubModal('edit_profile');
-              }}
-              className="w-7.5 h-7.5 rounded-full bg-[#1b1c21] border border-white/[0.08] flex items-center justify-center text-zinc-200 hover:text-[#2DD4BF]"
-              title="تعديل الملف الشخصي"
-            >
-              <Edit3 className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                if (authUser || adminSession) {
-                  void signOutCloud();
-                } else {
-                  returnToAuthScreen();
-                }
-              }}
-              className="h-7.5 px-2 rounded-full bg-rose-500/12 border border-rose-400/30 text-rose-300 text-[10.5px] font-bold flex items-center gap-1 hover:bg-rose-500/20"
-              title={authUser || adminSession ? 'تسجيل الخروج' : 'تسجيل الدخول'}
-            >
-              {authUser || adminSession ? <LogOut className="w-3 h-3" /> : <LogIn className="w-3 h-3" />}
-              <span>{authUser || adminSession ? 'خروج' : 'دخول'}</span>
-            </button>
-          </div>
+          )}
+          <button
+            type="button"
+            onClick={openEditProfile}
+            className="w-8 h-8 rounded-full flex items-center justify-center text-zinc-200 hover:text-[#2EE6D0] transition"
+            title="تعديل الملف الشخصي"
+          >
+            <Edit3 className="w-[18px] h-[18px]" />
+          </button>
         </div>
-      </header>
 
-      <div className="w-full px-3 pt-3.5 space-y-3.5">
-        <ProfileInstallButton variant="card" />
-
-        {/* 1. HAWA Top Identity Row + 4-Col Social Stats */}
-        <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] p-4 shadow-xl space-y-4">
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="relative shrink-0">
+        {/* User Identity Row */}
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3.5 min-w-0">
+            {/* Avatar with Equipped Frame */}
+            <div className="relative shrink-0">
+              <div
+                onClick={() => setShowAvatarMenu((prev) => !prev)}
+                title="خيارات الصورة الشخصية"
+                className="relative w-[76px] h-[76px] cursor-pointer flex items-center justify-center"
+              >
                 <div
-                  onClick={() => setShowAvatarMenu((prev) => !prev)}
-                  title="فتح البروفايل الخاص بي"
-                  className="relative w-18 h-18 cursor-pointer flex items-center justify-center"
+                  className={
+                    equippedFrame?.previewUrl
+                      ? 'w-[52px] h-[52px] rounded-full overflow-hidden'
+                      : 'w-[72px] h-[72px] rounded-full overflow-hidden ring-2 ring-white/15 shadow-xl'
+                  }
                 >
-                  <div
-                    className={
-                      equippedFrame?.previewUrl
-                        ? 'w-12 h-12 rounded-full overflow-hidden'
-                        : 'w-16 h-16 rounded-full p-[2px] bg-gradient-to-tr from-[#2DD4BF] via-emerald-400 to-amber-300 shadow-lg'
-                    }
-                  >
-                    <img
-                      src={currentUser.avatar}
-                      alt={currentUser.displayName}
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full rounded-full object-cover"
-                    />
-                  </div>
-                  {equippedFrame?.previewUrl && (
-                    <SmartMediaView
-                      mode="thumbnail"
-                      url={equippedFrame.previewUrl}
-                      alt={equippedFrame.nameAr}
-                      className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[78px] h-[78px] object-contain z-20"
-                      fallback={null}
-                    />
-                  )}
+                  <img
+                    src={currentUser.avatar}
+                    alt={currentUser.displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-full h-full rounded-full object-cover"
+                  />
                 </div>
-
-                {showAvatarMenu && (
-                  <div className="absolute top-full right-0 mt-2 w-48 rounded-2xl bg-[#202229] border border-white/15 shadow-2xl p-1.5 z-40 space-y-1">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAvatarMenu(false);
-                        setViewingProfileUser(currentUser);
-                        setActiveModal('profile');
-                      }}
-                      className="w-full px-3 py-2 rounded-xl text-xs font-bold text-[#2DD4BF] hover:bg-white/10 flex items-center gap-2 text-right"
-                    >
-                      <UserCheck className="w-3.5 h-3.5 shrink-0" />
-                      <span>فتح بطاقة البروفايل</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setShowAvatarMenu(false);
-                        setSubModal('edit_profile');
-                      }}
-                      className="w-full px-3 py-2 rounded-xl text-xs font-semibold text-zinc-200 hover:bg-white/10 flex items-center gap-2 text-right"
-                    >
-                      <Edit3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      <span>تعديل البيانات</span>
-                    </button>
-                  </div>
+                {equippedFrame?.previewUrl && (
+                  <SmartMediaView
+                    mode="thumbnail"
+                    url={equippedFrame.previewUrl}
+                    alt={equippedFrame.nameAr}
+                    className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[86px] h-[86px] object-contain z-20 drop-shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
+                    fallback={null}
+                  />
                 )}
               </div>
 
-              <div className="min-w-0">
-                <div className="flex items-center gap-1.5 flex-wrap">
-                  <h1 className="text-base sm:text-lg font-black text-white truncate">
-                    {currentUser.displayName || 'الدبلان'}
-                  </h1>
-                  <span
-                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold ${
-                      currentUser.gender === 'female'
-                        ? 'bg-rose-500/20 text-rose-300'
-                        : 'bg-sky-500/20 text-sky-300'
-                    }`}
-                  >
-                    {currentUser.gender === 'female' ? '♀' : '♂'} {currentUser.age ?? 24}
-                  </span>
-                  <span className="text-sm">{currentUser.countryFlag || '🇸🇦'}</span>
-                </div>
-
-                <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+              {showAvatarMenu && (
+                <div className="absolute top-full right-0 mt-2 w-48 rounded-2xl bg-[#28272c] border border-white/15 shadow-2xl p-1.5 z-40 space-y-1">
                   <button
                     type="button"
-                    onClick={handleCopyId}
-                    className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/[0.06] hover:bg-white/[0.12] text-[11px] font-mono text-zinc-300"
+                    onClick={() => {
+                      setShowAvatarMenu(false);
+                      setViewingProfileUser(currentUser);
+                      setActiveModal('profile');
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-xs font-bold text-[#2EE6D0] hover:bg-white/10 flex items-center gap-2 text-right"
                   >
-                    <span>ID: {currentUser.userCode || '6919142'}</span>
-                    {copied ? (
-                      <Check className="w-3 h-3 text-[#2DD4BF]" />
-                    ) : (
-                      <Copy className="w-3 h-3 text-zinc-400" />
-                    )}
+                    <UserCheck className="w-3.5 h-3.5 shrink-0" />
+                    <span>فتح بطاقة البروفايل</span>
                   </button>
-
                   <button
                     type="button"
-                    onClick={() => setSubModal('levels')}
-                    className="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-400/30 text-[10.5px] font-mono font-bold text-amber-300"
+                    onClick={() => {
+                      setShowAvatarMenu(false);
+                      openEditProfile();
+                    }}
+                    className="w-full px-3 py-2 rounded-xl text-xs font-semibold text-zinc-200 hover:bg-white/10 flex items-center gap-2 text-right"
                   >
-                    Lv.{currentUser.level || 7}
+                    <Edit3 className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>تعديل البيانات</span>
                   </button>
                 </div>
-              </div>
+              )}
             </div>
 
+            {/* Name + Flag + Gender + ID + Exact Cropped Winged Level Badges */}
+            <div className="min-w-0 space-y-1">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <h1 className="text-[18px] font-black text-white truncate leading-tight">
+                  {currentUser.displayName}
+                </h1>
+                <span className="text-base leading-none">{currentUser.countryFlag || '🇸🇦'}</span>
+                <span
+                  className={`w-4 h-4 rounded-full flex items-center justify-center text-[10px] font-black text-white ${
+                    currentUser.gender === 'female' ? 'bg-rose-500' : 'bg-[#29a8df]'
+                  }`}
+                >
+                  {currentUser.gender === 'female' ? '♀' : '♂'}
+                </span>
+              </div>
+
+              <div>
+                <button
+                  type="button"
+                  onClick={handleCopyId}
+                  className="inline-flex items-center gap-1.5 text-[13px] font-mono text-[#b5bac4] hover:text-white transition"
+                >
+                  <span>ID:{currentUser.userCode || '2728742'}</span>
+                  {copied && <Check className="w-3.5 h-3.5 text-[#2EE6D0]" />}
+                </button>
+              </div>
+
+              <div className="flex items-center gap-1.5 pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setSubModal('levels')}
+                  className="active:scale-95 transition"
+                  title={`المستوى ${currentUser.level || 10}`}
+                >
+                  <img
+                    src="/assets/ui-icons/badge_level_green.png"
+                    alt="مستوى الثروة"
+                    referrerPolicy="no-referrer"
+                    className="h-[22px] w-auto object-contain"
+                  />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSubModal('levels')}
+                  className="active:scale-95 transition"
+                  title="مستوى الجاذبية"
+                >
+                  <img
+                    src="/assets/ui-icons/badge_level_pink.png"
+                    alt="مستوى الجاذبية"
+                    referrerPolicy="no-referrer"
+                    className="h-[22px] w-auto object-contain"
+                  />
+                </button>
+              </div>
+            </div>
+          </div>
+
+          {/* Left Chevron "<" opening full profile modal */}
+          <button
+            type="button"
+            onClick={() => {
+              setViewingProfileUser(currentUser);
+              setActiveModal('profile');
+            }}
+            aria-label="عرض البروفايل"
+            className="w-9 h-9 rounded-full flex items-center justify-center text-zinc-300 hover:text-white shrink-0"
+          >
+            <ChevronLeft className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* 4-Column Social Counters (المُتَابِعين | المعجبين | الزوار | الزيارات الأخيرة) */}
+        <div className="grid grid-cols-4 pt-5 text-center">
+          {[
+            {
+              tab: 'following' as const,
+              label: 'المُتَابِعين',
+              val: currentUser.followingCount || 0,
+              redDot: undefined as number | undefined,
+            },
+            {
+              tab: 'fans' as const,
+              label: 'المعجبين',
+              val: currentUser.followersCount || 0,
+              redDot: undefined as number | undefined,
+            },
+            {
+              tab: 'visitors' as const,
+              label: 'الزوار',
+              val: currentUser.visitorsCount || 0,
+              redDot: currentUser.visitorsCount && currentUser.visitorsCount > 0 ? 1 : undefined,
+            },
+            {
+              tab: 'friends' as const,
+              label: 'الزيارات الأخيرة',
+              val: recentVisitsTotal,
+              redDot: undefined as number | undefined,
+            },
+          ].map((stat) => (
             <button
+              key={stat.tab}
               type="button"
               onClick={() => {
-                setViewingProfileUser(currentUser);
-                setActiveModal('profile');
+                setSocialTab(stat.tab);
+                setSubModal('social_list');
               }}
-              aria-label="عرض البروفايل"
-              className="w-9 h-9 rounded-full bg-white/[0.05] hover:bg-white/10 flex items-center justify-center text-zinc-400 hover:text-white shrink-0"
+              className="relative py-1 rounded-xl hover:bg-white/[0.04] transition"
             >
-              <ChevronLeft className="w-5 h-5" />
+              <div className="relative inline-flex items-center justify-center text-[17px] font-bold font-mono tabular-nums text-white">
+                <span>{stat.val}</span>
+                {stat.redDot !== undefined && (
+                  <span className="absolute -top-1 -left-4 w-4 h-4 rounded-full bg-[#ff4d4f] text-white text-[9.5px] font-bold flex items-center justify-center">
+                    {stat.redDot}
+                  </span>
+                )}
+              </div>
+              <div className="text-[11.5px] text-[#9ea4b0] mt-0.5 whitespace-nowrap">
+                {stat.label}
+              </div>
             </button>
-          </div>
-
-          {/* 4-Column Social Counters */}
-          <div className="grid grid-cols-4 pt-3 border-t border-white/[0.06] text-center">
-            {[
-              { tab: 'friends' as const, label: 'أصدقاء', val: Math.max(1, users.length - 1) },
-              { tab: 'following' as const, label: 'متابعة', val: currentUser.followingCount || 1 },
-              { tab: 'fans' as const, label: 'المعجبون', val: currentUser.followersCount || 2 },
-              { tab: 'visitors' as const, label: 'زوار', val: currentUser.visitorsCount || 3 },
-            ].map((stat) => (
-              <button
-                key={stat.tab}
-                type="button"
-                onClick={() => {
-                  setSocialTab(stat.tab);
-                  setSubModal('social_list');
-                }}
-                className="py-1 rounded-xl hover:bg-white/[0.04] transition"
-              >
-                <div className="text-base font-black font-mono text-white">{stat.val}</div>
-                <div className="text-[11px] text-zinc-400 mt-0.5">{stat.label}</div>
-              </button>
-            ))}
-          </div>
+          ))}
         </div>
 
-        {/* 2. Dual Metallic Royal Membership Banners (كبار الشخصيات & VIP) */}
-        <div className="grid grid-cols-2 gap-2.5">
+        {/* Exact Cropped Dual Royal Banners: كبار الشخصيات & VIP */}
+        <div className="grid grid-cols-2 gap-2.5 mt-4">
           <button
             type="button"
             onClick={() => setActiveModal('vip')}
-            className="relative h-20 rounded-2xl overflow-hidden border border-sky-400/30 text-right p-3.5 flex flex-col justify-between shadow-lg active:scale-[0.98] transition"
+            className="relative rounded-[12px] overflow-hidden aspect-[226/74] shadow-lg active:scale-[0.98] transition"
+            title="كبار الشخصيات"
           >
             <img
-              src="/assets/hawa/banner_nobles_blue.jpg"
+              src="/assets/ui-icons/banner_nobles_card.png"
               alt="كبار الشخصيات"
-              className="absolute inset-0 w-full h-full object-cover"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
             />
-            <div className="absolute inset-0 bg-gradient-to-l from-[#071a38]/90 via-[#0a2552]/55 to-transparent" />
-            <div className="relative z-10">
-              <div className="text-sm font-black text-sky-100">كبار الشخصيات</div>
-              <div className="text-[10.5px] text-sky-200/80 mt-0.5">امتيازات النبلاء الملكية</div>
-            </div>
-            <span className="relative z-10 self-start text-[10px] font-bold text-sky-300">
-              استكشف الآن ←
-            </span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveModal('vip')}
-            className="relative h-20 rounded-2xl overflow-hidden border border-amber-400/40 bg-gradient-to-l from-[#4a0e1b] via-[#7c1627] to-[#b54516] text-right p-3.5 flex flex-col justify-between shadow-lg active:scale-[0.98] transition"
+            className="relative rounded-[12px] overflow-hidden aspect-[226/74] shadow-lg active:scale-[0.98] transition"
+            title="VIP"
           >
-            <Crown className="w-12 h-12 text-amber-300/25 absolute left-2 top-1/2 -translate-y-1/2" />
-            <div className="relative z-10">
-              <div className="text-sm font-black text-amber-200 flex items-center gap-1">
-                <span>VIP {currentUser.vipLevel || 1}</span>
-                <Crown className="w-3.5 h-3.5 text-amber-300" />
-              </div>
-              <div className="text-[10.5px] text-amber-100/80 mt-0.5">
-                إطارات ودخوليات حصرية
-              </div>
-            </div>
-            <span className="relative z-10 self-start text-[10px] font-bold text-amber-200">
-              ترقية العضوية ←
-            </span>
+            <img
+              src="/assets/ui-icons/banner_vip_card.png"
+              alt="VIP"
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
           </button>
         </div>
+      </div>
 
-        {/* 3. Four Quick-Action Glossy Tiles (الشحن | المحفظة | أوسمة | المستوى) */}
-        <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] p-3.5 grid grid-cols-4 gap-2 text-center shadow-lg">
+      {/* Lower Body Cards (#28272c matching exact screenshot surface) */}
+      <div className="px-3.5 space-y-3">
+        {/* 4-Column Quick Action Card with Exact Cropped 3D Icons */}
+        <div className="rounded-[18px] bg-[#28272c] py-3.5 px-2 grid grid-cols-4 gap-1 text-center shadow-lg">
           <button
             type="button"
             onClick={() => setActiveModal('wallet')}
-            className="py-2 rounded-2xl hover:bg-white/[0.04] flex flex-col items-center gap-1.5 active:scale-95 transition"
+            className="flex flex-col items-center justify-end gap-1.5 active:scale-95 transition"
           >
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-amber-400 to-orange-500 text-black flex items-center justify-center shadow-[0_6px_16px_rgba(245,158,11,0.35)]">
-              <Coins className="w-5 h-5 stroke-[2.3]" />
+            <div className="h-[52px] flex items-center justify-center">
+              <img
+                src="/assets/ui-icons/icon_recharge.png"
+                alt="الشحن"
+                referrerPolicy="no-referrer"
+                className="w-[46px] h-[46px] object-contain"
+              />
             </div>
-            <span className="text-xs font-bold text-white">الشحن</span>
-            <span className="text-[10px] font-mono text-amber-300 truncate max-w-full">
-              {currentUser.coins.toLocaleString('en-US')}
-            </span>
+            <span className="text-[12.5px] font-bold text-[#eaecf0]">الشحن</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveModal('wallet')}
-            className="relative py-2 rounded-2xl hover:bg-white/[0.04] flex flex-col items-center gap-1.5 active:scale-95 transition"
+            className="flex flex-col items-center justify-end gap-1.5 active:scale-95 transition"
           >
-            <span className="absolute top-1 left-2 px-1.5 py-0.2 rounded-full bg-rose-500 text-white text-[8.5px] font-black">
-              جديد
-            </span>
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-fuchsia-500 to-purple-600 text-white flex items-center justify-center shadow-[0_6px_16px_rgba(192,38,211,0.35)]">
-              <Wallet className="w-5 h-5 stroke-[2.2]" />
+            <div className="h-[52px] flex items-center justify-center">
+              <img
+                src="/assets/ui-icons/icon_wallet.png"
+                alt="المحفظة"
+                referrerPolicy="no-referrer"
+                className="h-[52px] w-auto object-contain"
+              />
             </div>
-            <span className="text-xs font-bold text-white">المحفظة</span>
-            <span className="text-[10px] font-mono text-fuchsia-300 truncate max-w-full">
-              💎 {currentUser.diamonds.toLocaleString('en-US')}
-            </span>
+            <span className="text-[12.5px] font-bold text-[#eaecf0]">المحفظة</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSubModal('badges')}
-            className="py-2 rounded-2xl hover:bg-white/[0.04] flex flex-col items-center gap-1.5 active:scale-95 transition"
+            className="flex flex-col items-center justify-end gap-1.5 active:scale-95 transition"
           >
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-[#2DD4BF] to-teal-600 text-[#071512] flex items-center justify-center shadow-[0_6px_16px_rgba(45,212,191,0.32)]">
-              <Award className="w-5 h-5 stroke-[2.3]" />
+            <div className="h-[52px] flex items-center justify-center">
+              <img
+                src="/assets/ui-icons/icon_medals.png"
+                alt="اوسمة"
+                referrerPolicy="no-referrer"
+                className="w-[46px] h-[48px] object-contain"
+              />
             </div>
-            <span className="text-xs font-bold text-white">أوسمة</span>
-            <span className="text-[10px] text-zinc-400">{equippedBadges.length} مفعلة</span>
+            <span className="text-[12.5px] font-bold text-[#eaecf0]">اوسمة</span>
           </button>
 
           <button
             type="button"
             onClick={() => setSubModal('levels')}
-            className="py-2 rounded-2xl hover:bg-white/[0.04] flex flex-col items-center gap-1.5 active:scale-95 transition"
+            className="flex flex-col items-center justify-end gap-1.5 active:scale-95 transition"
           >
-            <div className="w-11 h-11 rounded-2xl bg-gradient-to-br from-sky-400 to-blue-600 text-white flex items-center justify-center shadow-[0_6px_16px_rgba(56,189,248,0.35)]">
-              <TrendingUp className="w-5 h-5 stroke-[2.3]" />
+            <div className="h-[52px] flex items-center justify-center">
+              <img
+                src="/assets/ui-icons/icon_level_trophy.png"
+                alt="المستوى"
+                referrerPolicy="no-referrer"
+                className="w-[48px] h-[46px] object-contain"
+              />
             </div>
-            <span className="text-xs font-bold text-white">المستوى</span>
-            <span className="text-[10px] font-mono text-sky-300">Lv.{currentUser.level || 1}</span>
+            <span className="text-[12.5px] font-bold text-[#eaecf0]">المستوى</span>
           </button>
         </div>
 
-        {/* 4. HAWA Rounded Vertical Menu List */}
-        <div className="rounded-3xl bg-[#191a1e] border border-white/[0.06] divide-y divide-white/[0.05] overflow-hidden shadow-xl">
+        {/* Main Vertical Menu Card (Exact 8 Rows & Cropped Icons from Screenshot 2) */}
+        <div className="rounded-[18px] bg-[#28272c] px-4 py-1 divide-y divide-white/[0.04] shadow-lg">
           {[
+            {
+              id: 'agency',
+              label: 'وكالة',
+              icon: '/assets/ui-icons/menu_agency.png',
+              onClick: () => setActiveModal('agency'),
+            },
             {
               id: 'store',
               label: 'المتجر',
-              sub: 'إطارات، دخوليات، أوراق بروفايل وأوسمة',
-              icon: Store,
-              color: 'from-sky-400 to-blue-600',
+              icon: '/assets/ui-icons/menu_store.png',
               onClick: () => setActiveModal('store'),
             },
             {
               id: 'backpack',
-              label: 'حقيبتي ومقتنياتي',
-              sub: 'كل ما اشتريته محفوظ على حسابك',
-              icon: Briefcase,
-              color: 'from-indigo-400 to-purple-600',
-              badge: totalBagCount > 0 ? `${totalBagCount}` : undefined,
+              label: 'المقتنيات',
+              icon: '/assets/ui-icons/menu_backpack.png',
+              leftBadge: totalBagCount > 0 ? `${totalBagCount}` : 'جديد',
+              leftBadgeClass: 'bg-[#f4727c] text-white',
               onClick: () => setActiveModal('backpack'),
             },
             {
-              id: 'daily',
-              label: 'المهام اليومية وتسجيل الدخول',
-              sub: 'استلم عملات ذهبية مجانية كل يوم',
-              icon: CalendarCheck2,
-              color: 'from-amber-400 to-orange-500',
-              badge: 'هدايا',
+              id: 'tasks',
+              label: 'مهام',
+              icon: '/assets/ui-icons/menu_tasks.png',
+              inlineBadge: 'هدايا',
+              inlineBadgeClass: 'bg-[#f0c7a4] text-[#3a2208]',
               onClick: () => setActiveModal('daily_checkin'),
-            },
-            {
-              id: 'agency',
-              label: 'الوكالة',
-              sub: 'وكالات المضيفين والشحن المعتمدة',
-              icon: Building2,
-              color: 'from-emerald-400 to-teal-600',
-              onClick: () => setActiveModal('agency'),
-            },
-            {
-              id: 'my_room',
-              label: 'غرفتي الصوتية',
-              sub: 'ادخل غرفتك أو أنشئ غرفة جديدة',
-              icon: Home,
-              color: 'from-[#2DD4BF] to-emerald-500',
-              onClick: () => joinRoom('room_tyy'),
-            },
-            {
-              id: 'cp',
-              label: 'مساحة العشاق CP',
-              sub: 'شريك الروح وخاتم الألماس',
-              icon: Heart,
-              color: 'from-pink-500 to-rose-600',
-              onClick: () => setSubModal('cp_space'),
-            },
-            {
-              id: 'special_id',
-              label: 'متجر الأيدي المميز',
-              sub: 'أرقام أيدي نادرة وملكية',
-              icon: IdCard,
-              color: 'from-purple-500 to-fuchsia-600',
-              onClick: () => setSubModal('special_id'),
-            },
-            {
-              id: 'records',
-              label: 'السجلات والعمليات',
-              sub: 'سجل الشحن والهدايا والمشتريات',
-              icon: FileText,
-              color: 'from-amber-500 to-yellow-600',
-              onClick: () => setSubModal('records'),
             },
             {
               id: 'invite',
               label: 'دعوة الأصدقاء',
-              sub: 'اربح عملات ذهبية عند دعوة أصدقائك',
-              icon: Gift,
-              color: 'from-rose-400 to-pink-600',
+              icon: '/assets/ui-icons/menu_invite.png',
+              inlineBadge: '$438 بانتظارك',
+              inlineBadgeClass: 'bg-[#eab676] text-[#3a2208]',
               onClick: () => setSubModal('invite'),
             },
             {
-              id: 'settings',
-              label: 'الإعدادات',
-              sub: 'الصوت، الإشعارات والخصوصية',
-              icon: Settings,
-              color: 'from-zinc-400 to-zinc-600',
-              onClick: () => setSubModal('settings'),
-            },
-            {
-              id: 'about',
-              label: 'المساعدة والدعم الفني',
-              sub: 'حول فوكاشات وخدمة العملاء',
-              icon: HelpCircle,
-              color: 'from-cyan-400 to-sky-600',
+              id: 'help',
+              label: 'المساعدة والتعليقات',
+              icon: '/assets/ui-icons/menu_help.png',
               onClick: () => setSubModal('about'),
             },
-          ].map((row) => {
-            const RowIcon = row.icon;
-            return (
-              <button
-                key={row.id}
-                type="button"
-                onClick={row.onClick}
-                className="w-full px-4 py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.03] active:bg-white/[0.05] transition text-right"
-              >
-                <div className="flex items-center gap-3 min-w-0">
-                  <div
-                    className={`w-9 h-9 rounded-xl bg-gradient-to-br ${row.color} text-white flex items-center justify-center shadow shrink-0`}
+            {
+              id: 'enjoy',
+              label: 'استمتع بتطبيق فوكاشات',
+              icon: '/assets/ui-icons/menu_enjoy.png',
+              onClick: () => setSubModal('about'),
+            },
+            {
+              id: 'settings',
+              label: 'اعدادات',
+              icon: '/assets/ui-icons/menu_settings.png',
+              onClick: () => setSubModal('settings'),
+            },
+          ].map((row) => (
+            <button
+              key={row.id}
+              type="button"
+              onClick={row.onClick}
+              className="w-full py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.02] active:bg-white/[0.04] transition text-right"
+            >
+              <div className="flex items-center gap-3 min-w-0">
+                <img
+                  src={row.icon}
+                  alt=""
+                  referrerPolicy="no-referrer"
+                  className="w-6 h-6 object-contain shrink-0"
+                />
+                <span className="text-[14.5px] font-bold text-[#eaecf0] truncate">
+                  {row.label}
+                </span>
+                {row.inlineBadge && (
+                  <span
+                    className={`px-2 py-0.5 rounded-md text-[10.5px] font-black shrink-0 ${row.inlineBadgeClass}`}
                   >
-                    <RowIcon className="w-4 h-4 stroke-[2.2]" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="text-sm font-bold text-white truncate">{row.label}</div>
-                    <div className="text-[11px] text-zinc-500 truncate">{row.sub}</div>
-                  </div>
-                </div>
+                    {row.inlineBadge}
+                  </span>
+                )}
+              </div>
 
-                <div className="flex items-center gap-2 shrink-0">
-                  {row.badge && (
-                    <span className="px-2 py-0.5 rounded-full bg-rose-500/20 border border-rose-400/35 text-rose-300 text-[10px] font-black">
-                      {row.badge}
-                    </span>
-                  )}
-                  <ChevronLeft className="w-4 h-4 text-zinc-500" />
-                </div>
-              </button>
-            );
-          })}
+              <div className="flex items-center gap-2 shrink-0">
+                {row.leftBadge && (
+                  <span
+                    className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-black ${row.leftBadgeClass}`}
+                  >
+                    {row.leftBadge}
+                  </span>
+                )}
+                <ChevronLeft className="w-4 h-4 text-[#707580]" />
+              </div>
+            </button>
+          ))}
         </div>
+
+        {/* Language Card (اللغة) with exact cropped globe icon */}
+        <div className="rounded-[18px] bg-[#28272c] px-4 shadow-lg">
+          <button
+            type="button"
+            onClick={() => setSubModal('language')}
+            className="w-full py-3.5 flex items-center justify-between gap-3 hover:bg-white/[0.02] transition text-right"
+          >
+            <div className="flex items-center gap-3">
+              <img
+                src="/assets/ui-icons/menu_language.png"
+                alt=""
+                referrerPolicy="no-referrer"
+                className="w-6 h-6 object-contain shrink-0"
+              />
+              <span className="text-[14.5px] font-bold text-[#eaecf0]">اللغة</span>
+            </div>
+            <ChevronLeft className="w-4 h-4 text-[#707580]" />
+          </button>
+        </div>
+
+        {/* PWA Install Prompt Card (Auto-hides once installed) */}
+        <ProfileInstallButton variant="card" />
       </div>
 
-      {/* Floating Daily Gift Shortcut Pill anchored cleanly inside 430px phone frame */}
-      <div className="fixed bottom-[78px] left-1/2 -translate-x-1/2 w-full max-w-[430px] px-3.5 z-30 pointer-events-none flex justify-end">
+      {/* Exact Cropped Floating Monthly Recharge Crown Widget ("شحن شهري") */}
+      <div className="fixed bottom-[76px] left-1/2 -translate-x-1/2 w-full max-w-[430px] px-2.5 z-30 pointer-events-none flex justify-end">
         <button
           type="button"
-          onClick={() => setActiveModal('daily_checkin')}
-          className="pointer-events-auto px-3 py-2 rounded-full bg-gradient-to-r from-amber-400 to-orange-500 text-black font-black text-[11px] shadow-[0_8px_24px_rgba(245,158,11,0.45)] flex items-center gap-1.5 active:scale-95 transition"
+          onClick={() => setActiveModal('wallet')}
+          className="pointer-events-auto relative active:scale-95 transition"
+          title="شحن شهري"
         >
-          <Gift className="w-4 h-4" />
-          <span>مكافأة اليوم</span>
+          <span className="absolute top-0 right-1 w-2.5 h-2.5 rounded-full bg-[#ff3b4e] ring-2 ring-[#1a191f] z-10" />
+          <img
+            src="/assets/ui-icons/widget_monthly_recharge.png"
+            alt="شحن شهري"
+            referrerPolicy="no-referrer"
+            className="w-[74px] h-auto object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.65)]"
+          />
         </button>
       </div>
 
       {/* INTERACTIVE SUB-MODALS FOR EVERY FEATURE ON PROFILE SCREEN */}
       {subModal !== 'none' && (
         <div
-          className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end justify-center p-0"
+          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-center justify-center p-0"
           onClick={() => setSubModal('none')}
         >
           <div
-            className="w-full max-w-[430px] bg-[#0d1220] text-white border-t-2 border-amber-400/40 rounded-t-3xl p-4 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-4 max-h-[88dvh] overflow-y-auto shadow-2xl"
+            className="w-full max-w-[430px] h-[100dvh] md:h-auto md:max-h-[88dvh] bg-[#1a191f] text-white md:border md:border-amber-400/35 md:rounded-[28px] flex flex-col overflow-hidden shadow-2xl pb-[env(safe-area-inset-bottom)]"
             onClick={(e) => e.stopPropagation()}
           >
-            {/* Header */}
-            <div className="flex items-center justify-between border-b border-white/10 pb-3">
-              <h3 className="text-base font-black text-amber-300">
+            {/* Sticky Header */}
+            <div className="flex items-center justify-between border-b border-white/10 px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 bg-[#201f26] shrink-0">
+              <h3 className="text-base font-black text-amber-300 truncate">
                 {subModal === 'edit_profile' && '✏️ تعديل الملف الشخصي'}
                 {subModal === 'social_list' && '👥 القائمة الاجتماعية'}
                 {subModal === 'levels' && '🏆 مستوى الثروة والجاذبية'}
@@ -679,15 +684,20 @@ export const ProfileScreen: React.FC = () => {
                 {subModal === 'invite' && '🎁 دعوة الأصدقاء ومكافآت الكوينز'}
                 {subModal === 'records' && '📋 سجلات الحساب والربح'}
                 {subModal === 'settings' && '⚙️ إعدادات الحساب والتطبيق'}
-                {subModal === 'about' && 'ℹ️ حول فوكاشات والدعم الفني'}
+                {subModal === 'language' && '🌐 اختيار لغة التطبيق'}
+                {subModal === 'about' && 'ℹ️ المساعدة والدعم الفني'}
               </h3>
               <button
+                type="button"
                 onClick={() => setSubModal('none')}
-                className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-slate-300 hover:text-white"
+                className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-slate-300 hover:text-white shrink-0"
               >
                 <X className="w-4 h-4" />
               </button>
             </div>
+
+            {/* Scrollable Body */}
+            <div className="flex-1 overflow-y-auto p-4 pb-6 space-y-4">
 
             {/* 1. EDIT PROFILE */}
             {subModal === 'edit_profile' && (
@@ -807,12 +817,13 @@ export const ProfileScreen: React.FC = () => {
               <div className="space-y-3">
                 <div className="grid grid-cols-4 gap-1.5 bg-slate-900 p-1 rounded-2xl">
                   {[
-                    { id: 'friends', label: 'أصدقاء' },
-                    { id: 'following', label: 'المتابعون' },
-                    { id: 'fans', label: 'المعجبون' },
+                    { id: 'friends', label: 'الزيارات' },
+                    { id: 'following', label: 'المتابعين' },
+                    { id: 'fans', label: 'المعجبين' },
                     { id: 'visitors', label: 'الزوار' },
                   ].map((t) => (
                     <button
+                      type="button"
                       key={t.id}
                       onClick={() => setSocialTab(t.id as typeof socialTab)}
                       className={`py-1.5 rounded-xl text-xs font-black transition-all ${
@@ -849,12 +860,14 @@ export const ProfileScreen: React.FC = () => {
 
                       <div className="flex items-center gap-1.5">
                         <button
+                          type="button"
                           onClick={() => showToast(`تم إرسال تحية إلى ${u.displayName} 👋`)}
                           className="px-2.5 py-1.5 rounded-xl bg-teal-500/20 text-teal-300 font-black text-[11px]"
                         >
                           مراسلة 💬
                         </button>
                         <button
+                          type="button"
                           onClick={() => {
                             setSubModal('none');
                             setViewingProfileUser(u);
@@ -877,7 +890,7 @@ export const ProfileScreen: React.FC = () => {
                 <div className="p-4 rounded-2xl bg-gradient-to-r from-sky-900/60 to-indigo-900/60 border border-sky-400/40 space-y-2">
                   <div className="flex items-center justify-between">
                     <span className="text-sm font-black text-white">
-                      🏆 مستوى الثروة: Lv.{currentUser.level || 41}
+                      🏆 مستوى الثروة: Lv.{currentUser.level || 10}
                     </span>
                     <span className="text-xs font-mono font-black text-sky-300">
                       172,670 / 263,990 XP
@@ -893,7 +906,9 @@ export const ProfileScreen: React.FC = () => {
 
                 <div className="p-4 rounded-2xl bg-gradient-to-r from-pink-900/60 to-purple-900/60 border border-pink-400/40 space-y-2">
                   <div className="flex items-center justify-between">
-                    <span className="text-sm font-black text-white">🔥 مستوى الجاذبية (السحر): Lv.7</span>
+                    <span className="text-sm font-black text-white">
+                      🔥 مستوى الجاذبية (السحر): Lv.{Math.max(1, currentUser.vipLevel || 10)}
+                    </span>
                     <span className="text-xs font-mono font-black text-pink-300">
                       84,500 / 120,000 XP
                     </span>
@@ -904,6 +919,7 @@ export const ProfileScreen: React.FC = () => {
                 </div>
 
                 <button
+                  type="button"
                   disabled={claimedDailyLevelBonus}
                   onClick={() => {
                     setClaimedDailyLevelBonus(true);
@@ -927,20 +943,21 @@ export const ProfileScreen: React.FC = () => {
             {subModal === 'badges' && (
               <div className="space-y-3 text-right">
                 <p className="text-xs text-slate-300">
-                  اضغط على أي شارة لتفعيلها أو إلغاء تفعيلها في ملفك الشخصي وداخل الغرف الصوتية:
+                  اضغط على أي وسام لتفعيله أو إلغاء تفعيله في ملفك الشخصي وداخل الغرف الصوتية:
                 </p>
                 <div className="grid grid-cols-2 gap-2.5">
                   {allBadgesCatalog.map((b) => {
                     const isEquipped = equippedBadges.includes(b.id);
                     return (
                       <button
+                        type="button"
                         key={b.id}
                         onClick={() => {
                           setEquippedBadges((prev) =>
                             prev.includes(b.id) ? prev.filter((x) => x !== b.id) : [...prev, b.id]
                           );
                           showToast(
-                            isEquipped ? `تم إلغاء عرض شارة ${b.name}` : `تم تفعيل شارة ${b.name} ✅`
+                            isEquipped ? `تم إلغاء عرض وسام ${b.name}` : `تم تفعيل وسام ${b.name} ✅`
                           );
                         }}
                         className={`p-3 rounded-2xl border flex flex-col items-center text-center transition-all ${
@@ -961,7 +978,7 @@ export const ProfileScreen: React.FC = () => {
                             isEquipped ? 'bg-emerald-500 text-slate-950' : 'bg-white/10 text-slate-300'
                           }`}
                         >
-                          {isEquipped ? 'مفعلة ✅' : 'تفعيل'}
+                          {isEquipped ? 'مفعل ✅' : 'تفعيل'}
                         </span>
                       </button>
                     );
@@ -1028,6 +1045,7 @@ export const ProfileScreen: React.FC = () => {
 
                 <div className="grid grid-cols-2 gap-2.5">
                   <button
+                    type="button"
                     onClick={() => {
                       if (currentUser.coins < 500) {
                         setSubModal('none');
@@ -1043,6 +1061,7 @@ export const ProfileScreen: React.FC = () => {
                     💍 إرسال خاتم حب (500 🪙)
                   </button>
                   <button
+                    type="button"
                     onClick={() => {
                       setCpRingTier('تاج العشق الإمبراطوري 👑💞');
                       showToast('تم ترقية جناح الـ CP إلى المستوى الإمبراطوري! ✨');
@@ -1081,6 +1100,7 @@ export const ProfileScreen: React.FC = () => {
                         </div>
                         <div className="text-[11px] font-bold text-slate-200">{item.label}</div>
                         <button
+                          type="button"
                           onClick={() => {
                             if (isCurrent) return;
                             if (item.price > 0 && currentUser.coins < item.price) {
@@ -1123,12 +1143,13 @@ export const ProfileScreen: React.FC = () => {
                   </h4>
                   <p className="text-xs text-slate-300">
                     كود الدعوة الخاص بك:{' '}
-                    <span className="font-mono font-black text-white">OOYUNI-{currentUser.userCode}</span>
+                    <span className="font-mono font-black text-white">FOKA-{currentUser.userCode}</span>
                   </p>
                   <button
+                    type="button"
                     onClick={() => {
                       navigator.clipboard?.writeText(
-                        `انضم إليّ في تطبيق ooyuni chat عبر كود الدعوة: OOYUNI-${currentUser.userCode}`
+                        `انضم إليّ في تطبيق فوكاشات عبر كود الدعوة: FOKA-${currentUser.userCode}`
                       );
                       showToast('تم نسخ رابط وكود الدعوة بنجاح! 📋');
                     }}
@@ -1139,6 +1160,7 @@ export const ProfileScreen: React.FC = () => {
                 </div>
 
                 <button
+                  type="button"
                   disabled={claimedInviteBonus}
                   onClick={() => {
                     setClaimedInviteBonus(true);
@@ -1169,6 +1191,7 @@ export const ProfileScreen: React.FC = () => {
                     { id: 'gift', label: 'الهدايا 🎁' },
                   ].map((f) => (
                     <button
+                      type="button"
                       key={f.id}
                       onClick={() => setRecordsFilter(f.id as typeof recordsFilter)}
                       className={`flex-1 py-1.5 px-2.5 rounded-xl text-xs font-bold whitespace-nowrap transition-colors ${
@@ -1230,9 +1253,9 @@ export const ProfileScreen: React.FC = () => {
               </div>
             )}
 
-            {/* 9. SETTINGS */}
+            {/* 9. SETTINGS & QUICK ACCOUNT TOOLS */}
             {subModal === 'settings' && (
-              <div className="space-y-3 text-right">
+              <div className="space-y-2.5 text-right">
                 <div className="p-3 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-between">
                   <div className="flex items-center gap-2 text-xs font-bold">
                     <Volume2 className="w-4 h-4 text-amber-400" />
@@ -1281,7 +1304,71 @@ export const ProfileScreen: React.FC = () => {
                   />
                 </div>
 
+                {/* Preserved Portals & Shortcuts */}
+                <div className="grid grid-cols-2 gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubModal('none');
+                      setCurrentView('agent_portal');
+                    }}
+                    className="p-3 rounded-2xl bg-[#2EE6D0]/12 border border-[#2EE6D0]/30 flex items-center gap-2 text-xs font-bold text-[#2EE6D0]"
+                  >
+                    <CreditCard className="w-4 h-4 shrink-0" />
+                    <span>بوابة الوكيل</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubModal('special_id')}
+                    className="p-3 rounded-2xl bg-purple-500/12 border border-purple-400/30 flex items-center gap-2 text-xs font-bold text-purple-200"
+                  >
+                    <IdCard className="w-4 h-4 shrink-0" />
+                    <span>أيدي مميز</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubModal('cp_space')}
+                    className="p-3 rounded-2xl bg-pink-500/12 border border-pink-400/30 flex items-center gap-2 text-xs font-bold text-pink-200"
+                  >
+                    <Heart className="w-4 h-4 shrink-0" />
+                    <span>مساحة CP</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSubModal('records')}
+                    className="p-3 rounded-2xl bg-amber-500/12 border border-amber-400/30 flex items-center gap-2 text-xs font-bold text-amber-200"
+                  >
+                    <FileText className="w-4 h-4 shrink-0" />
+                    <span>سجل العمليات</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSubModal('none');
+                      joinRoom('room_tyy');
+                    }}
+                    className="p-3 rounded-2xl bg-emerald-500/12 border border-emerald-400/30 flex items-center gap-2 text-xs font-bold text-emerald-200"
+                  >
+                    <Home className="w-4 h-4 shrink-0" />
+                    <span>غرفتي الصوتية</span>
+                  </button>
+                  {isAdminAccount && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSubModal('none');
+                        setCurrentView('admin_dashboard');
+                      }}
+                      className="p-3 rounded-2xl bg-indigo-500/15 border border-indigo-400/35 flex items-center gap-2 text-xs font-bold text-indigo-200"
+                    >
+                      <ShieldAlert className="w-4 h-4 shrink-0" />
+                      <span>لوحة الإدارة</span>
+                    </button>
+                  )}
+                </div>
+
                 <button
+                  type="button"
                   onClick={() => {
                     showToast('تم تنظيف الذاكرة المؤقتة للتطبيق بنجاح (0 MB) ✨');
                   }}
@@ -1295,6 +1382,7 @@ export const ProfileScreen: React.FC = () => {
                 </button>
 
                 <button
+                  type="button"
                   onClick={() => {
                     setSubModal('none');
                     if (authUser || adminSession) {
@@ -1306,12 +1394,47 @@ export const ProfileScreen: React.FC = () => {
                   className="w-full p-3 rounded-2xl bg-rose-500/15 border border-rose-400/35 flex items-center justify-center gap-2 text-xs font-black text-rose-200 hover:bg-rose-500/25 transition-colors"
                 >
                   {authUser || adminSession ? <LogOut className="w-4 h-4" /> : <LogIn className="w-4 h-4" />}
-                  <span>{authUser || adminSession ? 'تسجيل الخروج والعودة لصفحة الدخول' : 'الانتقال لصفحة تسجيل الدخول'}</span>
+                  <span>
+                    {authUser || adminSession
+                      ? 'تسجيل الخروج والعودة لصفحة الدخول'
+                      : 'الانتقال لصفحة تسجيل الدخول'}
+                  </span>
                 </button>
               </div>
             )}
 
-            {/* 10. ABOUT */}
+            {/* 10. LANGUAGE */}
+            {subModal === 'language' && (
+              <div className="space-y-2 text-right">
+                {[
+                  { code: 'ar' as const, label: 'العربية', flag: '🇸🇦' },
+                  { code: 'en' as const, label: 'English', flag: '🇺🇸' },
+                ].map((item) => (
+                  <button
+                    key={item.code}
+                    type="button"
+                    onClick={() => {
+                      setLang(item.code);
+                      setSubModal('none');
+                      showToast(`تم تغيير اللغة إلى ${item.label}`);
+                    }}
+                    className={`w-full p-3.5 rounded-2xl border flex items-center justify-between text-sm font-bold ${
+                      lang === item.code
+                        ? 'bg-[#2EE6D0]/15 border-[#2EE6D0] text-[#2EE6D0]'
+                        : 'bg-white/5 border-white/10 text-zinc-200'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <span>{item.flag}</span>
+                      <span>{item.label}</span>
+                    </span>
+                    {lang === item.code && <Check className="w-4 h-4" />}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {/* 11. ABOUT / HELP */}
             {subModal === 'about' && (
               <div className="space-y-3 text-center">
                 <img
@@ -1321,12 +1444,12 @@ export const ProfileScreen: React.FC = () => {
                   className="w-20 h-20 mx-auto rounded-2xl object-cover ring-1 ring-amber-400/50 shadow-lg"
                 />
                 <h4 className="text-base font-black text-white">فوكاشات • Fokashat VIP</h4>
-                <p className="text-xs text-slate-400">الإصدار الملكي v4.8.0 VIP</p>
                 <p className="text-xs text-slate-300 leading-relaxed">
                   منصة الدردشة الصوتية الاجتماعية الأولى للغرف الصوتية التفاعلية، هدايا الحظ، الصواريخ، الألعاب الحية، المتجر الملكي، ونظام الوكالات وVIP.
                 </p>
                 <div className="pt-2 flex items-center justify-center gap-2">
                   <button
+                    type="button"
                     onClick={() => {
                       setSubModal('none');
                       setActiveModal('messages');
@@ -1338,6 +1461,7 @@ export const ProfileScreen: React.FC = () => {
                 </div>
               </div>
             )}
+            </div>
           </div>
         </div>
       )}

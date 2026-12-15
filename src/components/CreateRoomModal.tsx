@@ -52,12 +52,12 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({ isOpen, onClos
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
-      <div className="w-full max-w-[430px] max-h-[90dvh] overflow-y-auto no-scrollbar bg-slate-900 border-t border-slate-800 rounded-t-[28px] shadow-2xl p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-5">
+    <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center p-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
+      <div className="w-full max-w-[430px] h-[100dvh] md:h-auto md:max-h-[90dvh] bg-slate-900 md:border md:border-slate-800 md:rounded-[28px] shadow-2xl flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)]">
         
-        <div className="flex items-center justify-between border-b border-slate-800 pb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-rose-500 flex items-center justify-center text-white">
+        <div className="flex items-center justify-between border-b border-slate-800 px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 bg-slate-950/90 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-amber-500 to-rose-500 flex items-center justify-center text-white shrink-0">
               <Radio className="w-5 h-5" />
             </div>
             <div>
@@ -67,14 +67,15 @@ export const CreateRoomModal: React.FC<CreateRoomModalProps> = ({ isOpen, onClos
           </div>
 
           <button
+            type="button"
             onClick={onClose}
-            className="p-1.5 rounded-full bg-slate-800 text-slate-400 hover:text-white"
+            className="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center shrink-0"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4 text-xs">
+        <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto no-scrollbar p-4 sm:p-5 space-y-4 text-xs">
           <div>
             <label className="block text-slate-300 font-semibold mb-1.5">
               عنوان الغرفة:

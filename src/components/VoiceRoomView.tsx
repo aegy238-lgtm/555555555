@@ -2741,44 +2741,76 @@ export const VoiceRoomView: React.FC = () => {
               </div>
             ))}
 
-            {visibleTextMessages.slice(-15).map((msg) => (
-              <div
-                key={msg.id}
-                className="w-fit max-w-[92%] rounded-2xl px-3 py-1.5 bg-black/40 backdrop-blur-sm border border-white/8 text-right text-xs leading-relaxed"
-              >
-                {msg.isSystem ? (
-                  <span className="text-slate-300">{msg.text}</span>
-                ) : msg.giftData ? (
-                  <span className="text-slate-200">
-                    <span className="font-semibold text-amber-200 ml-1">{msg.senderName}</span>
-                    أرسل {msg.giftData.giftIcon} {msg.giftData.giftName} ×{msg.giftData.giftCount} إلى{' '}
-                    <span className="text-amber-300">{msg.giftData.targetUserName}</span>
-                  </span>
-                ) : (
-                  <>
-                    <span className="text-[10px] font-mono tabular-nums text-sky-400 ml-1.5">
-                      Lv.{msg.level || 1}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const target =
-                          users.find((u) => u.id === msg.senderId) ||
-                          (msg.senderId === currentUser.id ? currentUser : null);
-                        if (target) {
-                          setViewingProfileUser(target);
-                          setActiveModal('profile');
+            {visibleTextMessages.slice(-15).map((msg) => {
+              const senderUser =
+                msg.senderId === currentUser.id
+                  ? currentUser
+                  : users.find((u) => u.id === msg.senderId);
+              const equippedBubble =
+                !msg.isSystem && !msg.giftData && senderUser?.activeBubbleId
+                  ? storeItems.find(
+                      (i) => i.type === 'bubble' && i.id === senderUser.activeBubbleId
+                    )
+                  : undefined;
+              const bubbleBgUrl = equippedBubble?.previewUrl?.trim();
+              const hasStyledBubble = Boolean(equippedBubble);
+
+              return (
+                <div
+                  key={msg.id}
+                  className={`w-fit max-w-[92%] rounded-2xl px-3 py-1.5 backdrop-blur-sm text-right text-xs leading-relaxed ${
+                    hasStyledBubble
+                      ? 'border border-amber-400/50 shadow-[0_2px_12px_rgba(245,158,11,0.2)]'
+                      : 'bg-black/40 border border-white/8'
+                  }`}
+                  style={
+                    bubbleBgUrl
+                      ? {
+                          backgroundImage: `linear-gradient(rgba(10,12,20,0.45), rgba(10,12,20,0.45)), url(${bubbleBgUrl})`,
+                          backgroundSize: 'cover',
+                          backgroundPosition: 'center',
                         }
-                      }}
-                      className="font-semibold text-amber-200 hover:text-amber-300 underline-offset-2 hover:underline ml-1.5"
-                    >
-                      {msg.senderName}:
-                    </button>
-                    <span className="text-white">{msg.text}</span>
-                  </>
-                )}
-              </div>
-            ))}
+                      : hasStyledBubble
+                      ? {
+                          background:
+                            'linear-gradient(135deg, rgba(245,158,11,0.30), rgba(180,83,9,0.24))',
+                        }
+                      : undefined
+                  }
+                >
+                  {msg.isSystem ? (
+                    <span className="text-slate-300">{msg.text}</span>
+                  ) : msg.giftData ? (
+                    <span className="text-slate-200">
+                      <span className="font-semibold text-amber-200 ml-1">{msg.senderName}</span>
+                      أرسل {msg.giftData.giftIcon} {msg.giftData.giftName} ×{msg.giftData.giftCount} إلى{' '}
+                      <span className="text-amber-300">{msg.giftData.targetUserName}</span>
+                    </span>
+                  ) : (
+                    <>
+                      <span className="text-[10px] font-mono tabular-nums text-sky-400 ml-1.5">
+                        Lv.{msg.level || 1}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (senderUser) {
+                            setViewingProfileUser(senderUser);
+                            setActiveModal('profile');
+                          }
+                        }}
+                        className="font-semibold text-amber-200 hover:text-amber-300 underline-offset-2 hover:underline ml-1.5"
+                      >
+                        {msg.senderName}:
+                      </button>
+                      <span className={hasStyledBubble ? 'text-amber-100 font-semibold' : 'text-white'}>
+                        {msg.text}
+                      </span>
+                    </>
+                  )}
+                </div>
+              );
+            })}
             <div ref={chatEndRef} />
           </div>
         </section>

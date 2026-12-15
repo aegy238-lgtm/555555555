@@ -186,9 +186,34 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
 
   const displayedShowcaseFrame = section === 'store' && tryOnFrame ? tryOnFrame : equippedFrame;
 
+  const publicStoreItems = useMemo(
+    () => storeItems.filter((i) => !i.isVipExclusive),
+    [storeItems]
+  );
+  const publicProfileCards = useMemo(
+    () => publicStoreItems.filter((i) => i.type === 'profile_card'),
+    [publicStoreItems]
+  );
+  const publicFrames = useMemo(
+    () => publicStoreItems.filter((i) => i.type === 'frame'),
+    [publicStoreItems]
+  );
+  const publicEntrances = useMemo(
+    () => publicStoreItems.filter((i) => i.type === 'entrance'),
+    [publicStoreItems]
+  );
+  const publicBadges = useMemo(
+    () => publicStoreItems.filter((i) => i.type === 'badge'),
+    [publicStoreItems]
+  );
+  const publicBubbles = useMemo(
+    () => publicStoreItems.filter((i) => i.type === 'bubble'),
+    [publicStoreItems]
+  );
+
   const filteredStoreItems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    const list = storeItems.filter((item) => {
+    const list = publicStoreItems.filter((item) => {
       if (storeCategory !== 'all' && item.type !== storeCategory) return false;
       if (!q) return true;
       return (
@@ -205,7 +230,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
       return [...list].sort((a, b) => b.priceCoins - a.priceCoins);
     }
     return list;
-  }, [storeItems, storeCategory, searchQuery, sortMode]);
+  }, [publicStoreItems, storeCategory, searchQuery, sortMode]);
 
   if (!isOpen) return null;
 
@@ -637,6 +662,13 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                   </button>
                 )}
 
+                {item.isVipExclusive && item.vipLevelReq && (
+                  <div className="absolute top-2.5 left-2.5 flex items-center gap-1 text-[10px] font-black text-slate-950 bg-gradient-to-r from-amber-300 to-yellow-400 px-2 py-0.5 rounded-lg shadow">
+                    <Crown className="w-3 h-3" />
+                    <span>VIP {item.vipLevelReq}</span>
+                  </div>
+                )}
+
                 {equipped && (
                   <div className="absolute top-2.5 right-2.5 flex items-center gap-1 text-[10px] sm:text-[11px] font-black text-emerald-300 bg-black/75 px-2 py-0.5 rounded-lg border border-emerald-400/40">
                     <Check className="w-3 h-3" />
@@ -691,11 +723,11 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/88 backdrop-blur-md animate-in fade-in duration-200 font-tajawal"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 bg-black/88 backdrop-blur-md animate-in fade-in duration-200 font-tajawal"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[430px] bg-[#070b15] border-t border-amber-400/25 rounded-t-[28px] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col max-h-[93dvh] pb-[env(safe-area-inset-bottom)] relative"
+        className="w-full max-w-[430px] h-[100dvh] md:h-[min(880px,calc(100dvh-1.5rem))] bg-[#070b15] md:border md:border-amber-400/25 md:rounded-[28px] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)] relative"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Subtle Ambient Royal Golden Top Glow */}
@@ -708,7 +740,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
         />
 
         {/* Top Luxury Salon Header */}
-        <div className="relative z-10 px-4 sm:px-6 py-4 border-b border-amber-400/15 bg-[#060912]/95 flex items-center justify-between gap-3">
+        <div className="relative z-10 px-4 sm:px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 border-b border-amber-400/15 bg-[#060912]/95 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src="/logo.png"
@@ -775,7 +807,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
               }`}
             >
               <ShoppingBag className="w-4 h-4 shrink-0" />
-              <span>المتجر الملكي ({storeItems.length})</span>
+              <span>المتجر الملكي ({publicStoreItems.length})</span>
             </button>
             <button
               type="button"
@@ -1002,12 +1034,12 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs flex-1">
                     {[
-                      { id: 'all', label: `الكل (${storeItems.length})` },
-                      { id: 'profile_card', label: `ورق البروفايل (${profileCards.length})` },
-                      { id: 'badge', label: `الأوسمة (${badges.length})` },
-                      { id: 'frame', label: `إطارات الصور (${frames.length})` },
-                      { id: 'entrance', label: `الدخوليات (${entrances.length})` },
-                      { id: 'bubble', label: `الفقاعات (${bubbles.length})` },
+                      { id: 'all', label: `الكل (${publicStoreItems.length})` },
+                      { id: 'profile_card', label: `ورق البروفايل (${publicProfileCards.length})` },
+                      { id: 'badge', label: `الأوسمة (${publicBadges.length})` },
+                      { id: 'frame', label: `إطارات الصور (${publicFrames.length})` },
+                      { id: 'entrance', label: `الدخوليات (${publicEntrances.length})` },
+                      { id: 'bubble', label: `الفقاعات (${publicBubbles.length})` },
                     ].map((cat) => (
                       <button
                         key={cat.id}
@@ -1202,17 +1234,17 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                   </div>
                   <div className="space-y-1.5 max-w-md mx-auto">
                     <h4 className="text-sm font-black text-white">
-                      {storeItems.length === 0
+                      {publicStoreItems.length === 0
                         ? 'المتجر الملكي جاهز لاستقبال مقتنياتك'
                         : 'لا توجد نتائج مطابقة للبحث'}
                     </h4>
                     <p className="text-xs text-slate-400 leading-relaxed">
-                      {storeItems.length === 0
+                      {publicStoreItems.length === 0
                         ? 'ارفع الإطارات أو الدخوليات أو الأوسمة من لوحة المدير لتظهر هنا فوراً لجميع المستخدمين.'
                         : 'جرّب تغيير كلمة البحث أو استعراض كل الأقسام.'}
                     </p>
                   </div>
-                  {storeItems.length === 0 && isAdminAccount && (
+                  {publicStoreItems.length === 0 && isAdminAccount && (
                     <button
                       type="button"
                       onClick={() => {

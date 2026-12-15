@@ -111,12 +111,17 @@ export default defineConfig(() => {
         '@': path.resolve(import.meta.dirname, '.'),
       },
     },
+    esbuild: {
+      drop: ['debugger'],
+      legalComments: 'none',
+    },
     build: {
       target: 'es2020',
-      minify: true,
+      minify: 'esbuild',
       cssMinify: true,
       cssCodeSplit: true,
       sourcemap: false,
+      reportCompressedSize: false,
       assetsInlineLimit: 4096,
       chunkSizeWarningLimit: 650,
       rolldownOptions: {

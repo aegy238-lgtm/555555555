@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../context/AppContext';
-import { X, Sparkles } from 'lucide-react';
+import { X, Sparkles, Backpack, CheckCircle2 } from 'lucide-react';
 import { SmartMediaView } from './SmartMediaView';
 
 interface VipCenterModalProps {
@@ -9,7 +9,7 @@ interface VipCenterModalProps {
 }
 
 export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose }) => {
-  const { vipTiers, currentUser, purchaseVip, rechargeCoins, setActiveModal } = useApp();
+  const { vipTiers, currentUser, purchaseVip, setActiveModal } = useApp();
 
   const visibleTiers = React.useMemo(() => {
     const enabled = vipTiers.filter((t) => t.enabled !== false);
@@ -21,6 +21,11 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
   );
   const [durationMonths, setDurationMonths] = useState<number>(1);
   const [previewEntrance, setPreviewEntrance] = useState(false);
+  const [deliveredVipBanner, setDeliveredVipBanner] = useState<{
+    level: number;
+    nameAr: string;
+    days: number;
+  } | null>(null);
 
   useEffect(() => {
     if (visibleTiers.length > 0 && !visibleTiers.some((t) => t.level === selectedVipLevel)) {
@@ -39,11 +44,17 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
 
   const handleSubscribe = () => {
     if (!hasEnoughCoins) {
-      rechargeCoins(totalCost, 'VIP Instant Upgrade Bonus');
+      onClose();
+      setActiveModal('wallet');
+      return;
     }
     const success = purchaseVip(currentTier.level, durationMonths);
     if (success) {
-      onClose();
+      setDeliveredVipBanner({
+        level: currentTier.level,
+        nameAr: currentTier.nameAr,
+        days: durationMonths * 30,
+      });
     }
   };
 
@@ -59,8 +70,8 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal select-none">
-      <div className="w-full max-w-[430px] bg-gradient-to-b from-[#1a130c] via-[#120d08] to-[#0c0805] border-t-2 border-amber-500/60 rounded-t-[28px] shadow-[0_0_50px_rgba(245,158,11,0.3)] overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)] text-white">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal select-none">
+      <div className="w-full max-w-[430px] h-[100dvh] md:h-[min(880px,calc(100dvh-1.5rem))] bg-gradient-to-b from-[#1a130c] via-[#120d08] to-[#0c0805] md:border md:border-amber-500/50 md:rounded-[28px] shadow-[0_0_50px_rgba(245,158,11,0.3)] overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)] text-white">
         {previewEntrance && currentTier.entranceVideoUrl && (
           <div className="fixed inset-0 z-[70] bg-black/80 backdrop-blur-sm flex items-center justify-center pointer-events-auto">
             <div className="relative w-full max-w-[430px] h-[100dvh] max-h-[100dvh] md:h-[min(900px,calc(100dvh-1.5rem))] md:rounded-[30px] md:border md:border-amber-500/25 bg-[#090c14]/90 overflow-hidden shadow-2xl">
@@ -84,7 +95,7 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
         )}
 
         {/* Top Royal Header */}
-        <div className="px-4 py-3.5 bg-gradient-to-r from-amber-950/90 via-stone-900 to-amber-950/90 border-b border-amber-500/30 flex items-center justify-between">
+        <div className="px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 bg-gradient-to-r from-amber-950/90 via-stone-900 to-amber-950/90 border-b border-amber-500/30 flex items-center justify-between shrink-0">
           <button
             onClick={onClose}
             className="w-8 h-8 rounded-full bg-white/10 text-stone-300 hover:text-white flex items-center justify-center"
@@ -162,16 +173,29 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
               </div>
             )}
 
-            {/* 3D Crest + User Avatar + Optional Custom VIP Frame */}
+            {/* 3D Crest + User Avatar + Optional Custom VIP Frame (Exact Store Frame Proportion) */}
             <div className="relative w-28 h-28 flex items-center justify-center mb-3">
               <div
-                className="relative w-22 h-22 rounded-full p-1 shadow-[0_0_30px_rgba(245,158,11,0.7)] flex items-center justify-center"
-                style={{ backgroundColor: currentTier.frameColor || '#f59e0b' }}
+                className={
+                  currentTier.frameUrl
+                    ? 'relative z-10 w-[68px] h-[68px] rounded-full overflow-hidden'
+                    : 'relative z-10 w-[76px] h-[76px] rounded-full p-1 shadow-[0_0_30px_rgba(245,158,11,0.7)] flex items-center justify-center'
+                }
+                style={
+                  currentTier.frameUrl
+                    ? undefined
+                    : { backgroundColor: currentTier.frameColor || '#f59e0b' }
+                }
               >
                 <img
                   src={currentUser.avatar}
                   alt={currentUser.displayName}
-                  className="w-full h-full rounded-full object-cover border-2 border-slate-950"
+                  referrerPolicy="no-referrer"
+                  className={
+                    currentTier.frameUrl
+                      ? 'w-full h-full rounded-full object-cover'
+                      : 'w-full h-full rounded-full object-cover border-2 border-slate-950'
+                  }
                 />
               </div>
               {currentTier.frameUrl && (
@@ -179,11 +203,13 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
                   mode="thumbnail"
                   url={currentTier.frameUrl}
                   alt={currentTier.nameAr}
-                  className="pointer-events-none absolute inset-0 w-full h-full object-contain z-20"
+                  className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[112px] h-[112px] object-contain z-20 drop-shadow-[0_6px_18px_rgba(245,180,45,0.3)]"
                   fallback={null}
                 />
               )}
-              <span className="absolute -top-2 z-30 text-2xl drop-shadow">👑</span>
+              {!currentTier.frameUrl && (
+                <span className="absolute -top-2 z-30 text-2xl drop-shadow">👑</span>
+              )}
               <span className="absolute -bottom-1 z-30 px-3 py-0.5 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-black text-xs border border-white shadow">
                 VIP {currentTier.level}
               </span>
@@ -246,6 +272,94 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
             </div>
           </div>
 
+          {/* Backpack Bundle Preview — Items Delivered Immediately on Purchase */}
+          <div className="rounded-2xl bg-gradient-to-br from-amber-500/12 to-black/40 border border-amber-400/35 p-3.5 space-y-2.5 text-right">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-300">
+                تُنزل تلقائياً في الحقيبة 🎒
+              </span>
+              <div className="flex items-center gap-1.5 text-xs font-black text-amber-300">
+                <span>محتويات الحقيبة المشمولة مع VIP {currentTier.level}</span>
+                <Backpack className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="grid grid-cols-4 gap-2">
+              {[
+                {
+                  label: 'إطار ملكي',
+                  icon: '👑',
+                  media: currentTier.frameUrl,
+                },
+                {
+                  label: 'دخولية',
+                  icon: currentTier.entranceIcon || '🚘',
+                  media: currentTier.entranceVideoUrl,
+                },
+                {
+                  label: 'وسام VIP',
+                  icon: currentTier.badgeIcon || '🏅',
+                  media: currentTier.badgeUrl,
+                },
+                {
+                  label: currentTier.bubbleName || 'فقاعة كتابة',
+                  icon: '💬',
+                  media: currentTier.bubbleUrl,
+                },
+              ].map((bItem, i) => (
+                <div
+                  key={i}
+                  className="rounded-xl bg-black/45 border border-amber-400/20 p-2 flex flex-col items-center gap-1 text-center"
+                >
+                  <div className="w-10 h-10 rounded-lg bg-amber-500/15 flex items-center justify-center overflow-hidden">
+                    {bItem.media ? (
+                      <SmartMediaView
+                        mode="thumbnail"
+                        url={bItem.media}
+                        alt={bItem.label}
+                        className="w-full h-full object-contain"
+                        fallback={<span className="text-xl">{bItem.icon}</span>}
+                      />
+                    ) : (
+                      <span className="text-xl">{bItem.icon}</span>
+                    )}
+                  </div>
+                  <span className="text-[10px] font-bold text-amber-100 leading-tight">
+                    {bItem.label}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {/* Post-Purchase Backpack Delivery Confirmation Banner */}
+          {deliveredVipBanner && (
+            <div className="rounded-2xl bg-emerald-500/15 border-2 border-emerald-400/60 p-4 space-y-3 text-right shadow-xl">
+              <div className="flex items-center justify-end gap-2 text-emerald-300">
+                <div className="text-right">
+                  <div className="text-sm font-black">
+                    تم تفعيل {deliveredVipBanner.nameAr} (VIP {deliveredVipBanner.level}) بنجاح! 🎉
+                  </div>
+                  <div className="text-[11px] text-emerald-100/90 mt-0.5">
+                    تم تنزيل جميع محتويات VIP (الإطار، الدخولية، الوسام، وفقاعة الدردشة) داخل حقيبتك لمدة{' '}
+                    {deliveredVipBanner.days} يوم.
+                  </div>
+                </div>
+                <CheckCircle2 className="w-6 h-6 shrink-0 text-emerald-400" />
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  setActiveModal('backpack');
+                }}
+                className="w-full py-2.5 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-400 text-slate-950 font-black text-xs flex items-center justify-center gap-2 shadow-lg active:scale-95 transition"
+              >
+                <Backpack className="w-4 h-4" />
+                <span>افتح الحقيبة الآن لارتداء محتويات VIP</span>
+              </button>
+            </div>
+          )}
+
           {/* Duration Selector */}
           <div className="grid grid-cols-3 gap-2 pt-1">
             {[
@@ -278,7 +392,9 @@ export const VipCenterModal: React.FC<VipCenterModalProps> = ({ isOpen, onClose 
             onClick={handleSubscribe}
             className="flex-1 py-3 rounded-full bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-500 text-slate-950 font-black text-sm shadow-[0_0_20px_rgba(251,191,36,0.5)] hover:opacity-95 active:scale-95 transition-all"
           >
-            تفعيل وترقية VIP {currentTier.level} فورا
+            {hasEnoughCoins
+              ? `تفعيل VIP ${currentTier.level} وتنزيل المحتويات`
+              : `شحن الكوينز لتفعيل VIP ${currentTier.level}`}
           </button>
 
           <div className="text-right shrink-0">

@@ -1,86 +1,172 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { useApp } from '../context/AppContext';
-import { Trophy, X, Crown, Sparkles, Medal } from 'lucide-react';
+import { Trophy, X, Crown } from 'lucide-react';
+import { User } from '../types';
 
 interface TopSupportersModalProps {
   onClose: () => void;
 }
 
 export const TopSupportersModal: React.FC<TopSupportersModalProps> = ({ onClose }) => {
-  const supporters = [
-    { rank: 1, name: 'سلطان الأثرياء', diamonds: '1,850,000', badge: '👑 الملك', avatar: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=120' },
-    { rank: 2, name: 'فهد القحطاني', diamonds: '1,220,000', badge: '💎 الأسطورة', avatar: 'https://images.unsplash.com/photo-1570295999919-56ceb5ecca61?w=120' },
-    { rank: 3, name: 'إمبراطور فوكاشات', diamonds: '980,000', badge: '⚡ الحوت', avatar: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=120' },
-    { rank: 4, name: 'الزعيم 511', diamonds: '750,000', badge: '⭐ داعم مميز', avatar: 'https://images.unsplash.com/photo-1492562080023-ab3db95bfbce?w=120' },
-    { rank: 5, name: 'فيصل العتيبي', diamonds: '520,000', badge: '🔥 داعم نشط', avatar: 'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=120' },
-  ];
+  const { users, currentUser, setViewingProfileUser, setActiveModal } = useApp();
+
+  const supporters = useMemo(() => {
+    const activeUsers = users.filter((u) => !u.isBanned);
+    const list = activeUsers.length > 0 ? activeUsers : [currentUser];
+    return [...list]
+      .map((u) => {
+        const supportScore = Math.max(
+          0,
+          u.diamonds + u.coins + u.vipLevel * 25000 + u.level * 1200
+        );
+        return { user: u, supportScore };
+      })
+      .sort((a, b) => b.supportScore - a.supportScore)
+      .slice(0, 30);
+  }, [users, currentUser]);
+
+  const openProfile = (u: User) => {
+    setViewingProfileUser(u);
+    setActiveModal('profile');
+  };
+
+  const getRankBadge = (rank: number, vipLevel: number) => {
+    if (rank === 1) return '👑 الملك';
+    if (rank === 2) return '💎 الأسطورة';
+    if (rank === 3) return '⚡ الحوت';
+    if (vipLevel > 0) return `VIP ${vipLevel}`;
+    return '🔥 داعم نشط';
+  };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div
+      dir="rtl"
+      className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center font-tajawal text-white"
+      onClick={onClose}
+    >
       <div
-        dir="rtl"
-        className="relative w-full max-w-lg rounded-3xl bg-[#141518] border border-amber-400/30 p-6 shadow-2xl text-white space-y-5 animate-in fade-in zoom-in-95 duration-200"
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[430px] h-[100dvh] md:h-[min(860px,calc(100dvh-1.5rem))] md:rounded-[28px] md:border md:border-amber-400/30 bg-[#141518] flex flex-col overflow-hidden shadow-2xl"
       >
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-400 flex items-center justify-center shadow-lg shadow-amber-500/30 text-slate-950 font-black">
+        {/* Top Sticky Header */}
+        <div className="shrink-0 px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 bg-[#1b1c21] border-b border-white/[0.08] flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-amber-500 to-yellow-400 flex items-center justify-center shadow-lg shadow-amber-500/30 text-slate-950 shrink-0">
               <Trophy className="w-5 h-5 text-slate-950" />
             </div>
-            <div>
-              <h2 className="text-lg font-black text-white">ترتيب أقوى الداعمين</h2>
-              <p className="text-xs text-amber-300/80">قائمة كبار الداعمين والأثرياء داخل التطبيق</p>
+            <div className="min-w-0">
+              <h2 className="text-base font-black text-white truncate">ترتيب أقوى الداعمين</h2>
+              <p className="text-[11px] text-amber-300/85 truncate">
+                الداعمون الحقيقيون والأثرياء داخل التطبيق
+              </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition"
+            aria-label="إغلاق"
+            className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition shrink-0"
           >
-            <X className="w-4 h-4 text-white" />
+            <X className="w-5 h-5 text-white" />
           </button>
         </div>
 
-        <div className="space-y-2.5 max-h-[60vh] overflow-y-auto pr-1">
-          {supporters.map((item) => {
-            const isTop = item.rank <= 3;
+        {/* Top 3 Real Users Podium */}
+        {supporters.length > 0 && (
+          <div className="shrink-0 px-4 pt-4 pb-3 bg-gradient-to-b from-amber-500/12 via-[#17181d] to-[#141518] border-b border-white/[0.06]">
+            <div className="grid grid-cols-3 gap-2 items-end text-center">
+              {[
+                { entry: supporters[1], rank: 2, ring: 'ring-slate-300', size: 'w-14 h-14', crown: '🥈' },
+                { entry: supporters[0], rank: 1, ring: 'ring-amber-400', size: 'w-18 h-18', crown: '👑' },
+                { entry: supporters[2], rank: 3, ring: 'ring-amber-600', size: 'w-14 h-14', crown: '🥉' },
+              ].map((slot) =>
+                slot.entry ? (
+                  <button
+                    key={slot.rank}
+                    type="button"
+                    onClick={() => openProfile(slot.entry.user)}
+                    className="flex flex-col items-center gap-1 active:scale-95 transition"
+                  >
+                    <span className="text-base leading-none">{slot.crown}</span>
+                    <img
+                      src={slot.entry.user.avatar}
+                      alt={slot.entry.user.displayName}
+                      referrerPolicy="no-referrer"
+                      className={`${slot.size} rounded-full object-cover ring-2 ${slot.ring} shadow-lg`}
+                    />
+                    <span className="text-xs font-black text-white truncate max-w-full px-1">
+                      {slot.entry.user.displayName}
+                    </span>
+                    <span className="text-[10.5px] font-mono tabular-nums text-amber-300 font-bold">
+                      {slot.entry.supportScore.toLocaleString('en-US')}
+                    </span>
+                  </button>
+                ) : (
+                  <div key={slot.rank} />
+                )
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Full Scrollable Real Supporters List */}
+        <div className="flex-1 overflow-y-auto overscroll-contain px-3.5 py-3 pb-[max(1.25rem,env(safe-area-inset-bottom))] space-y-2.5">
+          {supporters.map(({ user, supportScore }, idx) => {
+            const rank = idx + 1;
             return (
-              <div
-                key={item.rank}
-                className={`flex items-center justify-between p-3.5 rounded-2xl border transition ${
-                  item.rank === 1
-                    ? 'bg-gradient-to-r from-amber-500/20 via-yellow-500/10 to-[#1b1c21] border-amber-400/50 shadow-lg shadow-amber-500/10'
-                    : item.rank === 2
-                    ? 'bg-gradient-to-r from-slate-300/15 via-zinc-500/10 to-[#1b1c21] border-slate-300/40'
-                    : item.rank === 3
-                    ? 'bg-gradient-to-r from-amber-700/20 via-amber-900/10 to-[#1b1c21] border-amber-600/40'
-                    : 'bg-[#1b1c21]/90 border-white/10'
+              <button
+                key={user.id}
+                type="button"
+                onClick={() => openProfile(user)}
+                className={`w-full text-right flex items-center justify-between gap-3 p-3 rounded-2xl border transition active:scale-[0.99] ${
+                  rank === 1
+                    ? 'bg-gradient-to-l from-amber-500/20 via-yellow-500/10 to-[#1b1c21] border-amber-400/50 shadow-lg shadow-amber-500/10'
+                    : rank === 2
+                      ? 'bg-gradient-to-l from-slate-300/15 via-zinc-500/10 to-[#1b1c21] border-slate-300/40'
+                      : rank === 3
+                        ? 'bg-gradient-to-l from-amber-700/20 via-amber-900/10 to-[#1b1c21] border-amber-600/40'
+                        : 'bg-[#1b1c21] border-white/[0.08]'
                 }`}
               >
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3 min-w-0">
                   <div
-                    className={`w-7 h-7 rounded-xl flex items-center justify-center font-black text-xs ${
-                      item.rank === 1
+                    className={`w-7 h-7 rounded-xl flex items-center justify-center font-black font-mono text-xs shrink-0 ${
+                      rank === 1
                         ? 'bg-amber-400 text-slate-950'
-                        : item.rank === 2
-                        ? 'bg-slate-300 text-slate-950'
-                        : item.rank === 3
-                        ? 'bg-amber-700 text-white'
-                        : 'bg-white/10 text-zinc-300'
+                        : rank === 2
+                          ? 'bg-slate-300 text-slate-950'
+                          : rank === 3
+                            ? 'bg-amber-700 text-white'
+                            : 'bg-white/10 text-zinc-300'
                     }`}
                   >
-                    {item.rank}
+                    {rank}
                   </div>
-                  <img src={item.avatar} alt="" className="w-11 h-11 rounded-full object-cover ring-2 ring-white/15" />
-                  <div>
-                    <div className="text-sm font-black text-white flex items-center gap-1.5">
-                      <span>{item.name}</span>
-                      <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-amber-300">{item.badge}</span>
+                  <img
+                    src={user.avatar}
+                    alt={user.displayName}
+                    referrerPolicy="no-referrer"
+                    className="w-11 h-11 rounded-full object-cover ring-2 ring-white/15 shrink-0"
+                  />
+                  <div className="min-w-0">
+                    <div className="text-sm font-black text-white flex items-center gap-1.5 flex-wrap">
+                      <span className="truncate">{user.displayName}</span>
+                      <span className="text-xs leading-none">{user.countryFlag || '🇸🇦'}</span>
+                      <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] text-amber-300 shrink-0">
+                        {getRankBadge(rank, user.vipLevel)}
+                      </span>
                     </div>
-                    <div className="text-[11px] text-zinc-400 mt-0.5 font-mono">{item.diamonds} ماسة مدعومة</div>
+                    <div className="text-[11px] text-zinc-400 mt-0.5 font-mono tabular-nums">
+                      ID: {user.userCode} • {supportScore.toLocaleString('en-US')} نقطة دعم
+                    </div>
                   </div>
                 </div>
-                <Crown className={`w-5 h-5 ${item.rank === 1 ? 'text-amber-400' : 'text-zinc-600'}`} />
-              </div>
+                <Crown
+                  className={`w-5 h-5 shrink-0 ${
+                    rank === 1 ? 'text-amber-400' : rank <= 3 ? 'text-amber-200/70' : 'text-zinc-600'
+                  }`}
+                />
+              </button>
             );
           })}
         </div>

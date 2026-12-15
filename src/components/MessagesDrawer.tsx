@@ -71,19 +71,20 @@ export const MessagesDrawer: React.FC<MessagesDrawerProps> = ({ isOpen, onClose 
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center p-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
-      <div className="w-full max-w-[430px] bg-slate-900 border-t border-slate-800 rounded-t-[28px] shadow-2xl overflow-hidden flex flex-col h-[88dvh] pb-[env(safe-area-inset-bottom)]">
+    <div dir="rtl" className="fixed inset-0 z-50 flex items-center justify-center p-0 bg-black/75 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
+      <div className="w-full max-w-[430px] h-[100dvh] md:h-[min(860px,calc(100dvh-1.5rem))] bg-slate-900 md:border md:border-slate-800 md:rounded-[28px] shadow-2xl overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)]">
         
         {/* Contacts List */}
         <div className="w-full max-h-[34%] bg-slate-950 border-b border-slate-800 flex flex-col shrink-0">
-          <div className="p-4 border-b border-slate-800 flex items-center justify-between">
+          <div className="px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 border-b border-slate-800 flex items-center justify-between">
             <h3 className="font-bold text-sm text-slate-100 flex items-center gap-2">
               <MessageCircle className="w-4 h-4 text-cyan-400" />
               <span>الرسائل الخاصة</span>
             </h3>
             <button
+              type="button"
               onClick={onClose}
-              className="md:hidden p-1.5 rounded-full bg-slate-800 text-slate-400 hover:text-white"
+              className="w-8 h-8 rounded-full bg-slate-800 text-slate-300 hover:text-white flex items-center justify-center"
             >
               <X className="w-4 h-4" />
             </button>
@@ -104,6 +105,7 @@ export const MessagesDrawer: React.FC<MessagesDrawerProps> = ({ isOpen, onClose 
                     <img
                       src={contact.avatar}
                       alt=""
+                      referrerPolicy="no-referrer"
                       className="w-10 h-10 rounded-full object-cover ring-2 ring-amber-400"
                     />
                     <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-1 ring-slate-950" />
@@ -133,6 +135,7 @@ export const MessagesDrawer: React.FC<MessagesDrawerProps> = ({ isOpen, onClose 
                 <img
                   src={selectedContact.avatar}
                   alt=""
+                  referrerPolicy="no-referrer"
                   className="w-9 h-9 rounded-full object-cover ring-2 ring-amber-400"
                 />
                 <div>
@@ -144,13 +147,6 @@ export const MessagesDrawer: React.FC<MessagesDrawerProps> = ({ isOpen, onClose 
                 </div>
               </div>
             )}
-
-            <button
-              onClick={onClose}
-              className="hidden md:block p-1.5 rounded-full bg-slate-800 text-slate-400 hover:text-white"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
 
           {/* Messages Stream */}

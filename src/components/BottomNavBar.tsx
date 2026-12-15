@@ -1,6 +1,5 @@
 import React from 'react';
 import { useApp } from '../context/AppContext';
-import { Compass, Flame, MessageCircle, Radio, UserRound } from 'lucide-react';
 
 export const BottomNavBar: React.FC = () => {
   const { activeTab, setActiveTab, transactions, currentUser } = useApp();
@@ -11,26 +10,46 @@ export const BottomNavBar: React.FC = () => {
   );
 
   const navItems = [
-    { id: 'room' as const, label: 'الغرف', icon: Radio },
-    { id: 'game' as const, label: 'اكتشاف', icon: Compass },
-    { id: 'moments' as const, label: 'منشورات', icon: Flame },
+    {
+      id: 'room' as const,
+      label: 'الغرف',
+      activeIcon: '/assets/ui-icons/nav_rooms_active.png',
+      inactiveIcon: '/assets/ui-icons/nav_rooms_inactive.png',
+    },
+    {
+      id: 'game' as const,
+      label: 'اكتشاف',
+      activeIcon: '/assets/ui-icons/nav_discover_active.png',
+      inactiveIcon: '/assets/ui-icons/nav_discover_inactive.png',
+    },
+    {
+      id: 'moments' as const,
+      label: 'منشورات',
+      activeIcon: '/assets/ui-icons/nav_moments_active.png',
+      inactiveIcon: '/assets/ui-icons/nav_moments_inactive.png',
+    },
     {
       id: 'chat' as const,
       label: 'الرسائل',
-      icon: MessageCircle,
+      activeIcon: '/assets/ui-icons/nav_chat_active.png',
+      inactiveIcon: '/assets/ui-icons/nav_chat_inactive.png',
       badge: recentAlertCount > 0 ? recentAlertCount : undefined,
     },
-    { id: 'me' as const, label: 'أنا', icon: UserRound },
+    {
+      id: 'me' as const,
+      label: 'أنا',
+      activeIcon: '/assets/ui-icons/nav_me_active.png',
+      inactiveIcon: '/assets/ui-icons/nav_me_inactive.png',
+    },
   ];
 
   return (
     <nav
       dir="rtl"
       aria-label="التنقل الرئيسي"
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 bg-[#141518]/96 backdrop-blur-2xl border-t border-white/[0.08] px-1.5 pt-1.5 pb-[max(0.375rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-[0_-10px_32px_rgba(0,0,0,0.65)] font-tajawal"
+      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-40 bg-[#131315]/98 backdrop-blur-xl border-t border-white/[0.06] px-2 pt-1.5 pb-[max(0.4rem,env(safe-area-inset-bottom))] flex items-center justify-around shadow-[0_-8px_28px_rgba(0,0,0,0.65)] font-tajawal"
     >
       {navItems.map((item) => {
-        const Icon = item.icon;
         const isActive = activeTab === item.id;
 
         return (
@@ -38,42 +57,29 @@ export const BottomNavBar: React.FC = () => {
             key={item.id}
             type="button"
             onClick={() => setActiveTab(item.id)}
-            className={`relative flex-1 min-w-0 min-h-[48px] px-1 py-1 rounded-xl flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 ${
-              isActive
-                ? 'text-[#2DD4BF]'
-                : 'text-zinc-500 hover:text-zinc-200'
-            }`}
+            className="relative flex-1 min-w-0 min-h-[48px] px-1 py-0.5 flex flex-col items-center justify-center gap-0.5 transition-transform active:scale-95"
             title={item.label}
           >
-            <div
-              className={`relative w-8 h-7 rounded-xl flex items-center justify-center transition-all ${
-                isActive
-                  ? 'bg-[#2DD4BF]/14 shadow-[0_0_18px_rgba(45,212,191,0.28)]'
-                  : 'bg-transparent'
-              }`}
-            >
-              <Icon
-                className={`w-[21px] h-[21px] transition-transform ${
-                  isActive ? 'stroke-[2.4] scale-105 text-[#2DD4BF]' : 'stroke-[1.85]'
-                }`}
+            <div className="relative w-7 h-7 flex items-center justify-center">
+              <img
+                src={isActive ? item.activeIcon : item.inactiveIcon}
+                alt={item.label}
+                referrerPolicy="no-referrer"
+                className="w-[26px] h-[26px] object-contain select-none"
               />
+              {item.badge !== undefined && (
+                <span className="absolute -top-1 -left-2.5 min-w-[18px] h-[16px] px-1 rounded-full bg-[#ff3b4e] text-white font-mono tabular-nums font-bold text-[10px] flex items-center justify-center shadow ring-2 ring-[#131315]">
+                  {item.badge}
+                </span>
+              )}
             </div>
             <span
-              className={`text-[10.5px] leading-tight tracking-tight ${
-                isActive ? 'font-extrabold text-[#2DD4BF]' : 'font-medium text-zinc-400'
+              className={`text-[11px] leading-tight whitespace-nowrap ${
+                isActive ? 'font-bold text-[#2EE6D0]' : 'font-medium text-[#7b808c]'
               }`}
             >
               {item.label}
             </span>
-            {isActive && (
-              <span className="w-3.5 h-[2.5px] rounded-full bg-[#2DD4BF] shadow-[0_0_8px_#2DD4BF] mt-0.5" />
-            )}
-
-            {item.badge !== undefined && (
-              <span className="absolute top-0.5 left-1.5 min-w-[17px] h-[17px] px-1 rounded-full bg-rose-500 text-white font-mono tabular-nums font-bold text-[9.5px] flex items-center justify-center shadow ring-2 ring-[#141518]">
-                {item.badge}
-              </span>
-            )}
           </button>
         );
       })}

@@ -101,10 +101,10 @@ export const CpCenterModal: React.FC<CpCenterModalProps> = ({ onClose }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-4">
+    <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-0 font-tajawal">
       <div
         dir="rtl"
-        className="relative w-full max-w-lg rounded-3xl bg-[#141518] border border-pink-500/30 p-5 sm:p-6 shadow-2xl text-white space-y-4 max-h-[92dvh] overflow-y-auto animate-in fade-in zoom-in-95 duration-200"
+        className="relative w-full max-w-[430px] h-[100dvh] md:h-[min(860px,calc(100dvh-1.5rem))] md:rounded-[28px] bg-[#141518] md:border md:border-pink-500/30 shadow-2xl text-white flex flex-col overflow-hidden pb-[env(safe-area-inset-bottom)] animate-in fade-in duration-200"
       >
         {/* Fullscreen Stage Preview Overlay inside CP Center (Exact Voice Room Frame) */}
         {previewStageOpen && stageMedia?.mediaUrl && (
@@ -133,24 +133,26 @@ export const CpCenterModal: React.FC<CpCenterModalProps> = ({ onClose }) => {
           </div>
         )}
 
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-pink-500 to-rose-400 flex items-center justify-center shadow-lg shadow-pink-500/30">
+        <div className="px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 border-b border-white/10 bg-[#18191e] flex items-center justify-between shrink-0">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-10 h-10 rounded-2xl bg-gradient-to-tr from-pink-500 to-rose-400 flex items-center justify-center shadow-lg shadow-pink-500/30 shrink-0">
               <Heart className="w-5 h-5 text-white fill-white" />
             </div>
-            <div>
-              <h2 className="text-lg font-black text-white">مركز السي بي (CP Center)</h2>
-              <p className="text-xs text-pink-300/80">مساحة الارتباط الخاصة وهدية السي بي الملكية</p>
+            <div className="min-w-0">
+              <h2 className="text-base font-black text-white truncate">مركز السي بي (CP Center)</h2>
+              <p className="text-[11px] text-pink-300/80 truncate">مساحة الارتباط الخاصة وهدية السي بي الملكية</p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition"
+            className="w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 flex items-center justify-center transition shrink-0"
           >
             <X className="w-4 h-4 text-white" />
           </button>
         </div>
+
+        <div className="flex-1 overflow-y-auto p-4 space-y-4">
 
         {successMsg && (
           <div className="rounded-2xl bg-emerald-500/20 border border-emerald-400/50 p-3.5 text-xs text-emerald-200 flex items-start gap-2.5">
@@ -283,6 +285,7 @@ export const CpCenterModal: React.FC<CpCenterModalProps> = ({ onClose }) => {
             <span>تثبيت وإنشاء رابط الـ CP وتفعيل تأثيرات المايكات</span>
           </button>
         </form>
+        </div>
       </div>
     </div>
   );

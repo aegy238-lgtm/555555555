@@ -14,9 +14,9 @@ export const GameCenterModal: React.FC<GameCenterModalProps> = ({ isOpen, onClos
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
-      <div className="w-full max-w-[430px] bg-gradient-to-b from-[#2b1708] via-[#1c0f05] to-[#120802] border-t-4 border-amber-400 rounded-t-[28px] shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] pb-[env(safe-area-inset-bottom)] text-white">
-        <div className="p-4 border-b border-amber-500/20 bg-black/40 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md animate-in fade-in duration-200 font-tajawal">
+      <div className="w-full max-w-[430px] h-[100dvh] md:h-[min(880px,calc(100dvh-1.5rem))] bg-gradient-to-b from-[#2b1708] via-[#1c0f05] to-[#120802] md:border md:border-amber-400/50 md:rounded-[28px] shadow-2xl overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)] text-white">
+        <div className="px-4 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 border-b border-amber-500/20 bg-black/40 flex items-center justify-between shrink-0">
           <button
             onClick={onClose}
             className="w-8 h-8 rounded-full bg-white/10 text-stone-300 hover:text-white flex items-center justify-center"

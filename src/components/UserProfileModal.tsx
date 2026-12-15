@@ -244,7 +244,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                 )}
 
                 {/* Circular User Avatar */}
-                <div className="relative z-20 w-[84px] h-[84px] rounded-full p-[2.5px] bg-gradient-to-b from-white/95 via-amber-200/85 to-amber-500/80 shadow-[0_8px_24px_rgba(0,0,0,0.55)]">
+                <div
+                  className={
+                    userFrame?.previewUrl
+                      ? 'relative z-20 w-[78px] h-[78px] rounded-full overflow-hidden shadow-[0_8px_24px_rgba(0,0,0,0.55)]'
+                      : 'relative z-20 w-[84px] h-[84px] rounded-full p-[2.5px] bg-gradient-to-b from-white/95 via-amber-200/85 to-amber-500/80 shadow-[0_8px_24px_rgba(0,0,0,0.55)]'
+                  }
+                >
                   <img
                     src={liveUser.avatar}
                     alt={liveUser.displayName}
@@ -259,7 +265,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                     mode="thumbnail"
                     url={userFrame.previewUrl}
                     alt={userFrame.nameAr}
-                    className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[124px] h-[124px] object-contain z-30 drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
+                    className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[128px] h-[128px] object-contain z-30 drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
                     fallback={null}
                   />
                 )}

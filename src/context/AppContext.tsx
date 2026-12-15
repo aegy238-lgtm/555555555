@@ -420,7 +420,81 @@ function sanitizeRealGifts(list: GiftItem[]): GiftItem[] {
 }
 
 function sanitizeRealStoreItems(list: StoreItem[]): StoreItem[] {
-  return list.filter((item) => Boolean(item?.id) && !LEGACY_STORE_ID_SET.has(item.id));
+  return list.filter(
+    (item) => Boolean(item?.id) && !LEGACY_STORE_ID_SET.has(item.id) && !item.isVipExclusive
+  );
+}
+
+function buildVipTierRewardItems(tier: VipTier): StoreItem[] {
+  const lvl = tier.level;
+  const frameGradient =
+    lvl >= 7
+      ? 'from-indigo-400 via-fuchsia-400 to-amber-300'
+      : lvl >= 5
+      ? 'from-emerald-400 via-amber-300 to-orange-500'
+      : lvl >= 3
+      ? 'from-amber-300 via-yellow-400 to-orange-500'
+      : 'from-amber-400 via-stone-300 to-amber-600';
+
+  return [
+    {
+      id: `vip_tier_${lvl}_frame`,
+      type: 'frame',
+      nameAr: `إطار ${tier.nameAr} (VIP ${lvl})`,
+      nameEn: `${tier.nameEn} Frame`,
+      priceCoins: 0,
+      durationDays: 30,
+      previewUrl: tier.frameUrl || '',
+      previewGradient: frameGradient,
+      icon: '👑',
+      vipLevelReq: lvl,
+      isVipExclusive: true,
+      descriptionAr: `إطار عضوية ${tier.nameAr} الحصري — يُسلم تلقائياً في الحقيبة عند تفعيل VIP ${lvl}`,
+    },
+    {
+      id: `vip_tier_${lvl}_entrance`,
+      type: 'entrance',
+      nameAr: `${tier.entranceName} (VIP ${lvl})`,
+      nameEn: `${tier.nameEn} Entrance`,
+      priceCoins: 0,
+      durationDays: 30,
+      previewUrl: tier.entranceVideoUrl || '',
+      videoUrl: tier.entranceVideoUrl || undefined,
+      previewGradient: frameGradient,
+      icon: tier.entranceIcon || '🚘',
+      vipLevelReq: lvl,
+      isVipExclusive: true,
+      descriptionAr: `دخولية ${tier.entranceName} الحصرية لأعضاء VIP ${lvl}`,
+    },
+    {
+      id: `vip_tier_${lvl}_badge`,
+      type: 'badge',
+      nameAr: `وسام ${tier.nameAr} (VIP ${lvl})`,
+      nameEn: `${tier.nameEn} Badge`,
+      priceCoins: 0,
+      durationDays: 30,
+      previewUrl: tier.badgeUrl || '',
+      previewGradient: frameGradient,
+      icon: tier.badgeIcon || '👑',
+      vipLevelReq: lvl,
+      isVipExclusive: true,
+      descriptionAr: `وسام شرف ملكي لعضوية ${tier.nameAr} VIP ${lvl}`,
+    },
+    {
+      id: `vip_tier_${lvl}_bubble`,
+      type: 'bubble',
+      nameAr: tier.bubbleName?.trim() || `فقاعة كتابة ${tier.nameAr} (VIP ${lvl})`,
+      nameEn: `${tier.nameEn} Chat Bubble`,
+      priceCoins: 0,
+      durationDays: 30,
+      previewUrl: tier.bubbleUrl || '',
+      previewGradient: frameGradient,
+      icon: '💬',
+      vipLevelReq: lvl,
+      isVipExclusive: true,
+      descriptionAr: `فقاعة كتابة مميزة داخل الغرف الصوتية لأعضاء VIP ${lvl}`,
+    },
+  ];
 }
 
 function sanitizeBagGiftsRecord(raw: Record<string, number>): Record<string, number> {
@@ -743,6 +817,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             typeof t.entranceVideoUrl === 'string' && t.entranceVideoUrl.trim()
               ? t.entranceVideoUrl.trim()
               : undefined,
+          bubbleName:
+            typeof t.bubbleName === 'string' && t.bubbleName.trim()
+              ? t.bubbleName.trim()
+              : undefined,
+          bubbleUrl:
+            typeof t.bubbleUrl === 'string' && t.bubbleUrl.trim()
+              ? t.bubbleUrl.trim()
+              : undefined,
           perks: Array.isArray(t.perks)
             ? t.perks.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
             : fallback?.perks || [],
@@ -819,6 +901,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     return sanitizeRealStoreItems(SNAPSHOT_STORE_ITEMS);
   });
+
+  // Merge public store items with derived VIP-exclusive reward items so Backpack, Profile, and VoiceRoom resolve VIP items seamlessly
+  const storeItemsWithVip = React.useMemo<StoreItem[]>(() => {
+    const existingIds = new Set(storeItems.map((i) => i.id));
+    const derivedVipItems = vipTiers
+      .flatMap((tier) => buildVipTierRewardItems(tier))
+      .filter((item) => !existingIds.has(item.id));
+    return [...storeItems, ...derivedVipItems];
+  }, [storeItems, vipTiers]);
 
   const [agencies, setAgencies] = useState<Agency[]>(() => {
     const saved = localStorage.getItem('auravoice_agencies');
@@ -3915,7 +4006,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Respect explicit entrance removal (`activeEntranceId === ''`)
     const hasRemovedEntrance = currentUser.activeEntranceId === '';
     const activeStoreEntrance = currentUser.activeEntranceId
-      ? storeItems.find((i) => i.id === currentUser.activeEntranceId && i.type === 'entrance')
+      ? storeItemsWithVip.find((i) => i.id === currentUser.activeEntranceId && i.type === 'entrance')
       : undefined;
 
     if (activeStoreEntrance || (!hasRemovedEntrance && currentUser.vipLevel >= 1)) {
@@ -4998,34 +5089,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   };
 
-  // Purchase VIP
+  // Purchase VIP -> Upgrades VIP level and delivers all VIP tier contents directly into user's Backpack
   const purchaseVip = (level: number, durationMonths: number): boolean => {
     const tier = vipTiers.find((v) => v.level === level);
     if (!tier) return false;
 
-    const totalCost = tier.coinCostMonthly * durationMonths;
+    const discountMultiplier = durationMonths === 3 ? 0.9 : durationMonths === 12 ? 0.75 : 1.0;
+    const totalCost = Math.round(tier.coinCostMonthly * durationMonths * discountMultiplier);
     if (currentUser.coins < totalCost) {
       setActiveModal('wallet');
       return false;
     }
 
+    const nextCoinsAfterVip = Math.max(0, currentUser.coins - totalCost);
+    const nextVipLevel = Math.max(currentUser.vipLevel, level);
+
+    // Collect all VIP bundle items for this tier + any store items linked to this VIP level
+    const tierBundleItems = buildVipTierRewardItems(tier);
+    const linkedStoreItems = storeItems.filter(
+      (item) => !item.isVipExclusive && item.vipLevelReq === level
+    );
+    const allGrantedItemIds = Array.from(
+      new Set([...tierBundleItems.map((i) => i.id), ...linkedStoreItems.map((i) => i.id)])
+    );
+
+    const nowMs = Date.now();
+    const vipDurationDays = Math.max(30, durationMonths * 30);
+    const vipDurationMs = vipDurationDays * 24 * 60 * 60 * 1000;
+
+    let updatedOwnedMapForSync: Record<string, OwnedStoreItemRecord> = {};
+    setOwnedStoreInventory((prev) => {
+      const userMap = { ...(prev[currentUser.id] || {}) };
+      for (const itemId of allGrantedItemIds) {
+        const existing = userMap[itemId];
+        const baseMs =
+          existing && new Date(existing.expiresAt).getTime() > nowMs
+            ? new Date(existing.expiresAt).getTime()
+            : nowMs;
+        userMap[itemId] = {
+          itemId,
+          purchasedAt: existing?.purchasedAt || new Date(nowMs).toISOString(),
+          expiresAt: new Date(baseMs + vipDurationMs).toISOString(),
+        };
+      }
+      updatedOwnedMapForSync = userMap;
+      void saveUserInventoryToFirestore(currentUser.id, { ownedStoreItems: userMap });
+      return {
+        ...prev,
+        [currentUser.id]: userMap,
+      };
+    });
+
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === currentUser.id) {
-          const updated = {
+          const updated: User = {
             ...u,
-            coins: u.coins - totalCost,
+            coins: Math.max(0, u.coins - totalCost),
             vipLevel: Math.max(u.vipLevel, level),
           };
           void saveUserToFirestore(updated);
           syncUserToServer(updated.id, {
             profilePatch: { coins: updated.coins, vipLevel: updated.vipLevel },
+            ownedStoreItems: updatedOwnedMapForSync,
           });
           return updated;
         }
         return u;
       })
     );
+
+    // Also ensure syncUserToServer receives ownedStoreItems even if setOwnedStoreInventory batched
+    if (Object.keys(updatedOwnedMapForSync).length > 0) {
+      syncUserToServer(currentUser.id, {
+        profilePatch: { coins: nextCoinsAfterVip, vipLevel: nextVipLevel },
+        ownedStoreItems: updatedOwnedMapForSync,
+      });
+    }
 
     const tx: Transaction = {
       id: `tx_${Date.now()}`,
@@ -5034,12 +5174,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type: 'vip_purchase',
       coinsDelta: -totalCost,
       diamondsDelta: 0,
-      details: `اشتراك في عضوية ${tier.nameAr} لمدة ${durationMonths} شهر`,
+      details: `اشتراك في عضوية ${tier.nameAr} لمدة ${durationMonths} شهر + تنزيل ${allGrantedItemIds.length} محتويات VIP في الحقيبة`,
       timestamp: new Date().toISOString().replace('T', ' ').slice(0, 16),
       status: 'completed',
     };
     setTransactions((prev) => [tx, ...prev]);
     void saveTransactionToFirestore(tx);
+    sound.playWinChime();
 
     return true;
   };
@@ -5075,7 +5216,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const resolvedItem =
       item ||
       (currentUser.activeEntranceId
-        ? storeItems.find((i) => i.id === currentUser.activeEntranceId && i.type === 'entrance')
+        ? storeItemsWithVip.find((i) => i.id === currentUser.activeEntranceId && i.type === 'entrance')
         : undefined);
     const vipInfo = vipTiers.find((v) => v.level === currentUser.vipLevel) || vipTiers[0];
     if (!resolvedItem && (currentUser.vipLevel < 1 || hasRemovedEntrance)) return;
@@ -5150,8 +5291,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ].filter((id): id is string => Boolean(id && id.trim().length > 0));
 
     for (const eqId of equippedIds) {
-      if (!result[eqId] && storeItems.some((s) => s.id === eqId)) {
-        const matched = storeItems.find((s) => s.id === eqId);
+      if (!result[eqId] && storeItemsWithVip.some((s) => s.id === eqId)) {
+        const matched = storeItemsWithVip.find((s) => s.id === eqId);
         const days = Math.max(1, matched?.durationDays || 30);
         result[eqId] = {
           itemId: eqId,
@@ -5171,7 +5312,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     currentUser?.activeBadgeIds,
     currentUser?.activeBubbleId,
     currentUser?.activeProfileCardId,
-    storeItems,
+    storeItemsWithVip,
   ]);
 
   const isStoreItemOwned = (itemId: string): boolean => {
@@ -5323,7 +5464,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!itemId) {
         clearEntranceBanner();
       } else if (activeRoomId) {
-        const targetEntrance = storeItems.find((i) => i.id === itemId && i.type === 'entrance');
+        const targetEntrance = storeItemsWithVip.find(
+          (i) => i.id === itemId && i.type === 'entrance'
+        );
         if (targetEntrance) triggerEntranceEffect(targetEntrance);
       }
     }
@@ -6695,7 +6838,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         gifts,
         vipTiers,
         heroBanners,
-        storeItems,
+        storeItems: storeItemsWithVip,
         agencies,
         agents,
         staff,

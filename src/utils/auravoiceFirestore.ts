@@ -861,6 +861,8 @@ export async function saveVipTiersToFirestore(tiers: VipTier[]): Promise<boolean
         entranceName: clampString(t.entranceName, 80, 'دخولية ملكية'),
         entranceIcon: clampString(t.entranceIcon, 16, '✨'),
         entranceVideoUrl: t.entranceVideoUrl ? clampString(t.entranceVideoUrl, 200000, '') : undefined,
+        bubbleName: t.bubbleName ? clampString(t.bubbleName, 80, '') : undefined,
+        bubbleUrl: t.bubbleUrl ? clampString(t.bubbleUrl, 200000, '') : undefined,
         chatColor: clampString(t.chatColor, 64, '#fde68a'),
         perks: Array.isArray(t.perks)
           ? t.perks.slice(0, 12).map((p) => clampString(p, 140, '')).filter(Boolean)
@@ -890,9 +892,9 @@ export async function saveHeroBannersToFirestore(banners: HeroBannerItem[]): Pro
     const cleanBanners = (banners || []).slice(0, 30).map((b, idx) =>
       stripUndefined({
         id: sanitizeId(b.id, `banner_${idx + 1}`),
-        title: clampString(b.title, 120, 'بنر إعلاني'),
-        subtitle: clampString(b.subtitle, 220, ''),
-        badge: clampString(b.badge, 48, 'مميز'),
+        title: typeof b.title === 'string' ? b.title.trim().slice(0, 120) : '',
+        subtitle: typeof b.subtitle === 'string' ? b.subtitle.trim().slice(0, 220) : '',
+        badge: typeof b.badge === 'string' ? b.badge.trim().slice(0, 48) : '',
         imageUrl: clampString(b.imageUrl, 200000, ''),
         actionModal: clampString(b.actionModal, 32, 'none'),
         enabled: b.enabled !== false,

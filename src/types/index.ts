@@ -181,6 +181,8 @@ export interface VipTier {
   entranceIcon: string;
   entranceVideoUrl?: string;
   badgeUrl?: string;
+  bubbleName?: string;
+  bubbleUrl?: string;
   perks: string[];
   chatColor: string;
   enabled?: boolean;
@@ -222,6 +224,7 @@ export interface StoreItem {
   previewGradient: string;
   icon: string;
   vipLevelReq?: number;
+  isVipExclusive?: boolean;
   descriptionAr: string;
   updatedAt?: string;
 }

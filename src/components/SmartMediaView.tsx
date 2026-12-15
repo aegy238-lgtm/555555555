@@ -439,11 +439,12 @@ const SvgaCanvasPlayer: React.FC<SvgaCanvasPlayerProps> = ({
   }, [resetKey, mode, loop, durationMs, hasExplicitDuration]);
 
   if (mode === 'thumbnail') {
+    const hasExplicitPosition = /\b(absolute|fixed|sticky|relative)\b/.test(className);
     return (
       <div
         ref={containerRef}
         dir="ltr"
-        className={`relative overflow-hidden ${className}`}
+        className={`${hasExplicitPosition ? '' : 'relative '}overflow-hidden ${className}`}
         style={{ direction: 'ltr', textAlign: 'left', opacity: ready ? 1 : 0.01 }}
       />
     );

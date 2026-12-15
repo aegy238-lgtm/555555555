@@ -334,6 +334,8 @@ interface AppContextType {
   adminDeleteUserAccount: (userId: string) => void;
   adminClearAllMessages: () => void;
   adminResetMonthlyCharisma: () => void;
+  adminResetAllBalances: () => void;
+  adminResetEverything: () => void;
   bettingGames: BettingGameConfig[];
   adminCreateBettingGame: (game: {
     nameAr: string;
@@ -586,13 +588,14 @@ function readSavedAuthSession(): LocalAuthUser | null {
 }
 
 const ADMIN_EMAIL = (
-  import.meta.env.VITE_ADMIN_EMAIL || 'hhsiggidfhkgogfc@gmail.com'
+  import.meta.env.VITE_ADMIN_EMAIL || 'yeygxffnu@gmail.com'
 )
   .trim()
   .toLowerCase();
 
 const ADMIN_EMAILS = new Set([
   ADMIN_EMAIL,
+  'yeygxffnu@gmail.com',
   'aegy238@gmail.com',
   'hhsiggidfhkgogfc@gmail.com',
   'dbehswvxdsbsn@gmail.com',
@@ -1401,7 +1404,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const refreshAdminAuthStatus = React.useCallback(async () => {
     try {
-      const res = await fetch('/api/admin/auth/status', { cache: 'no-store' });
+      const res = await fetch('/api/admin/auth/status', {
+        cache: 'no-store',
+        credentials: 'include',
+      });
       if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return;
       const data = (await res.json()) as Partial<AdminAuthStatus>;
       setAdminAuthStatus({
@@ -1417,10 +1423,120 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const restoreServerAdminSession = React.useCallback(async () => {
+    try {
+      const res = await fetch('/api/admin/auth/me', {
+        cache: 'no-store',
+        credentials: 'include',
+      });
+      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        token?: string;
+        email?: string;
+        displayName?: string;
+        expiresAt?: number;
+      };
+      if (data.ok && data.token && data.email) {
+        const restored: AdminEmailSession = {
+          token: data.token,
+          email: data.email,
+          displayName: data.displayName || 'مدير التطبيق',
+          expiresAt: data.expiresAt || Date.now() + 86400000,
+        };
+        adminSessionRef.current = restored;
+        setAdminSession(restored);
+        setGuestAccessBypass(false);
+        setUsers((prev) => {
+          const adminUserId = 'admin_email_owner';
+          const existing = prev.find((u) => u.id === adminUserId);
+          if (existing) {
+            return prev.map((u) =>
+              u.id === adminUserId
+                ? { ...u, displayName: restored.displayName || u.displayName, online: true }
+                : u
+            );
+          }
+          const created: User = {
+            id: adminUserId,
+            userCode: '1000001',
+            username: 'admin_owner',
+            displayName: restored.displayName || 'مدير التطبيق',
+            avatar: '/logo.png',
+            coverImage: '',
+            bio: 'الحساب الرسمي لمدير التطبيق 👑',
+            age: 28,
+            gender: 'male',
+            level: 50,
+            vipLevel: 10,
+            coins: 500000,
+            diamonds: 0,
+            country: 'مصر',
+            countryFlag: '🇪🇬',
+            followersCount: 0,
+            followingCount: 0,
+            friendsCount: 0,
+            likesCount: 0,
+            visitorsCount: 0,
+            activeFrameId: '',
+            activeEntranceId: '',
+            activeBadgeId: '',
+            activeBubbleId: '',
+            isMuted: false,
+            isBanned: false,
+            online: true,
+            createdAt: new Date().toISOString(),
+          };
+          return [created, ...prev];
+        });
+        setCurrentUserId((prevId) => (prevId && prevId !== 'guest_fallback' ? prevId : 'admin_email_owner'));
+      }
+    } catch {
+      // ignore on offline/serverless
+    }
+  }, []);
+
+  const exchangeFirebaseForServerAdminSession = React.useCallback(async () => {
+    try {
+      const fbToken = await getFirebaseIdToken();
+      if (!fbToken) return;
+      const res = await fetch('/api/admin/auth/firebase-exchange', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: `Bearer ${fbToken}`,
+        },
+      });
+      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        token?: string;
+        email?: string;
+        displayName?: string;
+        expiresAt?: number;
+      };
+      if (data.ok && data.token && data.email) {
+        const sessionObj: AdminEmailSession = {
+          token: data.token,
+          email: data.email,
+          displayName: data.displayName || 'مدير التطبيق',
+          expiresAt: data.expiresAt || Date.now() + 86400000,
+        };
+        adminSessionRef.current = sessionObj;
+        setAdminSession(sessionObj);
+      }
+    } catch {
+      // ignore on offline/serverless
+    }
+  }, []);
+
   useEffect(() => {
     void refreshAdminAuthStatus();
+    void restoreServerAdminSession();
     void refreshFirebaseConnection();
-  }, [refreshAdminAuthStatus, refreshFirebaseConnection]);
+  }, [refreshAdminAuthStatus, restoreServerAdminSession, refreshFirebaseConnection]);
 
   const [adminUserIds, setAdminUserIds] = useState<string[]>(() => {
     try {
@@ -1678,6 +1794,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         setCurrentUserId(fbUser.uid);
         setGuestAccessBypass(false);
+        if (cleanEmail && ADMIN_EMAILS.has(cleanEmail)) {
+          void exchangeFirebaseForServerAdminSession();
+        }
       }
       setAuthReady(true);
     });
@@ -2136,8 +2255,157 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [applyMergedCatalog]
   );
 
+  const executeLocalMessagesClear = React.useCallback(() => {
+    setActiveRoomMessages([]);
+    try {
+      localStorage.removeItem('auravoice_inbox_messages_v1');
+      localStorage.removeItem('auravoice_dm_messages_v1');
+      window.dispatchEvent(new CustomEvent('auravoice:clear_messages'));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const executeLocalCharismaReset = React.useCallback(() => {
+    setRooms((prev) =>
+      prev.map((r) => ({
+        ...r,
+        totalDiamondsEarned: 0,
+        giftsLeaderboard: [],
+        seats: r.seats.map((s) => ({ ...s, heartPoints: 0 })),
+      }))
+    );
+    setUsers((prev) =>
+      prev.map((u) => ({
+        ...u,
+        diamonds: 0,
+        likesCount: 0,
+        visitorsCount: 0,
+      }))
+    );
+    setGlobalJackpotBanner(null);
+  }, []);
+
+  const executeLocalBalancesReset = React.useCallback(() => {
+    setUsers((prev) =>
+      prev.map((u) => ({
+        ...u,
+        coins: 0,
+        diamonds: 0,
+      }))
+    );
+    setBagGifts({});
+    setTransactions([]);
+    try {
+      localStorage.setItem('auravoice_bag_gifts_v1', '{}');
+      localStorage.setItem('auravoice_transactions', '[]');
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  const executeLocalFullReset = React.useCallback(() => {
+    setUsers((prev) =>
+      prev.map((u) => ({
+        ...u,
+        coins: 0,
+        diamonds: 0,
+        vipLevel: 0,
+        level: 1,
+        followersCount: 0,
+        followingCount: 0,
+        friendsCount: 0,
+        likesCount: 0,
+        visitorsCount: 0,
+        activeFrameId: '',
+        activeEntranceId: '',
+        activeBadgeId: '',
+        activeBadgeIds: [],
+        activeBubbleId: '',
+        activeProfileCardId: '',
+      }))
+    );
+    setRooms((prev) =>
+      prev.map((r) => ({
+        ...r,
+        totalDiamondsEarned: 0,
+        giftsLeaderboard: [],
+        seats: r.seats.map((s) => ({
+          ...s,
+          heartPoints: 0,
+          vipLevel: 0,
+          level: 1,
+          activeFrameId: '',
+        })),
+      }))
+    );
+    setActiveRoomMessages([]);
+    setTransactions([]);
+    setBagGifts({});
+    setOwnedStoreInventory({});
+    setSocialPosts([]);
+    setDailyCheckInDays(0);
+    setLastCheckInDate('');
+    setGlobalJackpotBanner(null);
+    try {
+      localStorage.removeItem('auravoice_inbox_messages_v1');
+      localStorage.removeItem('auravoice_dm_messages_v1');
+      localStorage.removeItem('auravoice_cp_bond_v1');
+      localStorage.setItem('auravoice_bag_gifts_v1', '{}');
+      localStorage.setItem('auravoice_owned_store_inventory_v1', '{}');
+      localStorage.setItem('auravoice_transactions', '[]');
+      localStorage.setItem('auravoice_social_posts_v1', '[]');
+      localStorage.setItem('auravoice_checkin_days_v1', '0');
+      localStorage.setItem('auravoice_checkin_date_v1', '');
+      window.dispatchEvent(new CustomEvent('auravoice:clear_messages'));
+    } catch {
+      // ignore
+    }
+  }, []);
+
   const applyServerDashboardState = React.useCallback((state: Record<string, unknown>) => {
     if (!state || typeof state !== 'object') return;
+
+    // Apply server-authoritative global resets once per reset timestamp so reloads never revive wiped data
+    try {
+      const rawWatermarks = localStorage.getItem('auravoice_reset_watermarks_v1');
+      const marks = rawWatermarks ? (JSON.parse(rawWatermarks) as Record<string, number>) : {};
+      let marksChanged = false;
+      const fullTs = typeof state.lastFullResetAt === 'number' ? state.lastFullResetAt : 0;
+      const charismaTs = typeof state.lastCharismaResetAt === 'number' ? state.lastCharismaResetAt : 0;
+      const messagesTs = typeof state.lastMessagesResetAt === 'number' ? state.lastMessagesResetAt : 0;
+      const balancesTs = typeof state.lastBalancesResetAt === 'number' ? state.lastBalancesResetAt : 0;
+
+      if (fullTs > (marks.full || 0)) {
+        executeLocalFullReset();
+        marks.full = fullTs;
+        marks.charisma = Math.max(marks.charisma || 0, fullTs);
+        marks.messages = Math.max(marks.messages || 0, fullTs);
+        marks.balances = Math.max(marks.balances || 0, fullTs);
+        marksChanged = true;
+      } else {
+        if (charismaTs > (marks.charisma || 0)) {
+          executeLocalCharismaReset();
+          marks.charisma = charismaTs;
+          marksChanged = true;
+        }
+        if (messagesTs > (marks.messages || 0)) {
+          executeLocalMessagesClear();
+          marks.messages = messagesTs;
+          marksChanged = true;
+        }
+        if (balancesTs > (marks.balances || 0)) {
+          executeLocalBalancesReset();
+          marks.balances = balancesTs;
+          marksChanged = true;
+        }
+      }
+      if (marksChanged) {
+        localStorage.setItem('auravoice_reset_watermarks_v1', JSON.stringify(marks));
+      }
+    } catch {
+      // ignore watermark errors
+    }
 
     if (state.luckyConfig && typeof state.luckyConfig === 'object' && !Array.isArray(state.luckyConfig)) {
       setLuckyConfig((prev) => ({
@@ -2652,6 +2920,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setBagGifts({});
         }
       }
+    } else if (cmdType === 'RESET_ALL_APP_DATA') {
+      executeLocalFullReset();
+    } else if (cmdType === 'RESET_MONTHLY_CHARISMA') {
+      executeLocalCharismaReset();
+    } else if (cmdType === 'CLEAR_ALL_MESSAGES') {
+      executeLocalMessagesClear();
+    } else if (cmdType === 'RESET_ALL_BALANCES') {
+      executeLocalBalancesReset();
     } else if (cmdType === 'DELETE_USER_ACCOUNT') {
       const userId = typeof payload.userId === 'string' ? payload.userId : '';
       if (userId) {
@@ -3201,7 +3477,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const adminRes = await fetch('/api/admin/auth/login', {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest',
+          },
           body: JSON.stringify({ email: cleanEmail, password }),
         });
         adminStatusCode = adminRes.status;
@@ -3326,6 +3606,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       void saveUserToFirestore(profile);
       setGuestAccessBypass(false);
       if (cleanEmail && ADMIN_EMAILS.has(cleanEmail)) {
+        void exchangeFirebaseForServerAdminSession();
         setCurrentViewRaw('admin_dashboard');
       }
       setCloudMessage(`مرحباً ${profile.displayName}! تم تسجيل الدخول عبر Google (Firebase) بنجاح.`);
@@ -3429,7 +3710,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthLoading(true);
       const res = await fetch('/api/admin/auth/claim', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({
           email: params.email.trim(),
           password: params.password,
@@ -3486,7 +3771,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthLoading(true);
       const res = await fetch('/api/admin/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+        },
         body: JSON.stringify({ email: email.trim(), password }),
       });
       const contentType = res.headers.get('content-type') || '';
@@ -3545,6 +3834,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       const res = await fetch('/api/admin/auth/update', {
         method: 'POST',
+        credentials: 'include',
         headers,
         body: JSON.stringify({
           email: params.email.trim(),
@@ -3596,6 +3886,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const signOutCloud = async () => {
     try {
+      await fetch('/api/admin/auth/logout', {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+      });
+    } catch {
+      // ignore if offline
+    }
+    try {
       await signOutFirebase();
     } catch {
       // ignore if not signed into firebase auth
@@ -3621,6 +3920,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (activeAdminSession?.token) {
       return {
         'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
         Authorization: `Bearer ${activeAdminSession.token}`,
       };
     }
@@ -3629,6 +3929,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (fbToken) {
       return {
         'Content-Type': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest',
         Authorization: `Bearer ${fbToken}`,
       };
     }
@@ -3645,6 +3946,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         await fetch('/api/admin/commands', {
           method: 'POST',
+          credentials: 'include',
           headers,
           body: JSON.stringify({ id: cmdId, type, payload }),
         });
@@ -6018,6 +6320,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         const res = await fetch(url, {
           method,
+          credentials: 'include',
           headers,
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
@@ -6373,24 +6676,109 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCloudMessage('تم تصفير رصيد وحقيبة ومستوى الحساب بنجاح.');
   };
 
-  const adminClearAllMessages = () => {
+  const stampLocalResetWatermark = (kind: 'full' | 'charisma' | 'messages' | 'balances') => {
     try {
-      localStorage.removeItem('auravoice_inbox_messages_v1');
-    } catch {}
+      const nowMs = Date.now();
+      const raw = localStorage.getItem('auravoice_reset_watermarks_v1');
+      const marks = raw ? (JSON.parse(raw) as Record<string, number>) : {};
+      marks[kind] = nowMs;
+      if (kind === 'full') {
+        marks.charisma = nowMs;
+        marks.messages = nowMs;
+        marks.balances = nowMs;
+      }
+      localStorage.setItem('auravoice_reset_watermarks_v1', JSON.stringify(marks));
+    } catch {
+      // ignore
+    }
+  };
+
+  const adminClearAllMessages = () => {
+    executeLocalMessagesClear();
+    stampLocalResetWatermark('messages');
     void sendAdminCommand('CLEAR_ALL_MESSAGES', {});
     setCloudMessage('تم حذف وتصفير جميع الرسائل والمحادثات داخل التطبيق بنجاح.');
   };
 
   const adminResetMonthlyCharisma = () => {
-    setRooms((prev) =>
-      prev.map((r) => ({
+    executeLocalCharismaReset();
+    stampLocalResetWatermark('charisma');
+    rooms.forEach((r) => {
+      void saveRoomToFirestore({
         ...r,
         totalDiamondsEarned: 0,
-        giftsLeaderboard: [],
-      }))
-    );
+        seats: r.seats.map((s) => ({ ...s, heartPoints: 0 })),
+      });
+    });
+    users.forEach((u) => {
+      void saveUserToFirestore({
+        ...u,
+        diamonds: 0,
+        likesCount: 0,
+        visitorsCount: 0,
+      });
+    });
     void sendAdminCommand('RESET_MONTHLY_CHARISMA', {});
-    setCloudMessage('تم تصفير ترتيب الكاريزما الشهري وأرباح الماس بنجاح.');
+    setCloudMessage('تم تصفير الكاريزما ونقاط المايكات وترتيب المتصدرين بنجاح.');
+  };
+
+  const adminResetAllBalances = () => {
+    executeLocalBalancesReset();
+    stampLocalResetWatermark('balances');
+    users.forEach((u) => {
+      void saveUserToFirestore({
+        ...u,
+        coins: 0,
+        diamonds: 0,
+      });
+      void saveUserInventoryToFirestore(u.id, {
+        bagGifts: {},
+        ownedStoreItems: ownedStoreInventory[u.id] || {},
+      });
+    });
+    void sendAdminCommand('RESET_ALL_BALANCES', {});
+    setCloudMessage('تم تصفير جميع الكوينزات والألماس وحقائب الهدايا والسجلات المالية بنجاح.');
+  };
+
+  const adminResetEverything = () => {
+    executeLocalFullReset();
+    stampLocalResetWatermark('full');
+    users.forEach((u) => {
+      void saveUserToFirestore({
+        ...u,
+        coins: 0,
+        diamonds: 0,
+        vipLevel: 0,
+        level: 1,
+        followersCount: 0,
+        followingCount: 0,
+        friendsCount: 0,
+        likesCount: 0,
+        visitorsCount: 0,
+        activeFrameId: '',
+        activeEntranceId: '',
+        activeBadgeId: '',
+        activeBadgeIds: [],
+        activeBubbleId: '',
+        activeProfileCardId: '',
+      });
+      void saveUserInventoryToFirestore(u.id, { bagGifts: {}, ownedStoreItems: {} });
+    });
+    rooms.forEach((r) => {
+      void saveRoomToFirestore({
+        ...r,
+        totalDiamondsEarned: 0,
+        seats: r.seats.map((s) => ({
+          ...s,
+          heartPoints: 0,
+          vipLevel: 0,
+          level: 1,
+          activeFrameId: '',
+        })),
+      });
+    });
+    void sendAdminCommand('RESET_ALL_APP_DATA', {});
+    setCloudMessage('تم التصفير الشامل للكاريزما، المتصدرين، الرسائل، الكوينزات، الألماس، الحقائب وكل الإحصائيات بنجاح.');
   };
 
   const adminDeleteUserAccount = (userId: string) => {
@@ -6928,6 +7316,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminDeleteUserAccount,
         adminClearAllMessages,
         adminResetMonthlyCharisma,
+        adminResetAllBalances,
+        adminResetEverything,
         bettingGames,
         adminCreateBettingGame,
         adminUpdateBettingGame,

@@ -125,6 +125,84 @@
   animation: comboScalePop 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+/* Luxury Animated 3D Room Gift Box Button */
+@keyframes giftBoxFloat {
+  0%, 100% {
+    transform: translateY(0px) rotate(0deg) scale(1);
+  }
+  20% {
+    transform: translateY(-2.5px) rotate(-4deg) scale(1.04);
+  }
+  38% {
+    transform: translateY(-1px) rotate(4deg) scale(1.05);
+  }
+  55% {
+    transform: translateY(-2px) rotate(-2deg) scale(1.02);
+  }
+  72% {
+    transform: translateY(0px) rotate(0deg) scale(1);
+  }
+}
+
+@keyframes giftLidHop {
+  0%, 100%, 68% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  18% {
+    transform: translateY(-3.5px) rotate(-7deg);
+  }
+  36% {
+    transform: translateY(-1.5px) rotate(5deg);
+  }
+  52% {
+    transform: translateY(-2.5px) rotate(-3deg);
+  }
+}
+
+@keyframes giftAuraPulse {
+  0%, 100% {
+    opacity: 0.55;
+    transform: scale(0.96);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.12);
+  }
+}
+
+@keyframes giftSparkleTwinkle {
+  0%, 100% {
+    opacity: 0.2;
+    transform: scale(0.6) translateY(2px);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.2) translateY(-2px);
+  }
+}
+
+.animate-gift-box-float {
+  animation: giftBoxFloat 2.6s ease-in-out infinite;
+  transform-origin: center bottom;
+}
+
+.animate-gift-lid-hop {
+  animation: giftLidHop 2.6s ease-in-out infinite;
+  transform-origin: center center;
+}
+
+.animate-gift-aura {
+  animation: giftAuraPulse 2.2s ease-in-out infinite;
+}
+
+.animate-gift-sparkle-a {
+  animation: giftSparkleTwinkle 1.8s ease-in-out infinite;
+}
+
+.animate-gift-sparkle-b {
+  animation: giftSparkleTwinkle 1.8s ease-in-out 0.9s infinite;
+}
+
 /* Hide scrollbars cleanly where horizontal carousels exist */
 .no-scrollbar::-webkit-scrollbar {
   display: none;

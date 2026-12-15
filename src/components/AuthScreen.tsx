@@ -251,7 +251,7 @@ export const AuthScreen: React.FC = () => {
                     {mode === 'login'
                       ? 'سجّل دخولك للانضمام إلى المايكات والغرف الصوتية المباشرة، أو أدخل بريد المدير للدخول إلى لوحة التحكم.'
                       : mode === 'admin_setup'
-                      ? 'تم مسح جميع حسابات المديرين القديمة. أدخل بريدك الإلكتروني النظيف وكلمة السر لتعيين حساب الإدارة الوحيد.'
+                      ? 'قم بتعيين كلمة السر لحساب المدير الأصلي المربوط بالسيرفر مباشرةً ليعمل في كلتا الحالتين (البريد وكلمة السر أو Google).'
                       : 'أنشئ هويتك الصوتية واختر بلدك وعمرك للانضمام فوراً.'}
                   </p>
                 </div>
@@ -261,8 +261,8 @@ export const AuthScreen: React.FC = () => {
                     <div className="flex items-start gap-2.5">
                       <ShieldCheck className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                       <div className="text-xs text-emerald-100 leading-relaxed">
-                        <div className="font-black text-emerald-300">حساب لوحة التحكم جاهز للتعيين النظيف</div>
-                        <div className="text-emerald-200/85">تم حذف جميع حسابات المديرين السابقة. أنشئ بريدك الإلكتروني وكلمة السر الآن.</div>
+                        <div className="font-black text-emerald-300">حساب المدير الأصلي جاهز للربط بالسيرفر</div>
+                        <div className="text-emerald-200/85">اختر كلمة سر لحساب الإدارة ليُحفظ بشكل دائم على السيرفر ويعمل في كلتا الحالتين.</div>
                       </div>
                     </div>
                     <button

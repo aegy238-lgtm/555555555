@@ -23,8 +23,8 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
     const list = [...users].filter((u) => !u.isBanned);
     return list
       .map((u) => {
-        const baseWealth = Math.max(100, u.coins + u.vipLevel * 25000 + u.level * 1200);
-        const baseCharm = Math.max(100, u.diamonds + u.followersCount * 150 + u.level * 900);
+        const baseWealth = Math.max(0, u.coins || 0);
+        const baseCharm = Math.max(0, (u.diamonds || 0) + (u.likesCount || 0) * 50);
         const score =
           category === 'wealth'
             ? Math.round(baseWealth * (periodFactor === 1 ? 1 : 0.75 + periodFactor * 0.25))
@@ -39,7 +39,7 @@ export const LeaderboardModal: React.FC<LeaderboardModalProps> = ({ isOpen, onCl
       .map((r) => ({
         room: r,
         score: Math.round(
-          (r.totalDiamondsEarned + r.onlineViewersCount * 2400) *
+          Math.max(0, r.totalDiamondsEarned) *
             (periodFactor === 1 ? 1 : 0.8 + periodFactor * 0.2)
         ),
       }))

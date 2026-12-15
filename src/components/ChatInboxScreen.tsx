@@ -58,6 +58,21 @@ export const ChatInboxScreen: React.FC = () => {
     }
   }, [messagesByPeer]);
 
+  useEffect(() => {
+    const handleClearMessages = () => {
+      setMessagesByPeer({});
+      try {
+        localStorage.removeItem(DM_STORAGE_KEY);
+      } catch {
+        // ignore
+      }
+    };
+    window.addEventListener('auravoice:clear_messages', handleClearMessages);
+    return () => {
+      window.removeEventListener('auravoice:clear_messages', handleClearMessages);
+    };
+  }, []);
+
   const realPeers = users.filter((u) => u.id !== currentUser.id);
   const normalizedSearch = searchQuery.trim().toLowerCase();
   const filteredPeers = realPeers.filter(

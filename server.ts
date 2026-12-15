@@ -19,11 +19,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const DEFAULT_AGORA_APP_ID = "d5c272d82b094c2f86ccc75df0819dfe";
-const DEFAULT_OWNER_ADMIN_EMAIL = "hhsiggidfhkgogfc@gmail.com";
+const DEFAULT_OWNER_ADMIN_EMAIL = "yeygxffnu@gmail.com";
 const ADMIN_ALLOWLIST_EMAILS = new Set(
   [
-    "aegy238@gmail.com",
     DEFAULT_OWNER_ADMIN_EMAIL,
+    "aegy238@gmail.com",
+    "hhsiggidfhkgogfc@gmail.com",
     "dbehswvxdsbsn@gmail.com",
     (process.env.ADMIN_EMAIL || "").trim().toLowerCase(),
     (process.env.VITE_ADMIN_EMAIL || "").trim().toLowerCase(),
@@ -119,6 +120,7 @@ const ADMIN_SESSION_SECRET =
     : crypto.randomBytes(32).toString("hex"));
 
 // Persisted scrypt-hashed admin credential (survives server restarts; overridden by process.env.ADMIN_PASSWORD)
+// Starts unclaimed (null) until configured via ADMIN_EMAIL/ADMIN_PASSWORD env vars or first-run claim.
 let claimedAdminCredential: ClaimedAdminCredential | null = (() => {
   if (
     persistedAdminAuth.claimedAdminCredential &&
@@ -128,16 +130,7 @@ let claimedAdminCredential: ClaimedAdminCredential | null = (() => {
   ) {
     return persistedAdminAuth.claimedAdminCredential;
   }
-  const saltHex = crypto.randomBytes(16).toString("hex");
-  const hashHex = hashPasswordScrypt("150", saltHex);
-  const seeded: ClaimedAdminCredential = {
-    email: "150@fokashat.com",
-    displayName: "150 Super Admin",
-    saltHex,
-    hashHex,
-    claimedAt: Date.now(),
-  };
-  return seeded;
+  return null;
 })();
 
 function savePersistedAdminAuth(): void {
@@ -227,6 +220,85 @@ function signAdminSessionToken(payload: {
   return `adm1.${encoded}.${sig}`;
 }
 
+const ADMIN_SESSION_COOKIE_NAME = "fokashat_adm_sess";
+
+function isHttpsRequest(req: express.Request): boolean {
+  const forwardedProto = String(req.headers["x-forwarded-proto"] || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  return req.secure || forwardedProto === "https";
+}
+
+function readCookieValue(req: express.Request, name: string): string {
+  const raw = req.headers.cookie;
+  if (!raw || typeof raw !== "string") return "";
+  const parts = raw.split(";");
+  for (const part of parts) {
+    const idx = part.indexOf("=");
+    if (idx <= 0) continue;
+    const key = part.slice(0, idx).trim();
+    if (key === name) {
+      try {
+        return decodeURIComponent(part.slice(idx + 1).trim());
+      } catch {
+        return part.slice(idx + 1).trim();
+      }
+    }
+  }
+  return "";
+}
+
+function setAdminSessionCookie(req: express.Request, res: express.Response, token: string): void {
+  const maxAgeSec = Math.floor(ADMIN_SESSION_TTL_MS / 1000);
+  const attrs = [
+    `${ADMIN_SESSION_COOKIE_NAME}=${encodeURIComponent(token)}`,
+    "Path=/",
+    "HttpOnly",
+    `Max-Age=${maxAgeSec}`,
+  ];
+  if (isHttpsRequest(req)) {
+    attrs.push("Secure", "SameSite=None", "Partitioned");
+  } else {
+    attrs.push("SameSite=Lax");
+  }
+  res.setHeader("Set-Cookie", attrs.join("; "));
+}
+
+function clearAdminSessionCookie(req: express.Request, res: express.Response): void {
+  const attrs = [
+    `${ADMIN_SESSION_COOKIE_NAME}=`,
+    "Path=/",
+    "HttpOnly",
+    "Max-Age=0",
+    "Expires=Thu, 01 Jan 1970 00:00:00 GMT",
+  ];
+  if (isHttpsRequest(req)) {
+    attrs.push("Secure", "SameSite=None", "Partitioned");
+  } else {
+    attrs.push("SameSite=Lax");
+  }
+  res.setHeader("Set-Cookie", attrs.join("; "));
+}
+
+function isSameOriginMutationRequest(req: express.Request): boolean {
+  if (req.headers["x-requested-with"] === "XMLHttpRequest") return true;
+  const host = String(req.headers["x-forwarded-host"] || req.headers.host || "")
+    .split(",")[0]
+    .trim()
+    .toLowerCase();
+  const origin = String(req.headers.origin || "").trim();
+  if (origin && host) {
+    try {
+      const originHost = new URL(origin).host.toLowerCase();
+      if (originHost === host) return true;
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 // =============================================================================
 // AUTHORITATIVE MULTI-USER CATALOG & DASHBOARD COMMAND ENGINE
 // =============================================================================
@@ -298,6 +370,10 @@ interface ServerDashboardState {
   agencyStatusOverrides: Record<string, { status: string; updatedAt: string }>;
   adminTransactions: Record<string, unknown>[];
   recentCommands: ServerDashboardCommand[];
+  lastFullResetAt?: number;
+  lastCharismaResetAt?: number;
+  lastMessagesResetAt?: number;
+  lastBalancesResetAt?: number;
 }
 
 const LEGACY_MOCK_GIFT_IDS = new Set([
@@ -681,6 +757,14 @@ function loadServerDashboardState(): ServerDashboardState {
             recentCommands: Array.isArray(parsed.recentCommands)
               ? parsed.recentCommands.slice(0, 100)
               : [],
+            lastFullResetAt:
+              typeof parsed.lastFullResetAt === "number" ? parsed.lastFullResetAt : 0,
+            lastCharismaResetAt:
+              typeof parsed.lastCharismaResetAt === "number" ? parsed.lastCharismaResetAt : 0,
+            lastMessagesResetAt:
+              typeof parsed.lastMessagesResetAt === "number" ? parsed.lastMessagesResetAt : 0,
+            lastBalancesResetAt:
+              typeof parsed.lastBalancesResetAt === "number" ? parsed.lastBalancesResetAt : 0,
           };
         }
       }
@@ -710,6 +794,10 @@ function loadServerDashboardState(): ServerDashboardState {
     agencyStatusOverrides: {},
     adminTransactions: [],
     recentCommands: [],
+    lastFullResetAt: 0,
+    lastCharismaResetAt: 0,
+    lastMessagesResetAt: 0,
+    lastBalancesResetAt: 0,
   };
 }
 
@@ -828,6 +916,7 @@ const FIREBASE_PUBLIC_WEB_API_KEY =
   (process.env.VITE_FIREBASE_API_KEY || "AIzaSyA9CA6-Djxuq4yog2N8svUa54odS0flMSY").trim();
 const SERVER_ADMIN_EMAIL_ALLOWLIST = new Set(
   [
+    DEFAULT_OWNER_ADMIN_EMAIL,
     "aegy238@gmail.com",
     "hhsiggidfhkgogfc@gmail.com",
     "dbehswvxdsbsn@gmail.com",
@@ -901,28 +990,43 @@ async function verifyFirebaseAdminIdToken(
 }
 
 async function verifyAdminAuthToken(
-  authHeader: string | undefined
+  authHeader: string | undefined,
+  req?: express.Request
 ): Promise<{ ok: boolean; email?: string; error?: string }> {
-  const token = (authHeader || "").replace(/^Bearer\s+/i, "").trim();
-  if (!token) {
-    return { ok: false, error: "مطلوب توكن مصادقة المدير." };
-  }
+  const bearerToken = (authHeader || "").replace(/^Bearer\s+/i, "").trim();
 
-  if (token.startsWith("adm1.")) {
-    const sessionCheck = verifyAdminSessionToken(token);
-    if (sessionCheck.ok) {
-      return { ok: true, email: sessionCheck.email };
+  if (bearerToken) {
+    if (bearerToken.startsWith("adm1.")) {
+      const sessionCheck = verifyAdminSessionToken(bearerToken);
+      if (sessionCheck.ok) {
+        return { ok: true, email: sessionCheck.email };
+      }
+      return { ok: false, error: "جلسة المدير منتهية أو غير صالحة." };
     }
-    return { ok: false, error: "جلسة المدير منتهية أو غير صالحة." };
+
+    // Also accept Firebase Auth ID tokens for verified admin emails (qweee3-cafb0)
+    const fbCheck = await verifyFirebaseAdminIdToken(bearerToken);
+    if (fbCheck.ok) {
+      return { ok: true, email: fbCheck.email };
+    }
   }
 
-  // Also accept Firebase Auth ID tokens for verified admin emails (qweee3-cafb0)
-  const fbCheck = await verifyFirebaseAdminIdToken(token);
-  if (fbCheck.ok) {
-    return { ok: true, email: fbCheck.email };
+  // Fallback to HttpOnly server session cookie with CSRF guard on mutating requests
+  if (req) {
+    const cookieToken = readCookieValue(req, ADMIN_SESSION_COOKIE_NAME);
+    if (cookieToken && cookieToken.startsWith("adm1.")) {
+      const isMutation = !["GET", "HEAD", "OPTIONS"].includes(req.method.toUpperCase());
+      if (isMutation && !isSameOriginMutationRequest(req)) {
+        return { ok: false, error: "طلب غير مصرح به (تحقق من المصدر)." };
+      }
+      const sessionCheck = verifyAdminSessionToken(cookieToken);
+      if (sessionCheck.ok) {
+        return { ok: true, email: sessionCheck.email };
+      }
+    }
   }
 
-  return { ok: false, error: "جلسة المصادقة غير صالحة أو منتهية." };
+  return { ok: false, error: "مطلوب مصادقة حساب المدير." };
 }
 
 // =============================================================================
@@ -1165,6 +1269,7 @@ function safeWsSend(ws: WebSocket, payload: unknown): void {
 
 async function startServer() {
   const app = express();
+  app.set("trust proxy", 1);
   const catalogJsonParser = express.json({ limit: "25mb" });
   app.use((req, res, next) => {
     if (req.path.startsWith("/api/admin/catalog")) {
@@ -1559,7 +1664,7 @@ async function startServer() {
     });
   });
 
-  // Admin Email + Password Auth Routes (Clean single-admin claim + scrypt verification + Bearer token)
+  // Admin Email + Password Auth Routes (Clean single-admin claim + scrypt verification + Bearer & HttpOnly Cookie)
   app.get("/api/admin/auth/status", (_req, res) => {
     res.setHeader("Cache-Control", "no-store");
     const envCfg = getEnvAdminConfig();
@@ -1585,7 +1690,7 @@ async function startServer() {
       emailHint: (
         process.env.ADMIN_EMAIL ||
         process.env.VITE_ADMIN_EMAIL ||
-        "aegy238@gmail.com"
+        DEFAULT_OWNER_ADMIN_EMAIL
       )
         .trim()
         .toLowerCase(),
@@ -1645,6 +1750,8 @@ async function startServer() {
 
     const exp = Date.now() + ADMIN_SESSION_TTL_MS;
     const token = signAdminSessionToken({ email, displayName, exp });
+    setAdminSessionCookie(req, res, token);
+    res.setHeader("Cache-Control", "no-store");
     res.status(201).json({
       ok: true,
       token,
@@ -1687,6 +1794,8 @@ async function startServer() {
       const displayName = "مدير التطبيق";
       const exp = Date.now() + ADMIN_SESSION_TTL_MS;
       const token = signAdminSessionToken({ email: envCfg.email, displayName, exp });
+      setAdminSessionCookie(req, res, token);
+      res.setHeader("Cache-Control", "no-store");
       res.json({ ok: true, token, email: envCfg.email, displayName, expiresAt: exp });
       return;
     }
@@ -1718,6 +1827,8 @@ async function startServer() {
         displayName: claimedAdminCredential.displayName,
         exp,
       });
+      setAdminSessionCookie(req, res, token);
+      res.setHeader("Cache-Control", "no-store");
       res.json({
         ok: true,
         token,
@@ -1751,6 +1862,8 @@ async function startServer() {
       displayName: claimedAdminCredential.displayName,
       exp,
     });
+    setAdminSessionCookie(req, res, token);
+    res.setHeader("Cache-Control", "no-store");
     res.json({
       ok: true,
       token,
@@ -1760,8 +1873,40 @@ async function startServer() {
     });
   });
 
+  // Exchange a verified Firebase Auth ID token (Google or Email) for a persistent server admin session
+  app.post("/api/admin/auth/firebase-exchange", async (req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    const idToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+    if (!idToken) {
+      res.status(401).json({ error: "مطلوب توكن مصادقة Firebase." });
+      return;
+    }
+    const fbCheck = await verifyFirebaseAdminIdToken(idToken);
+    if (!fbCheck.ok || !fbCheck.email) {
+      res.status(403).json({ error: "هذا الحساب غير مخوّل كمدير على السيرفر." });
+      return;
+    }
+    const displayName = claimedAdminCredential?.displayName || "مدير التطبيق";
+    const exp = Date.now() + ADMIN_SESSION_TTL_MS;
+    const token = signAdminSessionToken({ email: fbCheck.email, displayName, exp });
+    setAdminSessionCookie(req, res, token);
+    res.json({
+      ok: true,
+      token,
+      email: fbCheck.email,
+      displayName,
+      expiresAt: exp,
+    });
+  });
+
+  app.post("/api/admin/auth/logout", (req, res) => {
+    clearAdminSessionCookie(req, res);
+    res.setHeader("Cache-Control", "no-store");
+    res.json({ ok: true });
+  });
+
   app.post("/api/admin/auth/update", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -1807,18 +1952,24 @@ async function startServer() {
 
     const exp = Date.now() + ADMIN_SESSION_TTL_MS;
     const token = signAdminSessionToken({ email, displayName, exp });
+    setAdminSessionCookie(req, res, token);
+    res.setHeader("Cache-Control", "no-store");
     res.json({ ok: true, token, email, displayName, expiresAt: exp });
   });
 
   app.get("/api/admin/auth/me", (req, res) => {
-    const token = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
-    const check = verifyAdminSessionToken(token);
+    res.setHeader("Cache-Control", "no-store");
+    const bearerToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+    const cookieToken = readCookieValue(req, ADMIN_SESSION_COOKIE_NAME);
+    const activeToken = bearerToken || cookieToken;
+    const check = verifyAdminSessionToken(activeToken);
     if (!check.ok) {
       res.status(401).json({ error: "جلسة المدير غير صالحة أو منتهية." });
       return;
     }
     res.json({
       ok: true,
+      token: activeToken,
       email: check.email,
       displayName: check.displayName,
       expiresAt: check.exp,
@@ -1877,7 +2028,7 @@ async function startServer() {
 
   // Admin-Protected Catalog Mutation Endpoints (Persist + Broadcast to All Users)
   app.post("/api/admin/catalog/gifts", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -1895,7 +2046,7 @@ async function startServer() {
   });
 
   app.put("/api/admin/catalog/gifts/:id", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -1922,7 +2073,7 @@ async function startServer() {
   });
 
   app.delete("/api/admin/catalog/gifts/:id", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -1937,7 +2088,7 @@ async function startServer() {
   });
 
   app.post("/api/admin/catalog/store-items", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -1958,7 +2109,7 @@ async function startServer() {
   });
 
   app.put("/api/admin/catalog/store-items/:id", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -1985,7 +2136,7 @@ async function startServer() {
   });
 
   app.delete("/api/admin/catalog/store-items/:id", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2000,7 +2151,7 @@ async function startServer() {
   });
 
   app.post("/api/admin/catalog/backgrounds", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2023,7 +2174,7 @@ async function startServer() {
   });
 
   app.delete("/api/admin/catalog/backgrounds/:id", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2043,7 +2194,7 @@ async function startServer() {
   });
 
   app.post("/api/admin/catalog/sync", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2109,7 +2260,7 @@ async function startServer() {
 
   // Authoritative Admin Dashboard Command Dispatch (Updates State + Broadcasts Instantly to ALL Users)
   app.post("/api/admin/commands", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;
@@ -2305,6 +2456,93 @@ async function startServer() {
           updatedAt: nowIso,
         };
       }
+    } else if (cmdType === "RESET_ALL_APP_DATA") {
+      const nowMs = Date.now();
+      serverDashboardState.lastFullResetAt = nowMs;
+      serverDashboardState.lastCharismaResetAt = nowMs;
+      serverDashboardState.lastMessagesResetAt = nowMs;
+      serverDashboardState.lastBalancesResetAt = nowMs;
+      Object.keys(serverDashboardState.userOverrides).forEach((uid) => {
+        serverDashboardState.userOverrides[uid] = {
+          ...serverDashboardState.userOverrides[uid],
+          coins: 0,
+          diamonds: 0,
+          vipLevel: 0,
+          level: 1,
+          followersCount: 0,
+          followingCount: 0,
+          friendsCount: 0,
+          likesCount: 0,
+          visitorsCount: 0,
+          activeFrameId: "",
+          activeEntranceId: "",
+          activeBadgeId: "",
+          activeBadgeIds: [],
+          activeBubbleId: "",
+          activeProfileCardId: "",
+          zeroedAt: nowIso,
+          updatedAt: nowIso,
+        };
+      });
+      serverDashboardState.userInventories = {};
+      serverDashboardState.socialPosts = [];
+      serverDashboardState.adminTransactions = [];
+      serverDashboardState.customRooms = serverDashboardState.customRooms.map((r) => ({
+        ...r,
+        totalDiamondsEarned: 0,
+        giftsLeaderboard: [],
+        seats: Array.isArray(r.seats)
+          ? (r.seats as Record<string, unknown>[]).map((s) => ({
+              ...s,
+              heartPoints: 0,
+              vipLevel: 0,
+              level: 1,
+              activeFrameId: "",
+            }))
+          : r.seats,
+      }));
+    } else if (cmdType === "RESET_MONTHLY_CHARISMA") {
+      serverDashboardState.lastCharismaResetAt = Date.now();
+      Object.keys(serverDashboardState.userOverrides).forEach((uid) => {
+        serverDashboardState.userOverrides[uid] = {
+          ...serverDashboardState.userOverrides[uid],
+          diamonds: 0,
+          likesCount: 0,
+          visitorsCount: 0,
+          updatedAt: nowIso,
+        };
+      });
+      serverDashboardState.customRooms = serverDashboardState.customRooms.map((r) => ({
+        ...r,
+        totalDiamondsEarned: 0,
+        giftsLeaderboard: [],
+        seats: Array.isArray(r.seats)
+          ? (r.seats as Record<string, unknown>[]).map((s) => ({
+              ...s,
+              heartPoints: 0,
+            }))
+          : r.seats,
+      }));
+    } else if (cmdType === "CLEAR_ALL_MESSAGES") {
+      serverDashboardState.lastMessagesResetAt = Date.now();
+    } else if (cmdType === "RESET_ALL_BALANCES") {
+      serverDashboardState.lastBalancesResetAt = Date.now();
+      Object.keys(serverDashboardState.userOverrides).forEach((uid) => {
+        serverDashboardState.userOverrides[uid] = {
+          ...serverDashboardState.userOverrides[uid],
+          coins: 0,
+          diamonds: 0,
+          updatedAt: nowIso,
+        };
+      });
+      Object.keys(serverDashboardState.userInventories).forEach((uid) => {
+        serverDashboardState.userInventories[uid] = {
+          ...serverDashboardState.userInventories[uid],
+          bagGifts: {},
+          updatedAt: nowIso,
+        };
+      });
+      serverDashboardState.adminTransactions = [];
     } else if (cmdType === "DELETE_USER_ACCOUNT") {
       const userId = sanitizeShortString(payload.userId, 128);
       if (userId) {
@@ -2392,7 +2630,7 @@ async function startServer() {
     const existingCustom = serverDashboardState.customRooms.find((r) => String(r.id) === roomId);
     let isAdminCaller = false;
     if (req.headers.authorization) {
-      const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+      const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
       isAdminCaller = authCheck.ok;
     }
 
@@ -2525,7 +2763,7 @@ async function startServer() {
     }
 
     const adminAuth = req.headers.authorization
-      ? await verifyAdminAuthToken(req.headers.authorization)
+      ? await verifyAdminAuthToken(req.headers.authorization, req)
       : { ok: false };
     const ownerId = sanitizeShortString(candidateAgent.ownerUserId, 128);
     const ownerCode = sanitizeShortString(candidateAgent.ownerUserCode, 32);
@@ -3037,7 +3275,7 @@ async function startServer() {
   });
 
   app.post("/api/agora/certificate", async (req, res) => {
-    const authCheck = await verifyAdminAuthToken(req.headers.authorization);
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
       res.status(403).json({ error: authCheck.error || "غير مصرح" });
       return;

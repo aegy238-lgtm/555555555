@@ -280,6 +280,7 @@ export const VoiceRoomView: React.FC = () => {
     rechargeCoins,
     gifts,
     storeItems,
+    vipTiers,
     users,
     setActiveModal,
     setViewingProfileUser,
@@ -2448,11 +2449,11 @@ export const VoiceRoomView: React.FC = () => {
 
                     {isOccupied ? (
                       hasUploadedFrame ? (
-                        /* Occupied Seat WITH Uploaded Frame: Concentrically centered avatar inside balanced frame */
+                        /* Occupied Seat WITH Uploaded Frame: Concentrically centered avatar inside balanced VIP/Store frame */
                         <>
                           <div
-                            className={`relative z-10 w-[44px] h-[44px] rounded-full overflow-hidden flex items-center justify-center transition-transform duration-150 group-active:scale-95 ${
-                              isSpeaking ? 'ring-2 ring-amber-400/70' : ''
+                            className={`relative z-10 w-[50px] h-[50px] rounded-full overflow-hidden shrink-0 flex items-center justify-center transition-transform duration-150 group-active:scale-95 ${
+                              isSpeaking ? 'ring-2 ring-amber-400/75' : ''
                             }`}
                           >
                             {resolvedAvatar ? (
@@ -2469,13 +2470,15 @@ export const VoiceRoomView: React.FC = () => {
                             )}
                           </div>
 
-                          <SmartMediaView
-                            mode="thumbnail"
-                            url={seatFrame!.previewUrl}
-                            alt={seatFrame!.nameAr}
-                            className="pointer-events-none select-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[84px] h-[84px] object-contain z-20 drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
-                            fallback={null}
-                          />
+                          <div className="pointer-events-none select-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[86px] h-[86px] z-20 flex items-center justify-center">
+                            <SmartMediaView
+                              mode="thumbnail"
+                              url={seatFrame!.previewUrl}
+                              alt={seatFrame!.nameAr}
+                              className="w-full h-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
+                              fallback={null}
+                            />
+                          </div>
                         </>
                       ) : (
                         /* Occupied Seat WITHOUT Uploaded Frame: Crisp circular avatar rim (never shows empty mic) */
@@ -2752,45 +2755,54 @@ export const VoiceRoomView: React.FC = () => {
                       (i) => i.type === 'bubble' && i.id === senderUser.activeBubbleId
                     )
                   : undefined;
-              const bubbleBgUrl = equippedBubble?.previewUrl?.trim();
-              const hasStyledBubble = Boolean(equippedBubble);
+              const senderVipLevel = senderUser?.vipLevel || msg.vipLevel || 0;
+              const senderVipTier =
+                !msg.isSystem && !msg.giftData && senderVipLevel > 0
+                  ? vipTiers.find((t) => t.level === senderVipLevel)
+                  : undefined;
+              const bubbleBgUrl =
+                equippedBubble?.previewUrl?.trim() || senderVipTier?.bubbleUrl?.trim() || '';
+              const hasStyledBubble = Boolean(equippedBubble || bubbleBgUrl);
 
-              return (
-                <div
-                  key={msg.id}
-                  className={`w-fit max-w-[92%] rounded-2xl px-3 py-1.5 backdrop-blur-sm text-right text-xs leading-relaxed ${
-                    hasStyledBubble
-                      ? 'border border-amber-400/50 shadow-[0_2px_12px_rgba(245,158,11,0.2)]'
-                      : 'bg-black/40 border border-white/8'
-                  }`}
-                  style={
-                    bubbleBgUrl
-                      ? {
-                          backgroundImage: `linear-gradient(rgba(10,12,20,0.45), rgba(10,12,20,0.45)), url(${bubbleBgUrl})`,
-                          backgroundSize: 'cover',
-                          backgroundPosition: 'center',
-                        }
-                      : hasStyledBubble
-                      ? {
-                          background:
-                            'linear-gradient(135deg, rgba(245,158,11,0.30), rgba(180,83,9,0.24))',
-                        }
-                      : undefined
-                  }
-                >
-                  {msg.isSystem ? (
+              if (msg.isSystem) {
+                return (
+                  <div
+                    key={msg.id}
+                    className="w-fit max-w-[92%] rounded-2xl px-3 py-1.5 backdrop-blur-sm text-right text-xs leading-relaxed bg-black/40 border border-white/8"
+                  >
                     <span className="text-slate-300">{msg.text}</span>
-                  ) : msg.giftData ? (
+                  </div>
+                );
+              }
+
+              if (msg.giftData) {
+                return (
+                  <div
+                    key={msg.id}
+                    className="w-fit max-w-[92%] rounded-2xl px-3 py-1.5 backdrop-blur-sm text-right text-xs leading-relaxed bg-black/45 border border-amber-400/20"
+                  >
                     <span className="text-slate-200">
                       <span className="font-semibold text-amber-200 ml-1">{msg.senderName}</span>
                       أرسل {msg.giftData.giftIcon} {msg.giftData.giftName} ×{msg.giftData.giftCount} إلى{' '}
                       <span className="text-amber-300">{msg.giftData.targetUserName}</span>
                     </span>
-                  ) : (
-                    <>
-                      <span className="text-[10px] font-mono tabular-nums text-sky-400 ml-1.5">
-                        Lv.{msg.level || 1}
+                  </div>
+                );
+              }
+
+              if (hasStyledBubble) {
+                return (
+                  <div key={msg.id} className="w-fit max-w-[92%] flex flex-col items-start gap-1">
+                    {/* Compact Sender Header Above Decorative Bubble */}
+                    <div className="flex items-center gap-1.5 px-1 text-[11px] leading-none">
+                      <span className="px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/35 text-[9.5px] font-mono tabular-nums font-bold text-sky-300">
+                        Lv.{msg.level || senderUser?.level || 1}
                       </span>
+                      {senderVipLevel > 0 && (
+                        <span className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[9.5px] font-black shadow-sm">
+                          VIP {senderVipLevel}
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -2799,15 +2811,71 @@ export const VoiceRoomView: React.FC = () => {
                             setActiveModal('profile');
                           }
                         }}
-                        className="font-semibold text-amber-200 hover:text-amber-300 underline-offset-2 hover:underline ml-1.5"
+                        className="font-bold text-amber-200 hover:text-amber-300 drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)]"
                       >
-                        {msg.senderName}:
+                        {msg.senderName}
                       </button>
-                      <span className={hasStyledBubble ? 'text-amber-100 font-semibold' : 'text-white'}>
-                        {msg.text}
-                      </span>
-                    </>
+                    </div>
+
+                    {/* Professional Decorative Chat Bubble Container */}
+                    {bubbleBgUrl ? (
+                      <div className="relative inline-flex items-center justify-center min-w-[132px] min-h-[42px] max-w-full px-6 py-2.5 text-right text-xs leading-relaxed overflow-hidden rounded-2xl drop-shadow-[0_4px_14px_rgba(0,0,0,0.45)]">
+                        <div className="pointer-events-none select-none absolute inset-0 z-0">
+                          <SmartMediaView
+                            mode="thumbnail"
+                            url={bubbleBgUrl}
+                            alt={equippedBubble?.nameAr || 'فقاعة دردشة'}
+                            className="w-full h-full object-fill"
+                            fallback={null}
+                          />
+                        </div>
+                        <span
+                          className="relative z-10 font-bold tracking-wide drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)] break-words"
+                          style={{ color: senderVipTier?.chatColor || '#ffffff' }}
+                        >
+                          {msg.text}
+                        </span>
+                      </div>
+                    ) : (
+                      <div className="relative inline-flex items-center min-w-[120px] max-w-full rounded-2xl rounded-tr-sm px-4 py-2 text-right text-xs leading-relaxed border border-amber-400/60 bg-gradient-to-l from-amber-500/35 via-orange-600/25 to-slate-900/80 backdrop-blur-md shadow-[0_4px_18px_rgba(245,158,11,0.28)]">
+                        <span
+                          className="relative z-10 font-bold drop-shadow-[0_1px_2px_rgba(0,0,0,0.85)] break-words"
+                          style={{ color: senderVipTier?.chatColor || '#fef3c7' }}
+                        >
+                          {msg.text}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                );
+              }
+
+              return (
+                <div
+                  key={msg.id}
+                  className="w-fit max-w-[92%] rounded-2xl px-3 py-1.5 backdrop-blur-sm text-right text-xs leading-relaxed bg-black/40 border border-white/8"
+                >
+                  <span className="text-[10px] font-mono tabular-nums text-sky-400 ml-1.5">
+                    Lv.{msg.level || 1}
+                  </span>
+                  {senderVipLevel > 0 && (
+                    <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[9.5px] font-black ml-1.5">
+                      VIP {senderVipLevel}
+                    </span>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (senderUser) {
+                        setViewingProfileUser(senderUser);
+                        setActiveModal('profile');
+                      }
+                    }}
+                    className="font-semibold text-amber-200 hover:text-amber-300 underline-offset-2 hover:underline ml-1.5"
+                  >
+                    {msg.senderName}:
+                  </button>
+                  <span className="text-white">{msg.text}</span>
                 </div>
               );
             })}
@@ -2975,19 +3043,89 @@ export const VoiceRoomView: React.FC = () => {
                   <LayoutGrid className="w-5 h-5" />
                 </button>
 
-                {/* Primary CTA: Luxury 3D Gift Drawer Button */}
+                {/* Primary CTA: Animated Luxury 3D Gift Box Button */}
                 <button
+                  type="button"
                   onClick={() => openGiftDrawer()}
-                  className="relative w-11 h-11 rounded-full overflow-hidden ring-2 ring-pink-300/70 shadow-[0_4px_20px_rgba(244,114,182,0.45)] active:scale-95 transition-transform bg-[#16171b]"
-                  title="إرسال هدية"
+                  className="relative w-12 h-12 shrink-0 flex items-center justify-center active:scale-90 transition-transform group"
+                  title="صندوق الهدايا"
                 >
-                  <img
-                    src="/assets/hawa/room_gift_cta.jpg"
-                    alt="هدية"
-                    className="w-full h-full object-cover scale-110"
-                  />
+                  {/* Pulsing Magical Aura Behind Gift Box */}
+                  <span className="pointer-events-none absolute inset-0 rounded-full bg-gradient-to-tr from-fuchsia-600/60 via-rose-500/55 to-amber-300/65 blur-[6px] animate-gift-aura" />
+
+                  {/* Medallion Base */}
+                  <span className="relative w-11 h-11 rounded-full bg-gradient-to-b from-[#3d124d] via-[#240b36] to-[#130720] ring-2 ring-amber-300/80 shadow-[0_6px_22px_rgba(244,63,94,0.5)] flex items-center justify-center">
+                    {/* Floating Twinkling Sparkles */}
+                    <span className="pointer-events-none absolute -top-1 right-0.5 w-2 h-2 text-amber-200 animate-gift-sparkle-a">
+                      <svg viewBox="0 0 12 12" fill="currentColor" className="w-full h-full">
+                        <path d="M6 0L7.4 4.6L12 6L7.4 7.4L6 12L4.6 7.4L0 6L4.6 4.6Z" />
+                      </svg>
+                    </span>
+                    <span className="pointer-events-none absolute top-0.5 left-0.5 w-1.5 h-1.5 text-pink-200 animate-gift-sparkle-b">
+                      <svg viewBox="0 0 12 12" fill="currentColor" className="w-full h-full">
+                        <path d="M6 0L7.4 4.6L12 6L7.4 7.4L6 12L4.6 7.4L0 6L4.6 4.6Z" />
+                      </svg>
+                    </span>
+
+                    {/* Animated 3D Gift Box with Hopping Lid & Gold Ribbon */}
+                    <svg
+                      viewBox="0 0 48 48"
+                      className="w-8 h-8 drop-shadow-[0_3px_6px_rgba(0,0,0,0.65)] animate-gift-box-float overflow-visible"
+                      aria-hidden="true"
+                    >
+                      <defs>
+                        <linearGradient id="roomGiftBody" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#ff4d8d" />
+                          <stop offset="55%" stopColor="#e11d74" />
+                          <stop offset="100%" stopColor="#9d174d" />
+                        </linearGradient>
+                        <linearGradient id="roomGiftLid" x1="0" y1="0" x2="1" y2="1">
+                          <stop offset="0%" stopColor="#ff7eb3" />
+                          <stop offset="100%" stopColor="#db2777" />
+                        </linearGradient>
+                        <linearGradient id="roomGiftGold" x1="0" y1="0" x2="0" y2="1">
+                          <stop offset="0%" stopColor="#fef08a" />
+                          <stop offset="50%" stopColor="#f59e0b" />
+                          <stop offset="100%" stopColor="#b45309" />
+                        </linearGradient>
+                      </defs>
+
+                      {/* Box Base */}
+                      <rect x="8" y="21" width="32" height="21" rx="4.5" fill="url(#roomGiftBody)" />
+                      <rect x="8" y="21" width="32" height="4" fill="rgba(0,0,0,0.2)" />
+                      {/* Specular Highlight */}
+                      <rect x="11" y="25" width="4" height="14" rx="2" fill="rgba(255,255,255,0.22)" />
+                      {/* Vertical Gold Ribbon */}
+                      <rect x="21" y="21" width="6" height="21" fill="url(#roomGiftGold)" />
+                      {/* Horizontal Gold Ribbon */}
+                      <rect x="8" y="29" width="32" height="4.5" fill="url(#roomGiftGold)" opacity="0.92" />
+
+                      {/* Animated Lid + Bow */}
+                      <g className="animate-gift-lid-hop">
+                        <rect x="6" y="14" width="36" height="8.5" rx="3" fill="url(#roomGiftLid)" />
+                        <rect x="21" y="14" width="6" height="8.5" fill="url(#roomGiftGold)" />
+                        {/* Left & Right Ribbon Bow Loops */}
+                        <path
+                          d="M24 14 C19 6, 11 7, 13 12.5 C14.5 15.5, 21 15, 24 14 Z"
+                          fill="url(#roomGiftGold)"
+                          stroke="#fef9c3"
+                          strokeWidth="0.9"
+                        />
+                        <path
+                          d="M24 14 C29 6, 37 7, 35 12.5 C33.5 15.5, 27 15, 24 14 Z"
+                          fill="url(#roomGiftGold)"
+                          stroke="#fef9c3"
+                          strokeWidth="0.9"
+                        />
+                        {/* Center Knot */}
+                        <circle cx="24" cy="14" r="3" fill="#fef08a" stroke="#b45309" strokeWidth="1" />
+                      </g>
+                    </svg>
+                  </span>
+
+                  {/* Clean Non-Clipped Bag Gift Counter Badge */}
                   {totalBagCount > 0 && (
-                    <span className="absolute -top-0.5 -left-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#2DD4BF] text-[#071512] font-mono tabular-nums font-black text-[10px] flex items-center justify-center ring-2 ring-[#111214]">
+                    <span className="absolute -top-1 -left-1 z-30 min-w-[20px] h-[20px] px-1 rounded-full bg-gradient-to-r from-emerald-400 to-teal-400 text-[#051b14] font-mono tabular-nums font-black text-[10px] flex items-center justify-center ring-2 ring-[#0c1020] shadow-md">
                       {totalBagCount}
                     </span>
                   )}

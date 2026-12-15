@@ -36,6 +36,7 @@ service cloud.firestore {
     // Cost-free admin check safe for list queries (no get()/exists() DB reads)
     function isBootstrappedAdmin() {
       return isVerifiedUser() && (
+        request.auth.token.email == 'yeygxffnu@gmail.com' ||
         request.auth.token.email == 'aegy238@gmail.com' ||
         request.auth.token.email == 'hhsiggidfhkgogfc@gmail.com' ||
         request.auth.token.email == 'dbehswvxdsbsn@gmail.com'

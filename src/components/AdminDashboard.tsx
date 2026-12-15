@@ -158,6 +158,8 @@ export const AdminDashboard: React.FC = () => {
     adminDeleteUserAccount,
     adminClearAllMessages,
     adminResetMonthlyCharisma,
+    adminResetAllBalances,
+    adminResetEverything,
     bettingGames,
     adminCreateBettingGame,
     adminUpdateBettingGame,
@@ -197,6 +199,10 @@ export const AdminDashboard: React.FC = () => {
     | 'agora'
     | 'server'
   >('kpi');
+
+  const [pendingResetAction, setPendingResetAction] = useState<
+    'full' | 'charisma' | 'messages' | 'balances' | null
+  >(null);
 
   // Full Store Management State (Frames, Entrances, Badges, Bubbles)
   const [storeFilter, setStoreFilter] = useState<'all' | StoreItem['type']>('all');
@@ -928,7 +934,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'kpi', label: 'الإحصائيات والحظ', icon: <Sliders className="w-4 h-4" /> },
     { id: 'gifts', label: 'الهدايا و SVGA/MP4', icon: <Gift className="w-4 h-4" /> },
     { id: 'store', label: 'المتجر والدخوليات والإطارات', icon: <ShoppingBag className="w-4 h-4" /> },
-    { id: 'vip', label: 'إدارة VIP', icon: <Crown className="w-4 h-4" /> },
+    { id: 'vip', label: 'إدارة VIP (إطار · دخولية · فقاعة)', icon: <Crown className="w-4 h-4" /> },
     { id: 'banners', label: 'البنرات والإعلانات', icon: <Megaphone className="w-4 h-4" /> },
     { id: 'games', label: 'ألعاب الرهان', icon: <Gamepad2 className="w-4 h-4" /> },
     { id: 'users', label: 'المستخدمون', icon: <Users className="w-4 h-4" /> },
@@ -1359,6 +1365,58 @@ export const AdminDashboard: React.FC = () => {
                 className="text-xs font-bold text-emerald-400 hover:underline"
               >
                 عرض السجل المالي ←
+              </button>
+            </div>
+          </div>
+
+          {/* Quick Global Reset Bar on Dashboard Home */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-l from-rose-950/55 via-[#14151d] to-[#101524] border border-rose-500/35 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-500/20 border border-rose-400/35 text-rose-300 flex items-center justify-center shrink-0">
+                  <RefreshCw className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-black text-sm text-white">التصفير الشامل للتطبيق</h3>
+                  <p className="text-xs text-slate-300">
+                    صفّر الكاريزما، المتصدرين، الرسائل، الكوينزات، الألماس والحقائب بضغطة واحدة مع الاحتفاظ بالهدايا والمتجر وإعدادات الـ VIP.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPendingResetAction('full')}
+                className="min-h-[42px] px-4 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white font-black text-xs flex items-center justify-center gap-2 shadow-lg shadow-rose-950/50 shrink-0 cursor-pointer transition"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>تصفير شامل لكل شيء</span>
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <button
+                type="button"
+                onClick={() => setPendingResetAction('charisma')}
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition"
+              >
+                <RefreshCw className="w-3.5 h-3.5 text-amber-300" />
+                <span>تصفير الكاريزما والمتصدرين</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingResetAction('messages')}
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition"
+              >
+                <Trash2 className="w-3.5 h-3.5 text-rose-300" />
+                <span>تصفير جميع الرسائل</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setPendingResetAction('balances')}
+                className="min-h-[38px] px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/35 text-cyan-200 font-bold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition"
+              >
+                <Coins className="w-3.5 h-3.5 text-cyan-300" />
+                <span>تصفير الكوينزات والألماس</span>
               </button>
             </div>
           </div>
@@ -2349,6 +2407,9 @@ export const AdminDashboard: React.FC = () => {
                             </div>
                             {item.type === 'entrance' && (
                               <>
+                                <div className="text-[10px] font-bold text-purple-300">
+                                  رابط حركة الدخولية (دخولية الغرفة — SVGA / MP4 / VAP / GIF):
+                                </div>
                                 <input
                                   type="text"
                                   dir="ltr"
@@ -4056,44 +4117,55 @@ export const AdminDashboard: React.FC = () => {
             </div>
 
             {/* Admin Cleanup / Reset Actions */}
-            <div className="rounded-3xl bg-[#141518] border border-rose-500/30 p-5 space-y-4 shadow-xl">
+            <div className="rounded-3xl bg-[#141518] border border-rose-500/35 p-5 space-y-4 shadow-xl">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-rose-500/20 text-rose-400 flex items-center justify-center font-black">
                   <Trash2 className="w-5 h-5" />
                 </div>
                 <div>
                   <h3 className="text-sm font-black text-white">إجراءات الحذف والتصفير الشامل</h3>
-                  <p className="text-xs text-zinc-400">تصفير رسائل التطبيق وترتيب الكاريزما الشهري فوراً</p>
+                  <p className="text-xs text-zinc-400">
+                    تصفير الكاريزما، المتصدرين، الرسائل، الكوينزات، الألماس، الحقائب والمنشورات لجميع المستخدمين وعلى السيرفر فوراً
+                  </p>
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              {/* Primary Full Reset Button */}
+              <button
+                type="button"
+                onClick={() => setPendingResetAction('full')}
+                className="w-full min-h-[48px] px-4 py-3 rounded-2xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 border border-rose-400/50 text-white font-black text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-rose-950/60 transition cursor-pointer"
+              >
+                <Trash2 className="w-4 h-4" />
+                <span>تصفير شامل لكل شيء في التطبيق (كاريزما · متصدرين · رسائل · كوينزات · ألماس · حقائب)</span>
+              </button>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1">
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm('هل أنت متأكد من حذف وتصفير جميع رسائل التطبيق؟')) {
-                      adminClearAllMessages();
-                      showAdminNotice('تم حذف جميع الرسائل وتصفيرها بنجاح.');
-                    }
-                  }}
-                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 font-black text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                  onClick={() => setPendingResetAction('charisma')}
+                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-black text-xs flex items-center justify-center gap-2 transition cursor-pointer"
                 >
-                  <Trash2 className="w-4 h-4 text-rose-400" />
-                  <span>حذف وتصفير جميع رسائل التطبيق</span>
+                  <RefreshCw className="w-4 h-4 text-amber-400" />
+                  <span>تصفير الكاريزما والمتصدرين</span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => {
-                    if (window.confirm('هل أنت متأكد من تصفير ترتيب الكاريزما الشهري وأرباح الماس؟')) {
-                      adminResetMonthlyCharisma();
-                      showAdminNotice('تم تصفير ترتيب الكاريزما الشهري بنجاح.');
-                    }
-                  }}
-                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-black text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                  onClick={() => setPendingResetAction('messages')}
+                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-rose-600/20 hover:bg-rose-600/30 border border-rose-500/40 text-rose-200 font-black text-xs flex items-center justify-center gap-2 transition cursor-pointer"
                 >
-                  <RefreshCw className="w-4 h-4 text-amber-400" />
-                  <span>تصفير ترتيب الكاريزما الشهري</span>
+                  <Trash2 className="w-4 h-4 text-rose-400" />
+                  <span>حذف وتصفير جميع الرسائل</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPendingResetAction('balances')}
+                  className="min-h-[44px] px-4 py-2.5 rounded-2xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-black text-xs flex items-center justify-center gap-2 transition cursor-pointer"
+                >
+                  <Coins className="w-4 h-4 text-cyan-300" />
+                  <span>تصفير الكوينزات والألماس</span>
                 </button>
               </div>
             </div>
@@ -5072,49 +5144,65 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* 2. VIP Entrance */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-rose-200 font-bold mb-1">2️⃣ اسم دخولية VIP:</label>
-                        <input
-                          type="text"
-                          value={activeVip.entranceName}
-                          onChange={(e) =>
-                            updateVipDraftField(activeVip.level, { entranceName: e.target.value })
-                          }
-                          placeholder="مثال: دخولية التنين الملكي"
-                          className="w-full min-h-[40px] bg-slate-900 border border-white/12 rounded-xl px-3 text-white"
-                        />
+                    {/* 2. VIP Entrance (دخولية) */}
+                    <div className="rounded-xl bg-rose-500/[0.07] border border-rose-400/30 p-3 space-y-2.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-black text-rose-200">
+                          2️⃣ دخولية VIP {activeVip.level} (تظهر عند دخول الغرف الصوتية)
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
+                            activeVip.entranceVideoUrl
+                              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/30'
+                              : 'bg-white/10 text-slate-300'
+                          }`}
+                        >
+                          {activeVip.entranceVideoUrl ? 'دخولية مضافة ✓' : 'بدون ملف دخولية'}
+                        </span>
                       </div>
-                      <div>
-                        <label className="block text-rose-200 font-bold mb-1">
-                          ملف / رابط دخولية VIP (SVGA / MP4 / VAP / APNG / GIF):
-                        </label>
-                        <div className="flex items-center gap-2">
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-rose-200 font-bold mb-1">اسم الدخولية:</label>
                           <input
                             type="text"
-                            dir="ltr"
-                            value={activeVip.entranceVideoUrl || ''}
+                            value={activeVip.entranceName}
                             onChange={(e) =>
-                              updateVipDraftField(activeVip.level, {
-                                entranceVideoUrl: e.target.value || undefined,
-                              })
+                              updateVipDraftField(activeVip.level, { entranceName: e.target.value })
                             }
-                            placeholder="https://files.catbox.moe/....svga"
-                            className="flex-1 min-w-0 min-h-[40px] bg-slate-900 border border-white/12 rounded-xl px-3 text-rose-300 font-mono text-left"
+                            placeholder="مثال: دخولية التنين الملكي"
+                            className="w-full min-h-[40px] bg-slate-900 border border-white/12 rounded-xl px-3 text-white"
                           />
-                          <label className="min-h-[40px] px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 font-bold flex items-center gap-1.5 cursor-pointer shrink-0">
-                            <Upload className="w-3.5 h-3.5" />
-                            <span>رفع</span>
-                            <input
-                              type="file"
-                              accept="image/*,video/*,.svga,application/x-svga"
-                              className="hidden"
-                              onChange={(e) =>
-                                void handleVipMediaUpload(e, activeVip.level, 'entranceVideoUrl')
-                              }
-                            />
+                        </div>
+                        <div>
+                          <label className="block text-rose-200 font-bold mb-1">
+                            ملف / رابط الدخولية (SVGA / MP4 / VAP / APNG / GIF):
                           </label>
+                          <div className="flex items-center gap-2">
+                            <input
+                              type="text"
+                              dir="ltr"
+                              value={activeVip.entranceVideoUrl || ''}
+                              onChange={(e) =>
+                                updateVipDraftField(activeVip.level, {
+                                  entranceVideoUrl: e.target.value || undefined,
+                                })
+                              }
+                              placeholder="https://files.catbox.moe/....svga"
+                              className="flex-1 min-w-0 min-h-[40px] bg-slate-900 border border-white/12 rounded-xl px-3 text-rose-300 font-mono text-left"
+                            />
+                            <label className="min-h-[40px] px-3 rounded-xl bg-rose-500/25 hover:bg-rose-500/35 border border-rose-400/50 text-rose-100 font-bold flex items-center gap-1.5 cursor-pointer shrink-0">
+                              <Upload className="w-3.5 h-3.5" />
+                              <span>رفع دخولية</span>
+                              <input
+                                type="file"
+                                accept="image/*,video/*,.svga,application/x-svga"
+                                className="hidden"
+                                onChange={(e) =>
+                                  void handleVipMediaUpload(e, activeVip.level, 'entranceVideoUrl')
+                                }
+                              />
+                            </label>
+                          </div>
                         </div>
                       </div>
                     </div>
@@ -5261,29 +5349,35 @@ export const AdminDashboard: React.FC = () => {
                       {activeVip.coinCostMonthly.toLocaleString()} كوينز / شهرياً
                     </div>
 
-                    {/* Live Chat Bubble Preview */}
+                    {/* Live Chat Bubble Preview (Matches exact Voice Room rendering) */}
                     <div className="pt-2 border-t border-white/10 text-right space-y-1.5">
                       <div className="text-[10px] font-bold text-cyan-300">معاينة فقاعة الكتابة في الشات:</div>
-                      <div
-                        className="relative overflow-hidden rounded-2xl px-3.5 py-2 border border-amber-400/45 text-xs font-bold shadow-md"
-                        style={
-                          activeVip.bubbleUrl
-                            ? {
-                                backgroundImage: `linear-gradient(rgba(10,12,20,0.45), rgba(10,12,20,0.45)), url(${activeVip.bubbleUrl})`,
-                                backgroundSize: 'cover',
-                                backgroundPosition: 'center',
-                                color: activeVip.chatColor || '#fde68a',
-                              }
-                            : {
-                                background:
-                                  'linear-gradient(135deg, rgba(245,158,11,0.28), rgba(180,83,9,0.22))',
-                                color: activeVip.chatColor || '#fde68a',
-                              }
-                        }
-                      >
-                        <span className="text-amber-300 ml-1">VIP {activeVip.level}</span>
-                        <span>مرحباً بكم في غرفتي الصوتية ✨</span>
-                      </div>
+                      {activeVip.bubbleUrl ? (
+                        <div className="relative inline-flex items-center justify-center min-w-[160px] min-h-[42px] max-w-full rounded-2xl px-6 py-2.5 overflow-hidden shadow-md">
+                          <div className="pointer-events-none select-none absolute inset-0 z-0">
+                            <SmartMediaView
+                              mode="thumbnail"
+                              url={activeVip.bubbleUrl}
+                              alt="فقاعة كتابة VIP"
+                              className="w-full h-full object-fill"
+                              fallback={null}
+                            />
+                          </div>
+                          <span
+                            className="relative z-10 text-xs font-bold drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]"
+                            style={{ color: activeVip.chatColor || '#ffffff' }}
+                          >
+                            مرحباً بكم في غرفتي الصوتية ✨
+                          </span>
+                        </div>
+                      ) : (
+                        <div
+                          className="relative overflow-hidden rounded-2xl rounded-tr-sm px-4 py-2 border border-amber-400/55 text-xs font-bold shadow-md bg-gradient-to-l from-amber-500/35 via-orange-600/25 to-slate-900/80"
+                          style={{ color: activeVip.chatColor || '#fef3c7' }}
+                        >
+                          <span>مرحباً بكم في غرفتي الصوتية ✨</span>
+                        </div>
+                      )}
                     </div>
 
                     {activeVip.entranceVideoUrl && (
@@ -6157,6 +6251,85 @@ export const AdminDashboard: React.FC = () => {
                 }`}
               >
                 {pendingUserAction.type === 'delete' ? 'حذف نهائي' : 'تأكيد التصفير'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Global Reset Confirmation Modal (Works cleanly inside iframes & mobile without window.confirm) */}
+      {pendingResetAction && (
+        <div
+          className="fixed inset-0 z-[100] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setPendingResetAction(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-[#101524] border border-rose-500/35 p-5 shadow-2xl space-y-4 text-right"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center gap-2.5">
+              <div className="w-10 h-10 rounded-2xl bg-rose-500/20 border border-rose-400/40 text-rose-300 flex items-center justify-center shrink-0">
+                <Trash2 className="w-5 h-5" />
+              </div>
+              <h3 className="text-sm sm:text-base font-black text-rose-200">
+                {pendingResetAction === 'full'
+                  ? 'تأكيد التصفير الشامل لكل شيء في التطبيق'
+                  : pendingResetAction === 'charisma'
+                  ? 'تأكيد تصفير الكاريزما وترتيب المتصدرين'
+                  : pendingResetAction === 'messages'
+                  ? 'تأكيد حذف وتصفير جميع الرسائل'
+                  : 'تأكيد تصفير الكوينزات والألماس والأرصدة'}
+              </h3>
+            </div>
+
+            <p className="text-xs text-slate-300 leading-relaxed">
+              {pendingResetAction === 'full'
+                ? 'سيتم تصفير كل شيء فوراً على السيرفر ولجميع المستخدمين: الكاريزما ونقاط المايكات، المتصدرون والداعمون، جميع الرسائل والمحادثات، الكوينزات والألماس، الحقائب والمقتنيات، رتب الـ VIP والمستويات، السجلات المالية والمنشورات. (ستبقى الهدايا والمتجر وإعدادات الـ VIP والبنرات وحسابات المستخدمين كما هي).'
+                : pendingResetAction === 'charisma'
+                ? 'سيتم تصفير نقاط الكاريزما (القلوب) على جميع المايكات وأرباح الغرف وقوائم المتصدرين والداعمين والألماس فوراً لجميع المستخدمين.'
+                : pendingResetAction === 'messages'
+                ? 'سيتم مسح وتصفير جميع رسائل الغرف الصوتية والمحادثات الخاصة داخل التطبيق لجميع المستخدمين فوراً.'
+                : 'سيتم تصفير جميع الكوينزات والألماس وحقائب الهدايا والسجلات المالية لجميع الحسابات على السيرفر فوراً.'}
+            </p>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setPendingResetAction(null)}
+                className="flex-1 min-h-[42px] rounded-xl bg-white/8 hover:bg-white/12 text-slate-300 font-bold text-xs cursor-pointer"
+              >
+                إلغاء
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const action = pendingResetAction;
+                  setPendingResetAction(null);
+                  if (action === 'full') {
+                    adminResetEverything();
+                    showAdminNotice(
+                      'تم التصفير الشامل للكاريزما، المتصدرين، الرسائل، الكوينزات، الألماس وكل الإحصائيات بنجاح.'
+                    );
+                  } else if (action === 'charisma') {
+                    adminResetMonthlyCharisma();
+                    showAdminNotice('تم تصفير الكاريزما ونقاط المايكات وترتيب المتصدرين بنجاح.');
+                  } else if (action === 'messages') {
+                    adminClearAllMessages();
+                    showAdminNotice('تم حذف وتصفير جميع الرسائل والمحادثات بنجاح.');
+                  } else if (action === 'balances') {
+                    adminResetAllBalances();
+                    showAdminNotice('تم تصفير جميع الكوينزات والألماس والحقائب والسجل المالي بنجاح.');
+                  }
+                }}
+                className={`flex-1 min-h-[42px] rounded-xl font-black text-xs transition-colors cursor-pointer ${
+                  pendingResetAction === 'full' || pendingResetAction === 'messages'
+                    ? 'bg-rose-600 hover:bg-rose-500 text-white'
+                    : pendingResetAction === 'charisma'
+                    ? 'bg-amber-400 hover:bg-amber-300 text-slate-950'
+                    : 'bg-cyan-400 hover:bg-cyan-300 text-slate-950'
+                }`}
+              >
+                تأكيد التصفير الآن
               </button>
             </div>
           </div>

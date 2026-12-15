@@ -17,7 +17,7 @@ export const TopSupportersModal: React.FC<TopSupportersModalProps> = ({ onClose 
       .map((u) => {
         const supportScore = Math.max(
           0,
-          u.diamonds + u.coins + u.vipLevel * 25000 + u.level * 1200
+          (u.diamonds || 0) + (u.coins || 0)
         );
         return { user: u, supportScore };
       })

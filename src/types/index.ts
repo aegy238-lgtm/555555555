@@ -519,4 +519,11 @@ export interface SocialPost {
   createdAt: string;
 }
 
+export interface CustomEmojiItem {
+  id: string;
+  url: string;
+  name: string;
+  category?: string;
+}
+
 

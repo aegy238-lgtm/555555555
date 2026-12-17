@@ -2853,29 +2853,42 @@ export const VoiceRoomView: React.FC = () => {
               return (
                 <div
                   key={msg.id}
-                  className="w-fit max-w-[92%] rounded-2xl px-3 py-1.5 backdrop-blur-sm text-right text-xs leading-relaxed bg-black/40 border border-white/8"
+                  className={`w-fit max-w-[92%] rounded-2xl px-3.5 py-2 backdrop-blur-md text-right text-xs leading-relaxed ${
+                    senderVipLevel > 0
+                      ? 'border border-amber-400/50 bg-gradient-to-l from-amber-500/25 via-slate-900/90 to-slate-950 shadow-[0_4px_16px_rgba(245,158,11,0.25)]'
+                      : 'bg-black/40 border border-white/8'
+                  }`}
                 >
-                  <span className="text-[10px] font-mono tabular-nums text-sky-400 ml-1.5">
-                    Lv.{msg.level || 1}
-                  </span>
-                  {senderVipLevel > 0 && (
-                    <span className="px-1.5 py-0.5 rounded bg-amber-400/20 text-amber-300 text-[9.5px] font-black ml-1.5">
-                      VIP {senderVipLevel}
+                  <div className="flex items-center gap-1.5 mb-0.5">
+                    <span className="text-[10px] font-mono tabular-nums text-sky-400">
+                      Lv.{msg.level || 1}
                     </span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (senderUser) {
-                        setViewingProfileUser(senderUser);
-                        setActiveModal('profile');
-                      }
+                    {senderVipLevel > 0 && (
+                      <span className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[9.5px] font-black shadow">
+                        👑 VIP {senderVipLevel}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (senderUser) {
+                          setViewingProfileUser(senderUser);
+                          setActiveModal('profile');
+                        }
+                      }}
+                      className="font-bold text-amber-200 hover:text-amber-300"
+                    >
+                      {msg.senderName}
+                    </button>
+                  </div>
+                  <span
+                    className="font-bold break-words"
+                    style={{
+                      color: senderVipTier?.chatColor || (senderVipLevel > 0 ? '#fef3c7' : '#ffffff'),
                     }}
-                    className="font-semibold text-amber-200 hover:text-amber-300 underline-offset-2 hover:underline ml-1.5"
                   >
-                    {msg.senderName}:
-                  </button>
-                  <span className="text-white">{msg.text}</span>
+                    {msg.text}
+                  </span>
                 </div>
               );
             })}

@@ -144,6 +144,18 @@ export const ProfileScreen: React.FC = () => {
     showToast('تم حفظ تعديلات الملف الشخصي بنجاح ✨');
   };
 
+  const handleAvatarFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === 'string') {
+        setEditAvatar(reader.result);
+      }
+    };
+    reader.readAsDataURL(file);
+  };
+
   const avatarPresets = [
     currentUser.avatar,
     '/assets/games/lucky-77/avatar_player.png',
@@ -724,6 +736,17 @@ export const ProfileScreen: React.FC = () => {
                         />
                       </button>
                     ))}
+                  </div>
+                  <div className="pt-1">
+                    <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-300 text-xs font-black cursor-pointer transition">
+                      <span>📁 رفع صورة شخصية جديدة من جهازك</span>
+                      <input
+                        type="file"
+                        accept="image/*"
+                        className="hidden"
+                        onChange={handleAvatarFileUpload}
+                      />
+                    </label>
                   </div>
                 </div>
 

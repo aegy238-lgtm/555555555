@@ -67,11 +67,6 @@ export const BottomNavBar: React.FC = () => {
                 referrerPolicy="no-referrer"
                 className="w-[26px] h-[26px] object-contain select-none"
               />
-              {item.badge !== undefined && (
-                <span className="absolute -top-1 -left-2.5 min-w-[18px] h-[16px] px-1 rounded-full bg-[#ff3b4e] text-white font-mono tabular-nums font-bold text-[10px] flex items-center justify-center shadow ring-2 ring-[#131315]">
-                  {item.badge}
-                </span>
-              )}
             </div>
             <span
               className={`text-[11px] leading-tight whitespace-nowrap ${

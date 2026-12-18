@@ -11,6 +11,8 @@ import {
   updatePassword,
   signOut as firebaseSignOut,
   onAuthStateChanged,
+  setPersistence,
+  browserLocalPersistence,
   type User as FirebaseUser,
 } from 'firebase/auth';
 import {
@@ -66,6 +68,7 @@ function createFirestoreInstance(): Firestore {
 
 export const db: Firestore = createFirestoreInstance();
 export const auth = getAuth(app);
+void setPersistence(auth, browserLocalPersistence).catch(() => {});
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
 

@@ -26,6 +26,7 @@ import {
   HeroBannerItem,
   CpBond,
   CpCenterConfig,
+  RoomEmote,
 } from '../types';
 import { translations, Translations } from '../utils/i18n';
 import {
@@ -191,6 +192,7 @@ interface AppContextType {
   users: User[];
   rooms: VoiceRoom[];
   roomBackgrounds: RoomBackground[];
+  roomEmotes: RoomEmote[];
   activeRoom: VoiceRoom | null;
   activeRoomMessages: RoomChatMessage[];
   gifts: GiftItem[];
@@ -339,6 +341,8 @@ interface AppContextType {
   adminCloseRoom: (roomId: string) => void;
   adminCreateRoomBackground: (bg: { nameAr: string; imageUrl: string }) => RoomBackground;
   adminDeleteRoomBackground: (bgId: string) => void;
+  adminCreateRoomEmote: (emote: { nameAr: string; url: string; category?: string }) => RoomEmote;
+  adminDeleteRoomEmote: (emoteId: string) => void;
   adminCreateGift: (gift: GiftItem) => void;
   adminUpdateGift: (giftId: string, updates: Partial<GiftItem>) => void;
   adminDeleteGift: (giftId: string) => void;
@@ -367,6 +371,7 @@ interface AppContextType {
     worldCupConfig?: BettingGameConfig['worldCupConfig'];
     lucky77Config?: BettingGameConfig['lucky77Config'];
     rouletteConfig?: BettingGameConfig['rouletteConfig'];
+    dynastyConfig?: BettingGameConfig['dynastyConfig'];
   }) => BettingGameConfig;
   adminUpdateBettingGame: (gameId: string, updates: Partial<BettingGameConfig>) => void;
   adminDeleteBettingGame: (gameId: string) => void;
@@ -534,6 +539,10 @@ function sanitizeBagGiftsRecord(raw: Record<string, number>): Record<string, num
 
 const LOCAL_ACCOUNTS_KEY = 'auravoice_local_accounts_v1';
 const LOCAL_SESSION_KEY = 'auravoice_auth_session_v1';
+const LOCAL_ADMIN_SESSION_KEY = 'auravoice_admin_session_v1';
+const LOCAL_GUEST_SESSION_KEY = 'auravoice_guest_bypass_v1';
+const LOCAL_CURRENT_USER_KEY = 'auravoice_current_user_id_v1';
+const LOCAL_VIEW_KEY = 'auravoice_current_view_v1';
 
 interface StoredLocalAccount {
   uid: string;
@@ -542,6 +551,57 @@ interface StoredLocalAccount {
   salt: string;
   passwordHash: string;
   createdAt: string;
+}
+
+function readSavedAdminSession(): AdminEmailSession | null {
+  try {
+    const raw = localStorage.getItem(LOCAL_ADMIN_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<AdminEmailSession>;
+    if (
+      parsed &&
+      typeof parsed.token === 'string' &&
+      parsed.token.trim() &&
+      typeof parsed.email === 'string' &&
+      parsed.email.trim()
+    ) {
+      if (typeof parsed.expiresAt === 'number' && parsed.expiresAt > 0 && parsed.expiresAt < Date.now()) {
+        return null;
+      }
+      return {
+        token: parsed.token,
+        email: parsed.email,
+        displayName: typeof parsed.displayName === 'string' ? parsed.displayName : 'مدير التطبيق',
+        expiresAt:
+          typeof parsed.expiresAt === 'number' && parsed.expiresAt > Date.now()
+            ? parsed.expiresAt
+            : Date.now() + 365 * 24 * 60 * 60 * 1000,
+      };
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+function writeSavedAdminSession(session: AdminEmailSession | null): void {
+  try {
+    if (session) {
+      localStorage.setItem(LOCAL_ADMIN_SESSION_KEY, JSON.stringify(session));
+    } else {
+      localStorage.removeItem(LOCAL_ADMIN_SESSION_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+function readSavedGuestBypass(): boolean {
+  try {
+    return localStorage.getItem(LOCAL_GUEST_SESSION_KEY) === '1';
+  } catch {
+    return false;
+  }
 }
 
 async function hashLocalPassword(password: string, salt: string): Promise<string> {
@@ -655,7 +715,17 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [lang, setLangState] = useState<Language>('ar');
-  const [currentView, setCurrentViewRaw] = useState<'user_app' | 'agent_portal' | 'admin_dashboard'>('user_app');
+  const [currentView, setCurrentViewRaw] = useState<'user_app' | 'agent_portal' | 'admin_dashboard'>(() => {
+    try {
+      const savedView = localStorage.getItem(LOCAL_VIEW_KEY);
+      if (savedView === 'user_app' || savedView === 'agent_portal' || savedView === 'admin_dashboard') {
+        return savedView;
+      }
+    } catch {
+      // ignore
+    }
+    return 'user_app';
+  });
   const [activeTab, setActiveTab] = useState<ActiveScreenTab>('room');
   
   // State loaded from localStorage or clean initial defaults
@@ -674,9 +744,39 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return INITIAL_USERS.map((u) => stripLegacyMockCosmetics(u));
   });
 
-  const [currentUserId, setCurrentUserId] = useState<string>('user_current');
+  const [currentUserId, setCurrentUserId] = useState<string>(() => {
+    try {
+      const savedSession = readSavedAuthSession();
+      if (savedSession?.uid) return savedSession.uid;
+      const savedAdmin = readSavedAdminSession();
+      if (savedAdmin) return 'admin_email_owner';
+      const savedUid = localStorage.getItem(LOCAL_CURRENT_USER_KEY);
+      if (savedUid && savedUid.trim()) return savedUid.trim();
+    } catch {
+      // ignore
+    }
+    return 'user_current';
+  });
   const currentUserIdRef = React.useRef<string>(currentUserId);
   currentUserIdRef.current = currentUserId;
+
+  useEffect(() => {
+    try {
+      if (currentUserId && currentUserId !== 'guest_fallback') {
+        localStorage.setItem(LOCAL_CURRENT_USER_KEY, currentUserId);
+      }
+    } catch {
+      // ignore
+    }
+  }, [currentUserId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LOCAL_VIEW_KEY, currentView);
+    } catch {
+      // ignore
+    }
+  }, [currentView]);
 
   const closedRoomIdsRef = React.useRef<Set<string>>(
     (() => {
@@ -764,6 +864,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore
     }
     return SNAPSHOT_ROOM_BACKGROUNDS;
+  });
+
+  const [roomEmotes, setRoomEmotes] = useState<RoomEmote[]>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_room_emotes_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
   });
 
   const [gifts, setGifts] = useState<GiftItem[]>(() => {
@@ -1252,6 +1365,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: '2026-01-01',
       updatedAt: '2026-01-01T00:00:00.000Z',
     },
+    {
+      id: 'game_dynasty_clash',
+      nameAr: 'صراع الممالك',
+      nameEn: 'Dynasty Clash',
+      coverUrl: '/assets/games/dynasty-clash/commander_cao_cao_1797602665313.jpg',
+      winRatePercent: 35,
+      enabled: true,
+      engine: 'dynasty_clash',
+      dynastyConfig: {
+        roundDurationSec: 20,
+        maxBetSlots: 2,
+        multiplier: 2.9,
+        minBet: 100,
+        maxBet: 500000,
+        distributionMode: 'direct_global',
+        commanderRates: {
+          cao_cao: 12,
+          liu_bei: 12,
+          sun_quan: 11,
+        },
+      },
+      createdAt: '2026-01-01',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    },
   ];
 
   const deletedGameIdsRef = React.useRef<Set<string>>(
@@ -1273,6 +1410,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (engine === 'world_cup_arena' || id === 'game_world_cup_arena') return 'world_cup_arena';
     if (engine === 'lucky_fruit_wheel_77' || id === 'game_lucky_fruit_wheel_77') return 'lucky_fruit_wheel_77';
     if (engine === 'royal_roulette' || id === 'game_royal_roulette') return 'royal_roulette';
+    if (engine === 'dynasty_clash' || id === 'game_dynasty_clash') return 'dynasty_clash';
     return 'fruit_wheel_77';
   };
 
@@ -1474,12 +1612,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [authReady, setAuthReady] = useState<boolean>(true);
   const [authLoading, setAuthLoading] = useState<boolean>(false);
   const [authError, setAuthError] = useState<string | null>(null);
-  const [guestAccessBypass, setGuestAccessBypass] = useState<boolean>(false);
+  const [guestAccessBypass, setGuestAccessBypass] = useState<boolean>(() => readSavedGuestBypass());
   const [cloudMessage, setCloudMessage] = useState<string | null>(null);
 
-  // Server-verified Admin Email+Password session held strictly in React memory (never persisted to storage)
-  const [adminSession, setAdminSession] = useState<AdminEmailSession | null>(null);
-  const adminSessionRef = React.useRef<AdminEmailSession | null>(null);
+  // Persistent Admin Email+Password session restored across reloads until explicit sign-out
+  const [adminSession, setAdminSession] = useState<AdminEmailSession | null>(() => readSavedAdminSession());
+  const adminSessionRef = React.useRef<AdminEmailSession | null>(adminSession);
   adminSessionRef.current = adminSession;
   const [adminAuthStatus, setAdminAuthStatus] = useState<AdminAuthStatus | null>(null);
   const activeRoomIdRef = React.useRef<string | null>(activeRoomId);
@@ -1521,9 +1659,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const restoreServerAdminSession = React.useCallback(async () => {
     try {
+      const savedAdmin = readSavedAdminSession();
+      const headers: Record<string, string> = {};
+      if (savedAdmin?.token) {
+        headers.Authorization = `Bearer ${savedAdmin.token}`;
+      }
       const res = await fetch('/api/admin/auth/me', {
         cache: 'no-store',
         credentials: 'include',
+        headers,
       });
       if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return;
       const data = (await res.json()) as {
@@ -1538,10 +1682,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           token: data.token,
           email: data.email,
           displayName: data.displayName || 'مدير التطبيق',
-          expiresAt: data.expiresAt || Date.now() + 86400000,
+          expiresAt: data.expiresAt || Date.now() + 365 * 24 * 60 * 60 * 1000,
         };
         adminSessionRef.current = restored;
+        writeSavedAdminSession(restored);
         setAdminSession(restored);
+        try {
+          localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
+        } catch {
+          // ignore
+        }
         setGuestAccessBypass(false);
         setUsers((prev) => {
           const adminUserId = 'admin_email_owner';
@@ -1618,9 +1768,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           token: data.token,
           email: data.email,
           displayName: data.displayName || 'مدير التطبيق',
-          expiresAt: data.expiresAt || Date.now() + 86400000,
+          expiresAt: data.expiresAt || Date.now() + 365 * 24 * 60 * 60 * 1000,
         };
         adminSessionRef.current = sessionObj;
+        writeSavedAdminSession(sessionObj);
         setAdminSession(sessionObj);
       }
     } catch {
@@ -1810,8 +1961,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem('auravoice_store_items_v1', JSON.stringify(storeItems));
   }, [storeItems]);
   useEffect(() => {
-    localStorage.setItem('auravoice_room_backgrounds_v1', JSON.stringify(roomBackgrounds));
+    try {
+      localStorage.setItem('auravoice_room_backgrounds_v1', JSON.stringify(roomBackgrounds));
+    } catch {
+      // ignore
+    }
   }, [roomBackgrounds]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_room_emotes_v1', JSON.stringify(roomEmotes));
+    } catch {
+      // ignore
+    }
+  }, [roomEmotes]);
   useEffect(() => {
     try {
       localStorage.setItem('auravoice_betting_games_v1', JSON.stringify(bettingGames));
@@ -1839,11 +2001,32 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const saved = readSavedAuthSession();
     if (saved) {
       setAuthUser(saved);
-      const matched = users.find((u) => u.id === saved.uid);
-      if (matched) {
-        setCurrentUserId(matched.id);
-      }
+      setUsers((prev) => {
+        if (prev.some((u) => u.id === saved.uid)) {
+          return prev.map((u) => (u.id === saved.uid ? { ...u, online: true } : u));
+        }
+        const restoredProfile = buildAuthenticatedVoiceUser({
+          uid: saved.uid,
+          displayName: saved.displayName || 'مستخدم صوتي',
+          country: 'مصر',
+          countryFlag: '🇪🇬',
+          age: 24,
+          gender: 'male',
+        });
+        return [restoredProfile, ...prev];
+      });
+      setCurrentUserId(saved.uid);
       setGuestAccessBypass(false);
+    }
+
+    const savedAdmin = readSavedAdminSession();
+    if (savedAdmin) {
+      setAdminSession(savedAdmin);
+      adminSessionRef.current = savedAdmin;
+      setGuestAccessBypass(false);
+      if (!saved) {
+        setCurrentUserId((prevId) => (prevId && prevId !== 'guest_fallback' ? prevId : 'admin_email_owner'));
+      }
     }
 
     const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
@@ -1859,6 +2042,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAuthUser(sessionObj);
         try {
           localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionObj));
+          localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
         } catch {
           // ignore
         }
@@ -1908,17 +2092,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     gifts: GiftItem[];
     storeItems: StoreItem[];
     roomBackgrounds: RoomBackground[];
+    roomEmotes: RoomEmote[];
     deletedGiftIds: string[];
     deletedStoreIds: string[];
     deletedBackgroundIds: string[];
+    deletedEmoteIds: string[];
   }>({
     loaded: false,
     gifts: [],
     storeItems: [],
     roomBackgrounds: [],
+    roomEmotes: [],
     deletedGiftIds: [],
     deletedStoreIds: [],
     deletedBackgroundIds: [],
+    deletedEmoteIds: [],
   });
 
   const firestoreCatalogRef = React.useRef<{
@@ -2001,6 +2189,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (mergedBgs.length > 0 || hasServer) {
         setRoomBackgrounds(mergedBgs);
       }
+    }
+
+    if (hasServer) {
+      const deletedEmoteSet = new Set(serverCatalogRef.current.deletedEmoteIds);
+      const byId = new Map<string, RoomEmote>();
+      serverCatalogRef.current.roomEmotes.forEach((em) => {
+        if (!em?.id || deletedEmoteSet.has(em.id)) return;
+        const prev = byId.get(em.id);
+        if (!prev || (em.updatedAt || '') >= (prev.updatedAt || '')) {
+          byId.set(em.id, em);
+        }
+      });
+      setRoomEmotes(
+        Array.from(byId.values()).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
+      );
     }
   }, []);
 
@@ -2321,9 +2524,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       gifts?: GiftItem[];
       storeItems?: StoreItem[];
       roomBackgrounds?: RoomBackground[];
+      roomEmotes?: RoomEmote[];
       deletedGiftIds?: string[];
       deletedStoreIds?: string[];
       deletedBackgroundIds?: string[];
+      deletedEmoteIds?: string[];
     }) => {
       if (!payload || typeof payload !== 'object') return;
       if (typeof payload.version === 'number') {
@@ -2336,6 +2541,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ? sanitizeRealStoreItems(payload.storeItems)
           : [],
         roomBackgrounds: Array.isArray(payload.roomBackgrounds) ? payload.roomBackgrounds : [],
+        roomEmotes: Array.isArray(payload.roomEmotes) ? payload.roomEmotes : [],
         deletedGiftIds: Array.isArray(payload.deletedGiftIds)
           ? payload.deletedGiftIds.map(String)
           : serverCatalogRef.current.deletedGiftIds,
@@ -2345,6 +2551,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         deletedBackgroundIds: Array.isArray(payload.deletedBackgroundIds)
           ? payload.deletedBackgroundIds.map(String)
           : serverCatalogRef.current.deletedBackgroundIds,
+        deletedEmoteIds: Array.isArray(payload.deletedEmoteIds)
+          ? payload.deletedEmoteIds.map(String)
+          : serverCatalogRef.current.deletedEmoteIds,
       };
       applyMergedCatalog();
     },
@@ -3312,9 +3521,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           gifts?: GiftItem[];
           storeItems?: StoreItem[];
           roomBackgrounds?: RoomBackground[];
+          roomEmotes?: RoomEmote[];
           deletedGiftIds?: string[];
           deletedStoreIds?: string[];
           deletedBackgroundIds?: string[];
+          deletedEmoteIds?: string[];
         };
         const isServerlessSnapshot =
           data?.mode === 'serverless_cloud' ||
@@ -3581,11 +3792,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const enterAsGuestDemo = () => {
     setAuthError(null);
+    try {
+      localStorage.setItem(LOCAL_GUEST_SESSION_KEY, '1');
+    } catch {
+      // ignore
+    }
     setGuestAccessBypass(true);
   };
 
   const returnToAuthScreen = () => {
     setAuthError(null);
+    try {
+      localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
+    } catch {
+      // ignore
+    }
     setGuestAccessBypass(false);
     setActiveRoomId(null);
     setCurrentView('user_app');
@@ -3827,6 +4048,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       upsertUserIntoState(profile);
       setCurrentUserId(profile.id);
       void saveUserToFirestore(profile);
+      const googleSessionUser: LocalAuthUser = {
+        uid: fbUser.uid,
+        email: fbUser.email || `${fbUser.uid}@firebase.user`,
+        displayName: profile.displayName,
+      };
+      setAuthUser(googleSessionUser);
+      try {
+        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(googleSessionUser));
+        localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
+      } catch {
+        // ignore
+      }
       setGuestAccessBypass(false);
       if (cleanEmail && ADMIN_EMAILS.has(cleanEmail)) {
         void exchangeFirebaseForServerAdminSession();
@@ -3852,6 +4085,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const activateAdminEmailSession = (session: AdminEmailSession) => {
+    writeSavedAdminSession(session);
     setAdminSession(session);
     const adminUserId = 'admin_email_owner';
     const existingAdmin = users.find((u) => u.id === adminUserId);
@@ -3874,6 +4108,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
     upsertUserIntoState(adminUserProfile);
     setCurrentUserId(adminUserProfile.id);
+    const adminAuthUser: LocalAuthUser = {
+      uid: adminUserId,
+      email: session.email,
+      displayName: adminUserProfile.displayName,
+    };
+    setAuthUser(adminAuthUser);
+    try {
+      localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(adminAuthUser));
+      localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
+    } catch {
+      // ignore
+    }
     setGuestAccessBypass(false);
     setCurrentViewRaw('admin_dashboard');
     setCloudMessage(`مرحباً ${session.displayName}! تم فتح لوحة تحكم المدير بنجاح.`);
@@ -4080,9 +4326,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         token: data.token,
         email: data.email,
         displayName: data.displayName || 'مدير التطبيق',
-        expiresAt: data.expiresAt || Date.now() + 86400000,
+        expiresAt: data.expiresAt || Date.now() + 365 * 24 * 60 * 60 * 1000,
       };
       adminSessionRef.current = nextSession;
+      writeSavedAdminSession(nextSession);
       setAdminSession(nextSession);
       setAdminAuthStatus({
         configured: true,
@@ -4179,6 +4426,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     try {
       localStorage.removeItem(LOCAL_SESSION_KEY);
+      localStorage.removeItem(LOCAL_ADMIN_SESSION_KEY);
+      localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
+      localStorage.removeItem(LOCAL_CURRENT_USER_KEY);
+      localStorage.removeItem(LOCAL_VIEW_KEY);
     } catch {
       // ignore
     }
@@ -5406,18 +5657,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Trigger Flying Gift Banner Animation immediately
     triggerFlyingGift(gift, count, targets.map((t) => t.name).join(', '));
 
-    // Automatically establish / upgrade official CP Bond when designated CP gift is thrown
-    if (giftIsCpTrigger && resolvedTargets.length > 0) {
-      const primaryTarget = resolvedTargets[0];
-      if (primaryTarget && primaryTarget.id && primaryTarget.id !== currentUser.id) {
-        upsertCpBond({
-          partnerId: primaryTarget.id,
-          partnerName: primaryTarget.name,
-          partnerAvatar: primaryTarget.avatar,
-          gift,
-          addPoints: Math.max(1, gift.coinPrice * count),
-          roomTitle: activeRoom.title,
-        });
+    // Update CP Bond support ranking points whenever designated CP gift OR any gift to an active CP partner is thrown
+    if (resolvedTargets.length > 0) {
+      for (const target of resolvedTargets) {
+        if (!target || !target.id || target.id === currentUser.id) continue;
+        const alreadyCpPartner = cpBonds.some(
+          (b) =>
+            (b.user1Id === currentUser.id && b.user2Id === target.id) ||
+            (b.user2Id === currentUser.id && b.user1Id === target.id)
+        );
+        if (giftIsCpTrigger || alreadyCpPartner) {
+          upsertCpBond({
+            partnerId: target.id,
+            partnerName: target.name,
+            partnerAvatar: target.avatar,
+            gift,
+            addPoints: Math.max(1, gift.coinPrice * count),
+            roomTitle: activeRoom.title,
+          });
+        }
       }
     }
 
@@ -6850,14 +7108,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     [getAdminAuthHeaders]
   );
 
-  // When Admin logs in, push any existing local real gifts/storeItems/backgrounds once to Server Catalog
+  // When Admin logs in, push any existing local real gifts/storeItems/backgrounds/emotes once to Server Catalog
   const hasSyncedLocalCatalogToServerRef = React.useRef<boolean>(false);
   useEffect(() => {
     if (!isAdminAccount || hasSyncedLocalCatalogToServerRef.current) return;
     const realLocalGifts = sanitizeRealGifts(gifts);
     const realLocalStore = sanitizeRealStoreItems(storeItems);
     const realLocalBgs = roomBackgrounds;
-    if (realLocalGifts.length === 0 && realLocalStore.length === 0 && realLocalBgs.length === 0) {
+    const realLocalEmotes = roomEmotes;
+    if (
+      realLocalGifts.length === 0 &&
+      realLocalStore.length === 0 &&
+      realLocalBgs.length === 0 &&
+      realLocalEmotes.length === 0
+    ) {
       return;
     }
     hasSyncedLocalCatalogToServerRef.current = true;
@@ -6865,12 +7129,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       gifts: realLocalGifts,
       storeItems: realLocalStore,
       roomBackgrounds: realLocalBgs,
+      roomEmotes: realLocalEmotes,
     }).then((result) => {
       if (result.ok && result.data) {
         handleServerCatalogPayload(result.data as Parameters<typeof handleServerCatalogPayload>[0]);
       }
     });
-  }, [isAdminAccount, gifts, storeItems, roomBackgrounds, sendAdminCatalogMutation, handleServerCatalogPayload]);
+  }, [isAdminAccount, gifts, storeItems, roomBackgrounds, roomEmotes, sendAdminCatalogMutation, handleServerCatalogPayload]);
 
   const adminCreateRoomBackground = (bg: { nameAr: string; imageUrl: string }): RoomBackground => {
     const nowIso = new Date().toISOString();
@@ -6911,6 +7176,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       `/api/admin/catalog/backgrounds/${encodeURIComponent(bgId)}`,
       'DELETE'
     );
+  };
+
+  const adminCreateRoomEmote = (emote: {
+    nameAr: string;
+    url: string;
+    category?: string;
+  }): RoomEmote => {
+    const nowIso = new Date().toISOString();
+    const newEmote: RoomEmote = {
+      id: `emote_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      nameAr: emote.nameAr.trim() || 'إيموشن متحرك',
+      url: emote.url.trim(),
+      category: emote.category?.trim() || 'متحرك',
+      createdAt: nowIso.slice(0, 10),
+      updatedAt: nowIso,
+    };
+    serverCatalogRef.current = {
+      ...serverCatalogRef.current,
+      deletedEmoteIds: serverCatalogRef.current.deletedEmoteIds.filter((id) => id !== newEmote.id),
+      roomEmotes: [newEmote, ...serverCatalogRef.current.roomEmotes.filter((e) => e.id !== newEmote.id)],
+    };
+    setRoomEmotes((prev) => [newEmote, ...prev.filter((e) => e.id !== newEmote.id)]);
+    void sendAdminCatalogMutation('/api/admin/catalog/emotes', 'POST', newEmote);
+    return newEmote;
+  };
+
+  const adminDeleteRoomEmote = (emoteId: string) => {
+    serverCatalogRef.current = {
+      ...serverCatalogRef.current,
+      deletedEmoteIds: Array.from(new Set([emoteId, ...serverCatalogRef.current.deletedEmoteIds])),
+      roomEmotes: serverCatalogRef.current.roomEmotes.filter((e) => e.id !== emoteId),
+    };
+    setRoomEmotes((prev) => prev.filter((e) => e.id !== emoteId));
+    void sendAdminCatalogMutation(`/api/admin/catalog/emotes/${encodeURIComponent(emoteId)}`, 'DELETE');
   };
 
   const adminCreateGift = (gift: GiftItem) => {
@@ -7403,6 +7702,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     worldCupConfig?: BettingGameConfig['worldCupConfig'];
     lucky77Config?: BettingGameConfig['lucky77Config'];
     rouletteConfig?: BettingGameConfig['rouletteConfig'];
+    dynastyConfig?: BettingGameConfig['dynastyConfig'];
   }): BettingGameConfig => {
     const nowIso = new Date().toISOString();
     const chosenEngine: BettingGameEngine = normalizeBettingEngine(gameData.engine);
@@ -7414,6 +7714,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       world_cup_arena: { ar: 'بطولة كأس العالم', en: 'World Cup Arena' },
       lucky_fruit_wheel_77: { ar: 'عجلة الحظ 77 الملكية', en: 'Lucky Fruit Wheel 77' },
       royal_roulette: { ar: 'الروليت الملكي', en: 'Royal Roulette' },
+      dynasty_clash: { ar: 'صراع الممالك', en: 'Dynasty Clash' },
     };
     const defaultMeta = defaultMetaByEngine[chosenEngine];
     const newGame: BettingGameConfig = {
@@ -7494,6 +7795,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               zeroMultiplier: 36,
               dozenMultiplier: 3,
               evenMoneyMultiplier: 2,
+            },
+          }
+        : {}),
+      ...(chosenEngine === 'dynasty_clash'
+        ? {
+            dynastyConfig: gameData.dynastyConfig || {
+              roundDurationSec: 20,
+              maxBetSlots: 2,
+              multiplier: 2.9,
+              minBet: 100,
+              maxBet: 500000,
+              distributionMode: 'direct_global',
+              commanderRates: {
+                cao_cao: 12,
+                liu_bei: 12,
+                sun_quan: 11,
+              },
             },
           }
         : {}),
@@ -7725,6 +8043,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         users,
         rooms,
         roomBackgrounds,
+        roomEmotes,
         activeRoom,
         activeRoomMessages,
         gifts,
@@ -7816,6 +8135,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminCloseRoom,
         adminCreateRoomBackground,
         adminDeleteRoomBackground,
+        adminCreateRoomEmote,
+        adminDeleteRoomEmote,
         adminCreateGift,
         adminUpdateGift,
         adminDeleteGift,

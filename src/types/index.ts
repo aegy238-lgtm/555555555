@@ -358,6 +358,20 @@ export interface RoyalRouletteAdminSettings {
   evenMoneyMultiplier?: number; // default 2
 }
 
+export interface DynastyClashAdminSettings {
+  roundDurationSec?: number; // 10..45s (default 20)
+  maxBetSlots?: number; // 1 or 2 (default 2)
+  multiplier?: number; // default 2.9
+  minBet?: number; // default 100
+  maxBet?: number; // default 500000
+  distributionMode?: 'direct_global' | 'split_three';
+  commanderRates?: {
+    cao_cao: number;
+    liu_bei: number;
+    sun_quan: number;
+  };
+}
+
 export type BettingGameEngine =
   | 'fruit_wheel_77'
   | 'fish_hunter'
@@ -365,7 +379,8 @@ export type BettingGameEngine =
   | 'fruit_jackpot_arcade'
   | 'world_cup_arena'
   | 'lucky_fruit_wheel_77'
-  | 'royal_roulette';
+  | 'royal_roulette'
+  | 'dynasty_clash';
 
 export interface BettingGameConfig {
   id: string;
@@ -380,6 +395,7 @@ export interface BettingGameConfig {
   worldCupConfig?: WorldCupAdminSettings;
   lucky77Config?: Lucky77AdminSettings;
   rouletteConfig?: RoyalRouletteAdminSettings;
+  dynastyConfig?: DynastyClashAdminSettings;
   createdAt?: string;
   updatedAt?: string;
 }
@@ -489,6 +505,8 @@ export interface RoomLiveEvent {
   // seat_emoji fields
   seatIndex?: number;
   emoji?: string;
+  emoteUrl?: string;
+  emoteName?: string;
   // chat_message fields
   text?: string;
   isSystem?: boolean;
@@ -553,5 +571,11 @@ export interface CustomEmojiItem {
   category?: string;
 }
 
-
-
+export interface RoomEmote {
+  id: string;
+  nameAr: string;
+  url: string;
+  category?: string;
+  createdAt?: string;
+  updatedAt?: string;
+}

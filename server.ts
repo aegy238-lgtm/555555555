@@ -85,7 +85,7 @@ function writeJsonAtomic(filePath: string, data: unknown, mode = 0o600): void {
 // =============================================================================
 // SERVER-SIDE ADMIN EMAIL + PASSWORD AUTH (scrypt + HMAC-SHA256 Bearer Tokens)
 // =============================================================================
-const ADMIN_SESSION_TTL_MS = 24 * 60 * 60 * 1000;
+const ADMIN_SESSION_TTL_MS = 365 * 24 * 60 * 60 * 1000;
 
 interface ClaimedAdminCredential {
   email: string;
@@ -316,9 +316,11 @@ interface ServerCatalogState {
   gifts: Record<string, unknown>[];
   storeItems: Record<string, unknown>[];
   roomBackgrounds: Record<string, unknown>[];
+  roomEmotes: Record<string, unknown>[];
   deletedGiftIds: string[];
   deletedStoreIds: string[];
   deletedBackgroundIds: string[];
+  deletedEmoteIds: string[];
 }
 
 interface ServerDashboardCommand {
@@ -591,6 +593,23 @@ function sanitizeCatalogBackground(raw: unknown): Record<string, unknown> | null
   };
 }
 
+function sanitizeCatalogEmote(raw: unknown): Record<string, unknown> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const em = raw as Record<string, unknown>;
+  const id = sanitizeShortString(em.id, 96).replace(/[^a-zA-Z0-9_-]/g, "_");
+  const url = sanitizeCatalogMediaUrl(em.url ?? em.imageUrl);
+  if (!id || !url) return null;
+  return {
+    id,
+    nameAr: sanitizeShortString(em.nameAr ?? em.name, 80) || "إيموشن متحرك",
+    url,
+    category: sanitizeShortString(em.category, 32) || "متحرك",
+    createdAt: sanitizeShortString(em.createdAt, 32) || new Date().toISOString().slice(0, 10),
+    updatedAt:
+      typeof em.updatedAt === "string" && em.updatedAt ? em.updatedAt : new Date().toISOString(),
+  };
+}
+
 function parseCatalogFileContent(rawContent: string): Partial<ServerCatalogState> | null {
   try {
     const parsed = JSON.parse(rawContent) as Partial<ServerCatalogState>;
@@ -631,10 +650,14 @@ function loadServerCatalog(): ServerCatalogState {
   const deletedBackgroundIds = Array.isArray(base.deletedBackgroundIds)
     ? base.deletedBackgroundIds.map((id) => String(id)).slice(0, 500)
     : [];
+  const deletedEmoteIds = Array.isArray(base.deletedEmoteIds)
+    ? base.deletedEmoteIds.map((id) => String(id)).slice(0, 500)
+    : [];
 
   const deletedGiftSet = new Set(deletedGiftIds);
   const deletedStoreSet = new Set(deletedStoreIds);
   const deletedBgSet = new Set(deletedBackgroundIds);
+  const deletedEmoteSet = new Set(deletedEmoteIds);
 
   const mergeLists = (
     firstRaw: unknown[] | undefined,
@@ -675,6 +698,12 @@ function loadServerCatalog(): ServerCatalogState {
     sanitizeCatalogBackground,
     deletedBgSet
   );
+  const roomEmotes = mergeLists(
+    Array.isArray(primaryParsed?.roomEmotes) ? primaryParsed.roomEmotes : [],
+    Array.isArray(snapshotParsed?.roomEmotes) ? snapshotParsed.roomEmotes : [],
+    sanitizeCatalogEmote,
+    deletedEmoteSet
+  );
 
   return {
     version: typeof base.version === "number" ? base.version : 1,
@@ -682,9 +711,11 @@ function loadServerCatalog(): ServerCatalogState {
     gifts,
     storeItems,
     roomBackgrounds,
+    roomEmotes,
     deletedGiftIds,
     deletedStoreIds,
     deletedBackgroundIds,
+    deletedEmoteIds,
   };
 }
 
@@ -2224,6 +2255,42 @@ async function startServer() {
     res.json({ ok: true, deletedId: bgId, version: serverCatalog.version });
   });
 
+  app.post("/api/admin/catalog/emotes", async (req, res) => {
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
+    if (!authCheck.ok) {
+      res.status(403).json({ error: authCheck.error || "غير مصرح" });
+      return;
+    }
+    const clean = sanitizeCatalogEmote(req.body);
+    if (!clean) {
+      res.status(400).json({ error: "رابط أو بيانات الإيموشن غير صالحة." });
+      return;
+    }
+    const emoteId = String(clean.id);
+    serverCatalog.deletedEmoteIds = serverCatalog.deletedEmoteIds.filter((id) => id !== emoteId);
+    serverCatalog.roomEmotes = [
+      clean,
+      ...serverCatalog.roomEmotes.filter((e) => String(e.id) !== emoteId),
+    ];
+    persistAndBroadcastCatalog();
+    res.status(201).json({ ok: true, emote: clean, version: serverCatalog.version });
+  });
+
+  app.delete("/api/admin/catalog/emotes/:id", async (req, res) => {
+    const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
+    if (!authCheck.ok) {
+      res.status(403).json({ error: authCheck.error || "غير مصرح" });
+      return;
+    }
+    const emoteId = sanitizeShortString(req.params.id, 96).replace(/[^a-zA-Z0-9_-]/g, "_");
+    serverCatalog.roomEmotes = serverCatalog.roomEmotes.filter((e) => String(e.id) !== emoteId);
+    if (emoteId && !serverCatalog.deletedEmoteIds.includes(emoteId)) {
+      serverCatalog.deletedEmoteIds = [emoteId, ...serverCatalog.deletedEmoteIds].slice(0, 500);
+    }
+    persistAndBroadcastCatalog();
+    res.json({ ok: true, deletedId: emoteId, version: serverCatalog.version });
+  });
+
   app.post("/api/admin/catalog/sync", async (req, res) => {
     const authCheck = await verifyAdminAuthToken(req.headers.authorization, req);
     if (!authCheck.ok) {
@@ -2234,6 +2301,7 @@ async function startServer() {
       gifts?: unknown[];
       storeItems?: unknown[];
       roomBackgrounds?: unknown[];
+      roomEmotes?: unknown[];
     };
     let changed = false;
 
@@ -2276,6 +2344,21 @@ async function startServer() {
           const cid = String(clean.id);
           if (!deletedSet.has(cid) && !existingIds.has(cid)) {
             serverCatalog.roomBackgrounds.push(clean);
+            existingIds.add(cid);
+            changed = true;
+          }
+        }
+      }
+    }
+    if (Array.isArray(body.roomEmotes)) {
+      const deletedSet = new Set(serverCatalog.deletedEmoteIds);
+      const existingIds = new Set(serverCatalog.roomEmotes.map((e) => String(e.id)));
+      for (const raw of body.roomEmotes) {
+        const clean = sanitizeCatalogEmote(raw);
+        if (clean) {
+          const cid = String(clean.id);
+          if (!deletedSet.has(cid) && !existingIds.has(cid)) {
+            serverCatalog.roomEmotes.push(clean);
             existingIds.add(cid);
             changed = true;
           }
@@ -3249,8 +3332,8 @@ async function startServer() {
   // Upload, Validate & Persist Compressed User Avatar on Server Disk
   app.post("/api/user/avatar", (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
-    const rawUserId = sanitizeShortString(body.userId, 128);
-    if (!rawUserId || !/^[a-zA-Z0-9_-]{1,128}$/.test(rawUserId)) {
+    const rawUserId = sanitizeShortString(body.userId, 128) || "guest_avatar_user";
+    if (!/^[a-zA-Z0-9_.:@-]{1,128}$/.test(rawUserId)) {
       res.status(400).json({ error: "معرف المستخدم غير صالح." });
       return;
     }
@@ -3259,9 +3342,10 @@ async function startServer() {
       return;
     }
 
-    const imageDataUrl = typeof body.imageDataUrl === "string" ? body.imageDataUrl.trim() : "";
+    const imageDataUrl =
+      typeof body.imageDataUrl === "string" ? body.imageDataUrl.trim().replace(/\s+/g, "") : "";
     const match = imageDataUrl.match(
-      /^data:image\/(webp|jpeg|jpg|png|gif);base64,([A-Za-z0-9+/=]+)$/i
+      /^data:image\/(webp|jpeg|jpg|png|gif)(?:;charset=[^;]+)?;base64,([A-Za-z0-9+/=]+)$/i
     );
     if (!match) {
       res.status(400).json({ error: "صيغة الصورة غير صالحة أو غير مدعومة." });
@@ -3278,40 +3362,56 @@ async function startServer() {
       return;
     }
 
-    if (imgBuffer.length === 0 || imgBuffer.length > 350 * 1024) {
+    if (imgBuffer.length === 0 || imgBuffer.length > 512 * 1024) {
       res.status(413).json({
-        error: "حجم الصورة بعد الضغط ما زال أكبر من الحد المسموح (350KB).",
+        error: "حجم الصورة بعد الضغط ما زال أكبر من الحد المسموح (512KB).",
       });
       return;
     }
 
     try {
       ensureServerDataDir();
-      const safeUserKey = rawUserId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+      const safeUserKey = rawUserId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "user";
       const hash8 = crypto.createHash("sha256").update(imgBuffer).digest("hex").slice(0, 8);
       const filename = `avatar_${safeUserKey}_${Date.now()}_${hash8}.${ext}`;
-      const targetPath = path.join(AVATARS_DIR, filename);
 
-      // Clean up older avatar files for the same user so disk stays compact
-      try {
-        const existingFiles = fs.readdirSync(AVATARS_DIR);
-        const prefix = `avatar_${safeUserKey}_`;
-        for (const f of existingFiles) {
-          if (f.startsWith(prefix) && f !== filename) {
-            try {
-              fs.unlinkSync(path.join(AVATARS_DIR, f));
-            } catch {
-              // ignore cleanup errors
-            }
+      const writeToDir = (dir: string): boolean => {
+        try {
+          if (!fs.existsSync(dir)) {
+            fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
           }
-        }
-      } catch {
-        // ignore directory scan errors
-      }
+          try {
+            const existingFiles = fs.readdirSync(dir);
+            const prefix = `avatar_${safeUserKey}_`;
+            for (const f of existingFiles) {
+              if (f.startsWith(prefix) && f !== filename) {
+                try {
+                  fs.unlinkSync(path.join(dir, f));
+                } catch {
+                  // ignore cleanup errors
+                }
+              }
+            }
+          } catch {
+            // ignore directory scan errors
+          }
 
-      const tmpPath = `${targetPath}.${process.pid}.tmp`;
-      fs.writeFileSync(tmpPath, imgBuffer, { mode: 0o644 });
-      fs.renameSync(tmpPath, targetPath);
+          const targetPath = path.join(dir, filename);
+          const tmpPath = `${targetPath}.${process.pid}.tmp`;
+          fs.writeFileSync(tmpPath, imgBuffer, { mode: 0o644 });
+          fs.renameSync(tmpPath, targetPath);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      const saved =
+        writeToDir(AVATARS_DIR) ||
+        writeToDir(path.join(TMP_RUNTIME_DATA_DIR, "avatars"));
+      if (!saved) {
+        throw new Error("Could not write avatar to any writable directory");
+      }
 
       const avatarUrl = `/api/avatars/${filename}`;
       const prev = serverDashboardState.userOverrides[rawUserId] || {};

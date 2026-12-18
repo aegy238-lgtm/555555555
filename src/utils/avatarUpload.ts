@@ -5,12 +5,13 @@ export interface CompressedAvatarResult {
   width?: number;
   height?: number;
   formatLabel?: string;
+  savedOnServer?: boolean;
   error?: string;
 }
 
-const TARGET_AVATAR_DIM = 256;
-const FALLBACK_AVATAR_DIM = 192;
-const MAX_COMPRESSED_DATA_URL_CHARS = 95_000; // ~70 KB binary max, optimal for fast server storage & sync
+const TARGET_AVATAR_DIMS = [256, 192, 160, 128];
+const MAX_COMPRESSED_DATA_URL_CHARS = 180_000; // ~135 KB binary max, well below 512 KB server cap
+const FALLBACK_INLINE_DATA_URL_CHARS = 110_000; // Compact fallback if Express endpoint is offline
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -30,6 +31,24 @@ function loadImageElement(src: string): Promise<HTMLImageElement> {
   });
 }
 
+async function decodeImageFile(file: File): Promise<HTMLImageElement> {
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      return await loadImageElement(objectUrl);
+    } catch {
+      // Fall back to FileReader if object URL decoding fails in restricted WebViews
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+  const rawDataUrl = await readFileAsDataUrl(file);
+  if (!rawDataUrl) {
+    throw new Error('تعذر قراءة الصورة المختارة.');
+  }
+  return loadImageElement(rawDataUrl);
+}
+
 function encodeSquareAvatarCanvas(
   img: HTMLImageElement,
   dim: number
@@ -46,7 +65,9 @@ function encodeSquareAvatarCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  ctx.clearRect(0, 0, dim, dim);
+  // White/dark neutral backdrop avoids black artifacts when JPEG flattens transparent PNGs
+  ctx.fillStyle = '#18181b';
+  ctx.fillRect(0, 0, dim, dim);
   ctx.imageSmoothingEnabled = true;
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(img, sx, sy, side, side, 0, 0, dim, dim);
@@ -54,23 +75,40 @@ function encodeSquareAvatarCanvas(
   const attempts: Array<{ mime: string; quality: number; label: string }> = [
     { mime: 'image/webp', quality: 0.86, label: 'WEBP' },
     { mime: 'image/webp', quality: 0.72, label: 'WEBP' },
-    { mime: 'image/webp', quality: 0.56, label: 'WEBP' },
-    { mime: 'image/jpeg', quality: 0.82, label: 'JPG' },
-    { mime: 'image/jpeg', quality: 0.66, label: 'JPG' },
-    { mime: 'image/jpeg', quality: 0.5, label: 'JPG' },
+    { mime: 'image/webp', quality: 0.54, label: 'WEBP' },
+    { mime: 'image/jpeg', quality: 0.84, label: 'JPG' },
+    { mime: 'image/jpeg', quality: 0.68, label: 'JPG' },
+    { mime: 'image/jpeg', quality: 0.52, label: 'JPG' },
+    { mime: 'image/jpeg', quality: 0.4, label: 'JPG' },
   ];
 
   for (const attempt of attempts) {
     const encoded = canvas.toDataURL(attempt.mime, attempt.quality);
-    if (encoded && encoded.startsWith('data:image/') && encoded.length <= MAX_COMPRESSED_DATA_URL_CHARS) {
+    // Reject Safari's silent PNG fallback when requesting WebP if JPEG will be much smaller
+    if (
+      encoded &&
+      encoded.startsWith(`data:${attempt.mime}`) &&
+      encoded.length <= MAX_COMPRESSED_DATA_URL_CHARS
+    ) {
       return { dataUrl: encoded, formatLabel: attempt.label };
     }
   }
   return null;
 }
 
+async function uploadToServerOnce(userId: string, imageDataUrl: string) {
+  return fetch('/api/user/avatar', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      userId,
+      imageDataUrl,
+    }),
+  });
+}
+
 /**
- * Center-crops and compresses any user avatar image to a server-friendly WebP/JPEG (~15-70 KB),
+ * Center-crops and compresses any user avatar image to a server-friendly WebP/JPEG,
  * then uploads & persists it on the Express server (/api/user/avatar).
  */
 export async function compressAndUploadAvatar(
@@ -90,18 +128,14 @@ export async function compressAndUploadAvatar(
   }
 
   try {
-    const rawDataUrl = await readFileAsDataUrl(file);
-    if (!rawDataUrl) {
-      return { ok: false, error: 'تعذر قراءة الصورة المختارة.' };
-    }
+    const img = await decodeImageFile(file);
 
-    const img = await loadImageElement(rawDataUrl);
-
-    let usedDim = TARGET_AVATAR_DIM;
-    let compressed = encodeSquareAvatarCanvas(img, TARGET_AVATAR_DIM);
-    if (!compressed) {
-      usedDim = FALLBACK_AVATAR_DIM;
-      compressed = encodeSquareAvatarCanvas(img, FALLBACK_AVATAR_DIM);
+    let usedDim = TARGET_AVATAR_DIMS[0];
+    let compressed: { dataUrl: string; formatLabel: string } | null = null;
+    for (const dim of TARGET_AVATAR_DIMS) {
+      usedDim = dim;
+      compressed = encodeSquareAvatarCanvas(img, dim);
+      if (compressed) break;
     }
 
     if (!compressed) {
@@ -111,40 +145,56 @@ export async function compressAndUploadAvatar(
       };
     }
 
-    const res = await fetch('/api/user/avatar', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        userId,
-        imageDataUrl: compressed.dataUrl,
-      }),
-    });
+    let lastServerError = '';
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const res = await uploadToServerOnce(userId, compressed.dataUrl);
+        if (res.ok) {
+          const data = (await res.json().catch(() => ({}))) as {
+            ok?: boolean;
+            avatarUrl?: string;
+            sizeBytes?: number;
+          };
+          if (data.ok && data.avatarUrl) {
+            return {
+              ok: true,
+              avatarUrl: data.avatarUrl,
+              sizeBytes: data.sizeBytes ?? Math.round((compressed.dataUrl.length * 3) / 4),
+              width: usedDim,
+              height: usedDim,
+              formatLabel: compressed.formatLabel,
+              savedOnServer: true,
+            };
+          }
+        } else {
+          const errData = (await res.json().catch(() => ({}))) as { error?: string };
+          lastServerError = errData.error || `HTTP ${res.status}`;
+          // Do not retry 4xx validation errors unless retry might help
+          if (res.status >= 400 && res.status < 500 && res.status !== 408) {
+            break;
+          }
+        }
+      } catch (netErr) {
+        lastServerError = netErr instanceof Error ? netErr.message : 'network';
+      }
+    }
 
-    if (!res.ok) {
-      const errData = (await res.json().catch(() => ({}))) as { error?: string };
+    // If Express route is unreachable (e.g. static deployment), keep compressed avatar synced via profile patch
+    if (compressed.dataUrl.length <= FALLBACK_INLINE_DATA_URL_CHARS) {
       return {
-        ok: false,
-        error: errData.error || 'تعذر حفظ الصورة المضغوطة على السيرفر.',
+        ok: true,
+        avatarUrl: compressed.dataUrl,
+        sizeBytes: Math.round((compressed.dataUrl.length * 3) / 4),
+        width: usedDim,
+        height: usedDim,
+        formatLabel: compressed.formatLabel,
+        savedOnServer: false,
       };
     }
 
-    const data = (await res.json()) as {
-      ok?: boolean;
-      avatarUrl?: string;
-      sizeBytes?: number;
-    };
-
-    if (!data.ok || !data.avatarUrl) {
-      return { ok: false, error: 'لم يرجع السيرفر رابط الصورة المحفوظة.' };
-    }
-
     return {
-      ok: true,
-      avatarUrl: data.avatarUrl,
-      sizeBytes: data.sizeBytes ?? Math.round((compressed.dataUrl.length * 3) / 4),
-      width: usedDim,
-      height: usedDim,
-      formatLabel: compressed.formatLabel,
+      ok: false,
+      error: lastServerError || 'تعذر حفظ الصورة المضغوطة على السيرفر.',
     };
   } catch (err) {
     return {

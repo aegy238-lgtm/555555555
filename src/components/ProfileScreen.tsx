@@ -160,7 +160,9 @@ export const ProfileScreen: React.FC = () => {
         setEditAvatar(res.avatarUrl);
         updateUserProfile({ avatar: res.avatarUrl });
         const kbLabel = res.sizeBytes ? `${Math.max(1, Math.round(res.sizeBytes / 1024))} KB` : '';
-        const info = `تم ضغط الصورة (${res.formatLabel || 'WEBP'}${kbLabel ? ` · ${kbLabel}` : ''}) وحفظها على السيرفر ✅`;
+        const info = res.savedOnServer !== false
+          ? `تم ضغط الصورة (${res.formatLabel || 'WEBP'}${kbLabel ? ` · ${kbLabel}` : ''}) وحفظها على السيرفر ✅`
+          : `تم ضغط الصورة (${res.formatLabel || 'WEBP'}${kbLabel ? ` · ${kbLabel}` : ''}) وحفظها في حسابك ✅`;
         setAvatarUploadNote(info);
         showToast(info);
       } else {
@@ -761,7 +763,11 @@ export const ProfileScreen: React.FC = () => {
                         />
                       </label>
                       {avatarUploadNote && (
-                        <p className="text-[11px] font-bold text-[#2EE6D0] leading-snug">
+                        <p
+                          className={`text-[11px] font-bold leading-snug ${
+                            avatarUploadNote.includes('✅') ? 'text-[#2EE6D0]' : 'text-rose-300'
+                          }`}
+                        >
                           {avatarUploadNote}
                         </p>
                       )}

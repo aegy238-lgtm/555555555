@@ -606,3 +606,30 @@
 .rr-scope .casino-scroll::-webkit-scrollbar { width: 5px; }
 .rr-scope .casino-scroll::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.15); border-radius: 999px; }
 .rr-scope .casino-scroll::-webkit-scrollbar-thumb { background: rgba(246, 212, 94, 0.55); border-radius: 999px; }
+
+/* Dynasty Clash 3D card flip & tabular numbers */
+.font-mono-num {
+  font-variant-numeric: tabular-nums;
+}
+.card-scene {
+  perspective: 900px;
+}
+.card-flipper {
+  transform-style: preserve-3d;
+  transition: transform 420ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.card-flipper.is-flipped {
+  transform: rotateY(180deg);
+}
+.card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.card-face-front {
+  transform: rotateY(180deg);
+}
+@media (prefers-reduced-motion: reduce) {
+  .card-flipper {
+    transition: none;
+  }
+}

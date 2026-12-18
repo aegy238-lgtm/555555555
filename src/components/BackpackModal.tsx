@@ -8,10 +8,7 @@ import {
   Sparkles,
   Send,
   Radio,
-  Video,
   Play,
-  Coins,
-  Plus,
   Search,
   Eye,
   ArrowUpDown,
@@ -22,10 +19,12 @@ import {
   RefreshCw,
   Crown,
   Upload,
+  ChevronRight,
+  ChevronLeft,
 } from 'lucide-react';
-import { StoreItem } from '../types';
+import { GiftItem, StoreItem } from '../types';
 import { SmartMediaView } from './SmartMediaView';
-import { getMediaFormatLabel, resolveEntranceStageMedia } from '../utils/mediaFormats';
+import { resolveEntranceStageMedia } from '../utils/mediaFormats';
 import { processGiftImageFile } from '../utils/giftImageUpload';
 import { sound } from '../utils/audio';
 
@@ -40,11 +39,11 @@ type UnifiedCategory = 'all' | StoreItem['type'] | 'lucky_bag';
 type SortMode = 'default' | 'price_asc' | 'price_desc';
 
 const TYPE_LABELS: Record<StoreItem['type'], string> = {
-  profile_card: 'ورق بروفايل ملكي',
-  frame: 'إطار ملكي',
-  entrance: 'دخولية فاخرة',
-  badge: 'وسام شرف',
-  bubble: 'فقاعة دردشة',
+  profile_card: 'خلفية الصفحة الشخصية',
+  frame: 'الإطار',
+  entrance: 'الدخولية',
+  badge: 'ايدي / وسام مميز',
+  bubble: 'فقاعة الدردشة',
 };
 
 const TYPE_TO_BAG_TAB: Record<StoreItem['type'], BackpackCategory> = {
@@ -63,6 +62,22 @@ const BAG_TAB_TO_UNIFIED: Record<BackpackCategory, UnifiedCategory> = {
   bubbles: 'bubble',
   lucky_bag: 'lucky_bag',
 };
+
+function formatCompactCoins(num: number): string {
+  const n = Math.max(0, Number(num) || 0);
+  if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
+  if (n >= 10_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}K`;
+  return n.toLocaleString('en-US');
+}
+
+const GoldStarCoin: React.FC<{ className?: string }> = ({ className = 'w-4 h-4' }) => (
+  <span
+    className={`${className} inline-flex items-center justify-center rounded-full bg-gradient-to-br from-[#fef08a] via-[#f59e0b] to-[#b45309] border border-[#fde68a]/80 shadow-sm text-[9px] leading-none text-[#78350f] font-black shrink-0`}
+    aria-hidden="true"
+  >
+    ★
+  </span>
+);
 
 export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose }) => {
   const {
@@ -98,14 +113,19 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
 
   const [searchQuery, setSearchQuery] = useState('');
   const [sortMode, setSortMode] = useState<SortMode>('default');
+  const [showUtilityTools, setShowUtilityTools] = useState(false);
   const [previewEntrance, setPreviewEntrance] = useState<StoreItem | null>(null);
   const [tryOnFrame, setTryOnFrame] = useState<StoreItem | null>(null);
   const [selectedBagCount, setSelectedBagCount] = useState<number>(1);
+  const [selectedStoreItemId, setSelectedStoreItemId] = useState<string | null>(null);
+  const [selectedLuckyGiftId, setSelectedLuckyGiftId] = useState<string | null>(null);
+  const [loadoutModalOpen, setLoadoutModalOpen] = useState(false);
+
   const [showStoreUploader, setShowStoreUploader] = useState(false);
   const [uploadType, setUploadType] = useState<'profile_card' | 'badge'>('profile_card');
   const [uploadName, setUploadName] = useState('');
   const [uploadPrice, setUploadPrice] = useState(50000);
-  const [uploadDays, setUploadDays] = useState(30);
+  const [uploadDays] = useState(30);
   const [uploadPreviewUrl, setUploadPreviewUrl] = useState('');
   const [isUploadingFile, setIsUploadingFile] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -119,6 +139,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
       setSection(activeModal === 'store' ? 'store' : 'backpack');
       setTryOnFrame(null);
       setFeedback(null);
+      setLoadoutModalOpen(false);
     }
   }, [isOpen, activeModal]);
 
@@ -287,6 +308,35 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
     return ownedFiltered;
   }, [section, luckyStoreGifts, ownedBagGiftEntries, searchQuery, sortMode]);
 
+  const activeItemsList = section === 'store' ? filteredStoreItems : filteredBackpackItems;
+
+  // Auto-select first visible item (just like the highlighted top-right card in the screenshot!)
+  const activeSelectedItem: StoreItem | null = useMemo(() => {
+    if (activeCategory === 'lucky_bag') return null;
+    if (selectedStoreItemId) {
+      const found = activeItemsList.find((i) => i.id === selectedStoreItemId);
+      if (found) return found;
+    }
+    return activeItemsList[0] || null;
+  }, [activeCategory, activeItemsList, selectedStoreItemId]);
+
+  const activeSelectedLucky: { gift: GiftItem; ownedCount?: number } | null = useMemo(() => {
+    if (activeCategory !== 'lucky_bag' || filteredLuckyGifts.length === 0) return null;
+    if (selectedLuckyGiftId) {
+      const match = filteredLuckyGifts.find((entry) => {
+        const g = 'gift' in entry ? entry.gift : entry;
+        return g.id === selectedLuckyGiftId;
+      });
+      if (match) {
+        return 'gift' in match
+          ? { gift: match.gift, ownedCount: match.count }
+          : { gift: match };
+      }
+    }
+    const first = filteredLuckyGifts[0];
+    return 'gift' in first ? { gift: first.gift, ownedCount: first.count } : { gift: first };
+  }, [activeCategory, filteredLuckyGifts, selectedLuckyGiftId]);
+
   if (!isOpen) return null;
 
   const getRemainingDays = (itemId: string): number => {
@@ -297,10 +347,12 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
   };
 
   const activeBadgeIds = Array.from(
-    new Set([
-      ...(Array.isArray(currentUser.activeBadgeIds) ? currentUser.activeBadgeIds : []),
-      ...(currentUser.activeBadgeId ? [currentUser.activeBadgeId] : []),
-    ].filter(Boolean))
+    new Set(
+      [
+        ...(Array.isArray(currentUser.activeBadgeIds) ? currentUser.activeBadgeIds : []),
+        ...(currentUser.activeBadgeId ? [currentUser.activeBadgeId] : []),
+      ].filter(Boolean)
+    )
   );
 
   const isItemEquipped = (item: StoreItem): boolean => {
@@ -317,7 +369,6 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
     e.target.value = '';
     if (files.length === 0) return;
 
-    // Multi-medal batch upload when user selects multiple badge images at once!
     if (uploadType === 'badge' && files.length > 1) {
       setIsUploadingFile(true);
       let uploadedCount = 0;
@@ -426,6 +477,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
       equipInventoryItem(uploadType, newItem.id, true);
     }
     setStoreCategory(uploadType);
+    setSelectedStoreItemId(newItem.id);
     setUploadName('');
     setUploadPreviewUrl('');
     setShowStoreUploader(false);
@@ -560,29 +612,35 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
     window.dispatchEvent(new CustomEvent('auravoice:open-gift-box', { detail: { giftId } }));
   };
 
-  // Large, museum-grade centered artwork inside every square pedestal
-  const renderSquareArtwork = (item: StoreItem) => {
+  const triggerCardPreview = (item: StoreItem) => {
+    if (item.type === 'entrance' && (item.videoUrl || item.previewUrl)) {
+      setPreviewEntrance(item);
+      return;
+    }
+    if (item.type === 'frame') {
+      setTryOnFrame((prev) => (prev?.id === item.id ? null : item));
+      setLoadoutModalOpen(true);
+      return;
+    }
+    setLoadoutModalOpen(true);
+  };
+
+  // Render clean square artwork inside every 2-column card (exact geometry of screenshot cards)
+  const renderCardMedia = (item: StoreItem) => {
     if (item.type === 'frame' && item.previewUrl) {
       return (
-        <div className="relative w-28 h-28 sm:w-36 sm:h-36 flex items-center justify-center">
-          <div
-            className="pointer-events-none absolute inset-4 rounded-full blur-xl opacity-45"
-            style={{
-              background:
-                'radial-gradient(circle, rgba(245, 197, 66, 0.5), transparent 70%)',
-            }}
-          />
+        <div className="relative w-full h-full flex items-center justify-center bg-[#18100a]">
           <img
             src={currentUser.avatar}
             alt={item.nameAr}
             referrerPolicy="no-referrer"
-            className="w-16 h-16 sm:w-20 sm:h-20 rounded-full object-cover ring-1 ring-amber-300/25 shadow-inner"
+            className="w-12 h-12 rounded-full object-cover ring-1 ring-amber-300/30"
           />
           <SmartMediaView
             mode="thumbnail"
             url={item.previewUrl}
             alt={item.nameAr}
-            className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[112px] h-[112px] sm:w-[144px] sm:h-[144px] object-contain z-20 drop-shadow-[0_6px_18px_rgba(245,180,45,0.28)]"
+            className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[82%] h-[82%] object-contain z-10"
             fallback={null}
           />
         </div>
@@ -590,29 +648,14 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
     }
 
     if (item.type === 'entrance' && (item.previewUrl || item.videoUrl)) {
-      if (item.previewUrl?.trim()) {
-        return (
-          <div className="relative w-full h-full overflow-hidden">
-            <SmartMediaView
-              mode="thumbnail"
-              url={item.previewUrl.trim()}
-              preferVideo={!item.previewUrl}
-              alt={item.nameAr}
-              className="w-full h-full object-cover object-center transition-transform duration-300 group-hover:scale-105"
-              fallback={<span className="text-5xl sm:text-6xl flex items-center justify-center w-full h-full">{item.icon}</span>}
-            />
-            <div className="pointer-events-none absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/75 via-black/25 to-transparent" />
-          </div>
-        );
-      }
       return (
         <SmartMediaView
           mode="thumbnail"
-          url={item.videoUrl}
-          preferVideo
+          url={(item.previewUrl || item.videoUrl || '').trim()}
+          preferVideo={!item.previewUrl}
           alt={item.nameAr}
-          className="w-full h-full object-cover drop-shadow-[0_8px_22px_rgba(245,180,45,0.22)]"
-          fallback={<span className="text-5xl sm:text-6xl">{item.icon}</span>}
+          className="w-full h-full object-cover"
+          fallback={<span className="text-4xl">{item.icon}</span>}
         />
       );
     }
@@ -626,22 +669,11 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
               url={item.previewUrl}
               alt={item.nameAr}
               className="w-full h-full object-cover"
-              fallback={<div className="w-full h-full bg-gradient-to-br from-amber-500 via-yellow-600 to-amber-900" />}
+              fallback={<div className="w-full h-full bg-gradient-to-br from-amber-500 to-amber-900" />}
             />
           ) : (
-            <div className="w-full h-full bg-gradient-to-br from-amber-500 via-yellow-600 to-amber-900" />
+            <div className="w-full h-full bg-gradient-to-br from-amber-500 to-amber-900" />
           )}
-          <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/15 to-transparent flex flex-col items-center justify-end pb-3 px-2">
-            <img
-              src={currentUser.avatar}
-              alt={currentUser.displayName}
-              referrerPolicy="no-referrer"
-              className="w-11 h-11 rounded-full object-cover border-2 border-amber-300 shadow-lg mb-1"
-            />
-            <span className="text-[10px] font-black text-white drop-shadow truncate max-w-full">
-              {currentUser.displayName}
-            </span>
-          </div>
         </div>
       );
     }
@@ -652,461 +684,298 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
           mode="thumbnail"
           url={item.previewUrl}
           alt={item.nameAr}
-          className="w-full h-full object-contain p-4 sm:p-5 drop-shadow-[0_6px_18px_rgba(245,180,45,0.25)]"
-          fallback={<span className="text-5xl sm:text-6xl">{item.icon}</span>}
+          className="w-[82%] h-[82%] object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
+          fallback={<span className="text-4xl">{item.icon}</span>}
         />
       );
     }
 
-    return <span className="text-5xl sm:text-6xl">{item.icon}</span>;
+    return <span className="text-4xl">{item.icon}</span>;
   };
 
-  // Unified 2-Column Square Showcase Card used identically across BOTH Store & Backpack
-  const renderUnifiedItemCard = (item: StoreItem) => {
-    const owned = isStoreItemOwned(item.id);
-    const equipped = isItemEquipped(item);
-    const remainingDays = owned ? getRemainingDays(item.id) : 0;
-    const canAfford = currentUser.coins >= item.priceCoins;
-    const isPreviewingFrame = tryOnFrame?.id === item.id;
-    const isHighlighted = section === 'backpack' ? equipped : owned;
+  // Right vertical category rail items (100% matching the screenshot's vertical rail!)
+  const railCategories: Array<{
+    id: UnifiedCategory;
+    label: string;
+    thumbItem?: StoreItem;
+    giftThumb?: GiftItem;
+    emoji: string;
+    count: number;
+  }> = useMemo(() => {
+    const pick = (list: StoreItem[]) => list[0];
+    if (section === 'store') {
+      return [
+        {
+          id: 'all',
+          label: 'الكل',
+          thumbItem: pick(publicStoreItems),
+          emoji: '✨',
+          count: publicStoreItems.length,
+        },
+        {
+          id: 'entrance',
+          label: 'الدخولية',
+          thumbItem: pick(publicEntrances),
+          emoji: '🏎️',
+          count: publicEntrances.length,
+        },
+        {
+          id: 'frame',
+          label: 'الإطار',
+          thumbItem: pick(publicFrames),
+          emoji: '💠',
+          count: publicFrames.length,
+        },
+        {
+          id: 'badge',
+          label: 'ايدي مميز',
+          thumbItem: pick(publicBadges),
+          emoji: '🎖️',
+          count: publicBadges.length,
+        },
+        {
+          id: 'profile_card',
+          label: 'خلفية الصفحة الشخصية',
+          thumbItem: pick(publicProfileCards),
+          emoji: '🪪',
+          count: publicProfileCards.length,
+        },
+        {
+          id: 'bubble',
+          label: 'الفقاعات',
+          thumbItem: pick(publicBubbles),
+          emoji: '💬',
+          count: publicBubbles.length,
+        },
+        {
+          id: 'lucky_bag',
+          label: 'هدايا الحظ',
+          giftThumb: luckyStoreGifts[0],
+          emoji: '🎁',
+          count: luckyStoreGifts.length,
+        },
+      ];
+    }
 
-    return (
-      <div
-        key={item.id}
-        className={`group rounded-2xl sm:rounded-3xl border overflow-hidden flex flex-col justify-between transition-all ${
-          isHighlighted
-            ? 'bg-gradient-to-b from-[#1a2224] to-[#13151a] border-[#2DD4BF]/60 shadow-[0_0_24px_rgba(45,212,191,0.14)]'
-            : isPreviewingFrame
-            ? 'bg-gradient-to-b from-[#23201b] to-[#14151a] border-amber-400/80 shadow-[0_0_28px_rgba(245,197,66,0.2)]'
-            : 'bg-gradient-to-b from-[#1c1d24] to-[#141519] border-white/10 hover:border-amber-400/45 hover:shadow-[0_10px_28px_rgba(0,0,0,0.45)]'
-        }`}
-      >
-        {/* Square Luxury Showcase Pedestal */}
-        <div
-          className="relative aspect-square w-full flex items-center justify-center overflow-hidden border-b border-white/8"
-          style={{
-            background:
-              'radial-gradient(circle at 50% 42%, rgba(245, 197, 66, 0.14), rgba(14, 15, 19, 0.98) 73%)',
-          }}
-        >
-          <span className="pointer-events-none absolute top-2 right-2 w-3 h-3 border-t border-r border-amber-400/40 rounded-tr-sm" />
-          <span className="pointer-events-none absolute top-2 left-2 w-3 h-3 border-t border-l border-amber-400/40 rounded-tl-sm" />
-          <span className="pointer-events-none absolute bottom-2 right-2 w-3 h-3 border-b border-r border-amber-400/40 rounded-br-sm" />
-          <span className="pointer-events-none absolute bottom-2 left-2 w-3 h-3 border-b border-l border-amber-400/40 rounded-bl-sm" />
+    return [
+      {
+        id: 'all',
+        label: 'الكل',
+        thumbItem: pick(allOwnedWearables) || pick(publicStoreItems),
+        emoji: '✨',
+        count: totalOwnedWearablesCount,
+      },
+      {
+        id: 'entrance',
+        label: 'الدخولية',
+        thumbItem: pick(ownedEntrances) || pick(publicEntrances),
+        emoji: '🏎️',
+        count: ownedEntrances.length,
+      },
+      {
+        id: 'frame',
+        label: 'الإطار',
+        thumbItem: pick(ownedFrames) || pick(publicFrames),
+        emoji: '💠',
+        count: ownedFrames.length,
+      },
+      {
+        id: 'badge',
+        label: 'ايدي مميز',
+        thumbItem: pick(ownedBadges) || pick(publicBadges),
+        emoji: '🎖️',
+        count: ownedBadges.length,
+      },
+      {
+        id: 'profile_card',
+        label: 'خلفية الصفحة الشخصية',
+        thumbItem: pick(ownedProfileCards) || pick(publicProfileCards),
+        emoji: '🪪',
+        count: ownedProfileCards.length,
+      },
+      {
+        id: 'bubble',
+        label: 'الفقاعات',
+        thumbItem: pick(ownedBubbles) || pick(publicBubbles),
+        emoji: '💬',
+        count: ownedBubbles.length,
+      },
+      {
+        id: 'lucky_bag',
+        label: 'هدايا الحظ',
+        giftThumb: ownedBagGiftEntries[0]?.gift || luckyStoreGifts[0],
+        emoji: '🎁',
+        count: totalBagGiftsCount,
+      },
+    ];
+  }, [
+    section,
+    publicStoreItems,
+    publicEntrances,
+    publicFrames,
+    publicBadges,
+    publicProfileCards,
+    publicBubbles,
+    luckyStoreGifts,
+    allOwnedWearables,
+    ownedEntrances,
+    ownedFrames,
+    ownedBadges,
+    ownedProfileCards,
+    ownedBubbles,
+    ownedBagGiftEntries,
+    totalOwnedWearablesCount,
+    totalBagGiftsCount,
+  ]);
 
-          {renderSquareArtwork(item)}
-
-          {/* Try-On / Cinematic Preview Trigger (identical in Store & Backpack) */}
-          {item.type === 'entrance' && (item.videoUrl || item.previewUrl) ? (
-            <button
-              type="button"
-              onClick={() => setPreviewEntrance(item)}
-              className="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/80 hover:bg-black border border-amber-400/35 text-[10px] sm:text-[11px] font-bold text-amber-300 flex items-center gap-1 transition-colors"
-            >
-              <Play className="w-3 h-3" />
-              <span>معاينة</span>
-            </button>
-          ) : item.type === 'frame' ? (
-            <button
-              type="button"
-              onClick={() => setTryOnFrame((prev) => (prev?.id === item.id ? null : item))}
-              className={`absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-lg border text-[10px] sm:text-[11px] font-bold flex items-center gap-1 transition-colors ${
-                isPreviewingFrame
-                  ? 'bg-amber-400 text-slate-950 border-amber-300'
-                  : 'bg-black/80 hover:bg-black text-amber-200 border-amber-400/30'
-              }`}
-            >
-              <Eye className="w-3 h-3" />
-              <span>{isPreviewingFrame ? 'مُجرّب' : 'تجربة'}</span>
-            </button>
-          ) : null}
-
-          {item.isVipExclusive && item.vipLevelReq && (
-            <div className="absolute top-2.5 left-2.5 flex items-center gap-1 text-[10px] font-black text-slate-950 bg-gradient-to-r from-amber-300 to-yellow-400 px-2 py-0.5 rounded-lg shadow">
-              <Crown className="w-3 h-3" />
-              <span>VIP {item.vipLevelReq}</span>
-            </div>
-          )}
-
-          {section === 'backpack' ? (
-            equipped && (
-              <div className="absolute top-2.5 right-2.5 flex items-center gap-1 text-[10px] sm:text-[11px] font-black text-[#2EE6D0] bg-black/80 px-2 py-0.5 rounded-lg border border-[#2DD4BF]/45">
-                <Check className="w-3 h-3" />
-                <span>مرتدى</span>
-              </div>
-            )
-          ) : (
-            owned && (
-              <div className="absolute top-2.5 right-2.5 flex items-center gap-1 text-[10px] sm:text-[11px] font-black text-[#2EE6D0] bg-black/80 px-2 py-0.5 rounded-lg border border-[#2DD4BF]/45">
-                <Check className="w-3 h-3" />
-                <span>بالحقيبة</span>
-              </div>
-            )
-          )}
-        </div>
-
-        {/* Unified Metadata & Footer Action */}
-        <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5">
-          <div className="space-y-1 text-right">
-            <div className="text-[10px] sm:text-[11px] text-amber-200/75 flex items-center justify-between gap-1">
-              <span className="truncate">
-                {TYPE_LABELS[item.type]} · {item.durationDays} يوم
-              </span>
-              {owned && (
-                <span className="inline-flex items-center gap-0.5 font-mono tabular-nums text-[#2EE6D0] shrink-0">
-                  <Clock className="w-3 h-3" />
-                  {remainingDays}ي
-                </span>
-              )}
-            </div>
-            <h4 className="font-black text-xs sm:text-sm text-white truncate">{item.nameAr}</h4>
-          </div>
-
-          <div className="pt-2 border-t border-white/8 space-y-2">
-            <div className="flex items-center justify-between gap-1">
-              <div className="flex items-center gap-1 font-mono tabular-nums font-black text-xs sm:text-sm text-amber-300">
-                <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
-                <span>{item.priceCoins.toLocaleString('en-US')}</span>
-              </div>
-              {section === 'backpack' ? (
-                <span className="text-[10px] font-bold text-slate-400 font-mono tabular-nums">
-                  {equipped ? 'نشط' : 'مملوك'}
-                </span>
-              ) : (
-                !canAfford &&
-                !owned && <span className="text-[10px] font-bold text-rose-300">اشحن</span>
-              )}
-            </div>
-
-            {section === 'backpack' ? (
-              equipped ? (
-                <button
-                  type="button"
-                  onClick={() => handleUnequipItem(item.type, item.nameAr, item.id)}
-                  className="w-full min-h-[38px] sm:min-h-[42px] rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/45 text-rose-200 font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition-colors"
-                >
-                  <Trash2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>إزالة</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => handleEquipOwnedItem(item)}
-                  className="w-full min-h-[38px] sm:min-h-[42px] rounded-xl bg-gradient-to-r from-[#f7d36a] via-[#eab308] to-[#d97706] hover:brightness-105 text-slate-950 font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 transition-all"
-                >
-                  <Check className="w-3.5 h-3.5 shrink-0" />
-                  <span>ارتداء الآن</span>
-                </button>
-              )
-            ) : owned ? (
-              <div className="grid grid-cols-12 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setBackpackTab(TYPE_TO_BAG_TAB[item.type]);
-                    setSection('backpack');
-                  }}
-                  className="col-span-8 min-h-[38px] sm:min-h-[42px] rounded-xl bg-[#2DD4BF]/15 hover:bg-[#2DD4BF]/25 border border-[#2DD4BF]/45 text-[#2EE6D0] font-black text-[10px] sm:text-xs flex items-center justify-center gap-1 transition-colors"
-                >
-                  <Backpack className="w-3.5 h-3.5 shrink-0" />
-                  <span className="truncate">للحقيبة</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleBuyStoreItem(item)}
-                  title={`تمديد +${item.durationDays} يوم`}
-                  className="col-span-4 min-h-[38px] sm:min-h-[42px] rounded-xl bg-white/8 hover:bg-white/14 border border-white/12 text-amber-200 font-bold text-[10px] sm:text-xs flex items-center justify-center transition-colors"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleBuyStoreItem(item)}
-                className="w-full min-h-[38px] sm:min-h-[42px] rounded-xl bg-gradient-to-r from-[#f7d36a] via-[#eab308] to-[#d97706] hover:brightness-105 text-slate-950 font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 transition-all"
-              >
-                <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
-                <span>شراء للحقيبة</span>
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
+  // Primary & Secondary Bottom Bar Handlers matching [شراء / تقديم] or [ارتداء / إزالة]
+  const handleBottomSecondaryAction = () => {
+    if (activeCategory === 'lucky_bag') {
+      if (!activeSelectedLucky) return;
+      handleOpenLuckyGiftInRoom(activeSelectedLucky.gift.id);
+      return;
+    }
+    if (!activeSelectedItem) {
+      setLoadoutModalOpen(true);
+      return;
+    }
+    // In Store: preview entrance/frame or open loadout preview; in Backpack: open loadout/unequip or preview
+    if (activeSelectedItem.type === 'entrance' && (activeSelectedItem.videoUrl || activeSelectedItem.previewUrl)) {
+      setPreviewEntrance(activeSelectedItem);
+    } else if (activeSelectedItem.type === 'frame') {
+      setTryOnFrame(activeSelectedItem);
+      setLoadoutModalOpen(true);
+    } else {
+      setLoadoutModalOpen(true);
+    }
   };
 
-  // Unified 2-Column Square Showcase Card for Lucky/Bag Gifts (identical square pedestal geometry)
-  const renderUnifiedLuckyGiftCard = (
-    gift: (typeof gifts)[number],
-    ownedCount?: number
-  ) => {
-    const isLucky = gift.isLucky || gift.category === 'lucky';
-    const mediaUrl = gift.videoUrl || gift.imageUrl;
+  const handleBottomPrimaryAction = () => {
+    if (activeCategory === 'lucky_bag') {
+      if (!activeSelectedLucky) return;
+      if (section === 'backpack' && typeof activeSelectedLucky.ownedCount === 'number') {
+        handleUseBagGiftInRoom(activeSelectedLucky.gift.id, activeSelectedLucky.ownedCount);
+      } else {
+        handleOpenLuckyGiftInRoom(activeSelectedLucky.gift.id);
+      }
+      return;
+    }
 
-    return (
-      <div
-        key={gift.id}
-        className={`group rounded-2xl sm:rounded-3xl border overflow-hidden flex flex-col justify-between transition-all ${
-          ownedCount && ownedCount > 0
-            ? 'bg-gradient-to-b from-[#1a2224] to-[#13151a] border-[#2DD4BF]/55 shadow-[0_0_24px_rgba(45,212,191,0.12)]'
-            : isLucky
-            ? 'bg-gradient-to-b from-[#231727] to-[#141519] border-pink-400/35 hover:border-pink-400/60'
-            : 'bg-gradient-to-b from-[#1c1d24] to-[#141519] border-white/10 hover:border-amber-400/45'
-        }`}
-      >
-        {/* Square Showcase Pedestal */}
-        <div
-          className="relative aspect-square w-full flex items-center justify-center overflow-hidden border-b border-white/8"
-          style={{
-            background: isLucky
-              ? 'radial-gradient(circle at 50% 42%, rgba(236, 72, 153, 0.16), rgba(14, 15, 19, 0.98) 73%)'
-              : 'radial-gradient(circle at 50% 42%, rgba(245, 197, 66, 0.14), rgba(14, 15, 19, 0.98) 73%)',
-          }}
-        >
-          <span className="pointer-events-none absolute top-2 right-2 w-3 h-3 border-t border-r border-amber-400/40 rounded-tr-sm" />
-          <span className="pointer-events-none absolute top-2 left-2 w-3 h-3 border-t border-l border-amber-400/40 rounded-tl-sm" />
-          <span className="pointer-events-none absolute bottom-2 right-2 w-3 h-3 border-b border-r border-amber-400/40 rounded-br-sm" />
-          <span className="pointer-events-none absolute bottom-2 left-2 w-3 h-3 border-b border-l border-amber-400/40 rounded-bl-sm" />
+    if (!activeSelectedItem) {
+      if (section === 'backpack') setSection('store');
+      return;
+    }
 
-          {gift.imageUrl ? (
-            <SmartMediaView
-              mode="thumbnail"
-              url={gift.imageUrl}
-              alt={gift.nameAr}
-              className="w-full h-full object-contain p-5 drop-shadow-[0_6px_18px_rgba(245,180,45,0.24)]"
-              fallback={<span className="text-5xl sm:text-6xl">{gift.icon}</span>}
-            />
-          ) : (
-            <span className="text-5xl sm:text-6xl">{gift.icon}</span>
-          )}
-
-          {typeof ownedCount === 'number' && ownedCount > 0 && (
-            <div className="absolute top-2.5 right-2.5 flex items-center gap-1 text-[10px] sm:text-[11px] font-mono font-black text-[#2EE6D0] bg-black/80 px-2 py-0.5 rounded-lg border border-[#2DD4BF]/45">
-              <span>×{ownedCount}</span>
-            </div>
-          )}
-
-          {mediaUrl && (
-            <div className="absolute bottom-2.5 left-2.5 flex items-center gap-1 text-[10px] font-mono font-bold text-rose-200 bg-black/75 px-2 py-0.5 rounded-lg border border-white/15">
-              <Video className="w-3 h-3 text-rose-300" />
-              <span>{getMediaFormatLabel(mediaUrl)}</span>
-            </div>
-          )}
-        </div>
-
-        {/* Metadata & CTA */}
-        <div className="p-3 sm:p-4 flex-1 flex flex-col justify-between gap-2.5">
-          <div className="space-y-1 text-right">
-            <div className="text-[10px] sm:text-[11px] text-amber-200/75 flex items-center justify-between gap-1">
-              <span className="inline-flex items-center gap-1 truncate">
-                <Sparkles className="w-3 h-3 text-pink-300 shrink-0" />
-                {isLucky ? 'هدية حظ مضاعف' : 'هدية حقيبة'}
-              </span>
-              {typeof ownedCount === 'number' && (
-                <span className="font-mono tabular-nums text-[#2EE6D0] shrink-0">
-                  ×{ownedCount}
-                </span>
-              )}
-            </div>
-            <h4 className="font-black text-xs sm:text-sm text-white truncate">{gift.nameAr}</h4>
-          </div>
-
-          <div className="pt-2 border-t border-white/8 space-y-2">
-            <div className="flex items-center justify-between gap-1">
-              <div className="flex items-center gap-1 font-mono tabular-nums font-black text-xs sm:text-sm text-amber-300">
-                <Coins className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 shrink-0" />
-                <span>{gift.coinPrice.toLocaleString('en-US')}</span>
-              </div>
-              <span className="text-[10px] font-bold text-slate-400">
-                {section === 'backpack' ? 'متاح' : 'صندوق الحظ'}
-              </span>
-            </div>
-
-            {section === 'backpack' && typeof ownedCount === 'number' ? (
-              <button
-                type="button"
-                onClick={() => handleUseBagGiftInRoom(gift.id, ownedCount)}
-                className="w-full min-h-[38px] sm:min-h-[42px] rounded-xl bg-gradient-to-r from-[#f7d36a] via-[#eab308] to-[#d97706] hover:brightness-105 text-slate-950 font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 transition-all"
-              >
-                {activeRoom ? (
-                  <>
-                    <Send className="w-3.5 h-3.5 rtl:rotate-180 shrink-0" />
-                    <span>إرسال ×{Math.min(ownedCount, selectedBagCount)}</span>
-                  </>
-                ) : (
-                  <>
-                    <Radio className="w-3.5 h-3.5 shrink-0" />
-                    <span>دخول الغرفة</span>
-                  </>
-                )}
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleOpenLuckyGiftInRoom(gift.id)}
-                className="w-full min-h-[38px] sm:min-h-[42px] rounded-xl bg-gradient-to-r from-[#f7d36a] via-[#eab308] to-[#d97706] hover:brightness-105 text-slate-950 font-black text-[11px] sm:text-xs flex items-center justify-center gap-1.5 shadow-md shadow-amber-500/20 transition-all"
-              >
-                {activeRoom ? (
-                  <>
-                    <Send className="w-3.5 h-3.5 rtl:rotate-180 shrink-0" />
-                    <span>إرسال من الصندوق</span>
-                  </>
-                ) : (
-                  <>
-                    <Radio className="w-3.5 h-3.5 shrink-0" />
-                    <span>دخول الغرفة</span>
-                  </>
-                )}
-              </button>
-            )}
-          </div>
-        </div>
-      </div>
-    );
+    if (section === 'store') {
+      handleBuyStoreItem(activeSelectedItem);
+    } else {
+      if (isItemEquipped(activeSelectedItem)) {
+        handleUnequipItem(activeSelectedItem.type, activeSelectedItem.nameAr, activeSelectedItem.id);
+      } else {
+        handleEquipOwnedItem(activeSelectedItem);
+      }
+    }
   };
 
-  // Shared category tabs rendered identically in BOTH Store and Backpack
-  const categoryTabs: Array<{ id: UnifiedCategory; label: string }> =
-    section === 'store'
-      ? [
-          { id: 'all', label: `الكل (${publicStoreItems.length})` },
-          { id: 'profile_card', label: `ورق البروفايل (${publicProfileCards.length})` },
-          { id: 'badge', label: `الأوسمة (${publicBadges.length})` },
-          { id: 'frame', label: `إطارات الصور (${publicFrames.length})` },
-          { id: 'entrance', label: `الدخوليات (${publicEntrances.length})` },
-          { id: 'bubble', label: `الفقاعات (${publicBubbles.length})` },
-          { id: 'lucky_bag', label: `هدايا الحظ (${luckyStoreGifts.length})` },
-        ]
-      : [
-          { id: 'all', label: `الكل (${totalOwnedWearablesCount})` },
-          { id: 'profile_card', label: `ورق البروفايل (${ownedProfileCards.length})` },
-          { id: 'badge', label: `الأوسمة (${ownedBadges.length})` },
-          { id: 'frame', label: `إطارات الصور (${ownedFrames.length})` },
-          { id: 'entrance', label: `الدخوليات (${ownedEntrances.length})` },
-          { id: 'bubble', label: `الفقاعات (${ownedBubbles.length})` },
-          { id: 'lucky_bag', label: `هدايا الحظ (${totalBagGiftsCount})` },
-        ];
+  const selectedIsOwned = activeSelectedItem ? isStoreItemOwned(activeSelectedItem.id) : false;
+  const selectedIsEquipped = activeSelectedItem ? isItemEquipped(activeSelectedItem) : false;
 
-  const activeItemsList = section === 'store' ? filteredStoreItems : filteredBackpackItems;
+  const primaryBottomLabel =
+    activeCategory === 'lucky_bag'
+      ? section === 'backpack'
+        ? activeRoom
+          ? `إرسال ×${Math.min(activeSelectedLucky?.ownedCount || 1, selectedBagCount)}`
+          : 'دخول الغرفة'
+        : 'إرسال'
+      : section === 'store'
+      ? selectedIsOwned
+        ? 'تمديد'
+        : 'شراء'
+      : selectedIsEquipped
+      ? 'إزالة'
+      : 'ارتداء';
+
+  const secondaryBottomLabel =
+    activeCategory === 'lucky_bag'
+      ? 'معاينة'
+      : activeSelectedItem?.type === 'entrance'
+      ? 'معاينة'
+      : activeSelectedItem?.type === 'frame'
+      ? 'تجربة'
+      : section === 'store'
+      ? 'تقديم'
+      : 'مظهري';
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-0 bg-black/88 backdrop-blur-md animate-in fade-in duration-200 font-tajawal"
+      dir="rtl"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 bg-black/88 backdrop-blur-sm animate-in fade-in duration-200 font-tajawal"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-[430px] h-[100dvh] md:h-[min(880px,calc(100dvh-1.5rem))] bg-[#111214] md:border md:border-amber-400/25 md:rounded-[28px] shadow-[0_24px_80px_rgba(0,0,0,0.85)] overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)] relative"
+        className="w-full max-w-[430px] h-[100dvh] md:h-[min(880px,calc(100dvh-1.5rem))] bg-gradient-to-b from-[#2b1b0d] via-[#181009] to-[#120b05] md:border md:border-amber-400/25 md:rounded-[28px] shadow-[0_24px_80px_rgba(0,0,0,0.92)] overflow-hidden flex flex-col pb-[env(safe-area-inset-bottom)] relative"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Subtle Ambient Royal Golden Top Glow */}
+        {/* Warm Top-Right Golden Ambient Glow (matching Screenshot) */}
         <div
-          className="pointer-events-none absolute inset-x-0 top-0 h-44 opacity-65"
+          className="pointer-events-none absolute -top-8 -right-8 w-52 h-44 rounded-full opacity-75 blur-2xl"
           style={{
-            background:
-              'radial-gradient(ellipse at 50% 0%, rgba(245, 197, 66, 0.14), transparent 72%)',
+            background: 'radial-gradient(circle, rgba(212, 160, 56, 0.28), transparent 72%)',
           }}
         />
 
-        {/* Unified Top Header (100% Identical Structure in Store & Backpack) */}
-        <div className="relative z-10 px-4 sm:px-5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-3.5 border-b border-white/10 bg-[#141518]/95 flex items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <img
-              src="/logo.png"
-              alt="فوكاشات"
-              referrerPolicy="no-referrer"
-              className="w-10 h-10 sm:w-11 sm:h-11 rounded-xl object-cover ring-1 ring-amber-400/60 shadow-lg shadow-amber-500/20 shrink-0"
-            />
-            <div className="min-w-0">
-              <div className="flex items-center gap-1.5">
-                <Crown className="w-4 h-4 text-amber-400 shrink-0" />
-                <h2 className="text-base sm:text-lg font-black bg-gradient-to-r from-amber-200 via-yellow-100 to-amber-300 bg-clip-text text-transparent truncate">
-                  {section === 'store' ? 'متجر فوكاشات الملكي' : 'حقيبة فوكاشات الملكية'}
-                </h2>
-              </div>
-              <p className="text-[11px] text-slate-400 truncate">
-                {section === 'store'
-                  ? 'مقتنيات VIP حصرية · اشترِ لتنتقل فوراً إلى حقيبتك'
-                  : 'مقتنياتك المملوكة · ارتدِ وأزل بحرية في أي وقت'}
-              </p>
-            </div>
-          </div>
+        {/* ============================================================== */}
+        {/* TOP BAR (100% IDENTICAL TO SCREENSHOT: Golden '>' Right | Title Center | Golden 'أنا/المتجر' Capsule Left) */}
+        {/* ============================================================== */}
+        <div className="relative z-10 px-3.5 pt-[max(0.85rem,env(safe-area-inset-top))] pb-2.5 flex items-center justify-between gap-2 shrink-0">
+          {/* Right: Circular Golden Back/Close Button */}
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="إغلاق"
+            className="w-8 h-8 rounded-full bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#ca8a04] text-[#3a2204] flex items-center justify-center shadow-[0_2px_10px_rgba(234,179,8,0.4)] active:scale-95 transition-transform shrink-0"
+          >
+            <ChevronRight className="w-5 h-5 stroke-[2.6]" />
+          </button>
 
-          <div className="flex items-center gap-2">
-            {/* Golden Coin Wallet Chip */}
-            <button
-              type="button"
-              onClick={() => setActiveModal('wallet')}
-              className="min-h-[38px] px-2.5 sm:px-3 rounded-xl bg-[#1e1f26] hover:brightness-110 border border-amber-400/35 flex items-center gap-1.5 transition-all"
-              title="شحن العملات الذهبية"
-            >
-              <Coins className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="font-mono tabular-nums text-xs sm:text-sm font-black text-amber-300">
-                {currentUser.coins.toLocaleString('en-US')}
-              </span>
-              <span className="w-5 h-5 rounded-md bg-gradient-to-tr from-amber-400 to-yellow-300 text-slate-950 flex items-center justify-center shrink-0">
-                <Plus className="w-3.5 h-3.5" />
-              </span>
-            </button>
+          {/* Center: Title */}
+          <h2 className="text-[17px] font-black text-white tracking-wide drop-shadow">
+            {section === 'store' ? 'المتجر' : 'حقيبتي'}
+          </h2>
 
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="إغلاق"
-              className="w-9 h-9 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-slate-300 hover:text-white flex items-center justify-center shrink-0 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
+          {/* Left: Golden Pill Switcher ('أنا' / 'المتجر') matching top-left screenshot capsule */}
+          <button
+            type="button"
+            onClick={() => {
+              setSection((prev) => (prev === 'store' ? 'backpack' : 'store'));
+              setTryOnFrame(null);
+            }}
+            className="min-h-[30px] px-3.5 rounded-full bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#d97706] text-[#2a1707] font-black text-xs flex items-center gap-1.5 shadow-[0_2px_10px_rgba(234,179,8,0.35)] active:scale-95 transition-transform shrink-0"
+          >
+            {section === 'store' ? (
+              <>
+                <span className="text-sm leading-none">🎒</span>
+                <span>أنا</span>
+              </>
+            ) : (
+              <>
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>المتجر</span>
+              </>
+            )}
+          </button>
         </div>
 
-        {/* Unified Master Switcher: Store vs Backpack */}
-        <div className="relative z-10 px-4 sm:px-5 py-3 bg-[#141518] border-b border-white/8">
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-2xl bg-[#0b0c0e] border border-white/10">
-            <button
-              type="button"
-              onClick={() => {
-                setSection('store');
-                setTryOnFrame(null);
-              }}
-              className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-all ${
-                section === 'store'
-                  ? 'bg-gradient-to-r from-[#f7d36a] via-[#eab308] to-[#d97706] text-slate-950 shadow-lg shadow-amber-500/20'
-                  : 'text-slate-300 hover:text-amber-200'
-              }`}
-            >
-              <ShoppingBag className="w-4 h-4 shrink-0" />
-              <span>المتجر الملكي ({publicStoreItems.length})</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setSection('backpack');
-                setTryOnFrame(null);
-              }}
-              className={`min-h-[42px] px-3 rounded-xl text-xs sm:text-sm font-black flex items-center justify-center gap-2 transition-all ${
-                section === 'backpack'
-                  ? 'bg-gradient-to-r from-[#f7d36a] via-[#eab308] to-[#d97706] text-slate-950 shadow-lg shadow-amber-500/20'
-                  : 'text-slate-300 hover:text-amber-200'
-              }`}
-            >
-              <Backpack className="w-4 h-4 shrink-0" />
-              <span>حقيبتي ({totalOwnedWearablesCount + totalBagGiftsCount})</span>
-            </button>
-          </div>
-        </div>
-
-        {/* Scrollable Unified Gallery Body */}
-        <div className="relative z-10 p-3.5 sm:p-5 overflow-y-auto space-y-4 flex-1">
-          {/* Action Feedback Banner */}
-          {feedback && (
+        {/* Action Feedback Toast Banner (only visible briefly after purchase/equip/upload) */}
+        {feedback && (
+          <div className="relative z-10 mx-3 mb-2">
             <div
-              className={`p-3.5 rounded-2xl border flex flex-wrap items-center justify-between gap-3 text-xs font-bold ${
+              className={`p-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 text-[11px] font-bold ${
                 feedback.tone === 'success'
-                  ? 'bg-emerald-500/12 border-emerald-400/45 text-emerald-200'
+                  ? 'bg-emerald-950/90 border-emerald-400/50 text-emerald-200'
                   : feedback.tone === 'warning'
-                  ? 'bg-amber-500/12 border-amber-400/45 text-amber-200'
-                  : 'bg-sky-500/12 border-sky-400/45 text-sky-200'
+                  ? 'bg-amber-950/90 border-amber-400/50 text-amber-200'
+                  : 'bg-sky-950/90 border-sky-400/50 text-sky-200'
               }`}
             >
               <span>{feedback.message}</span>
@@ -1118,38 +987,588 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                     setSection('backpack');
                     setFeedback(null);
                   }}
-                  className="min-h-[34px] px-3.5 rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-black text-xs inline-flex items-center gap-1.5 shrink-0 transition-colors"
+                  className="px-2.5 py-1 rounded-lg bg-emerald-400 text-slate-950 font-black text-[10px] inline-flex items-center gap-1 shrink-0"
                 >
-                  <span>الانتقال للحقيبة للارتداء</span>
-                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>الانتقال للحقيبة</span>
+                  <ArrowLeft className="w-3 h-3" />
                 </button>
               )}
             </div>
-          )}
+          </div>
+        )}
 
-          {/* Unified Royal Live Try-On & Active Loadout Stage (Identical in Store & Backpack) */}
-          <div
-            className="p-4 rounded-2xl sm:rounded-3xl border border-amber-400/20 flex flex-col sm:flex-row items-center justify-between gap-4 relative overflow-hidden"
-            style={{
-              background:
-                'linear-gradient(135deg, rgba(34, 30, 22, 0.96) 0%, rgba(22, 23, 29, 0.98) 55%, rgba(17, 18, 22, 0.99) 100%)',
-            }}
-          >
-            <div className="flex items-center gap-3.5 text-right w-full sm:w-auto">
-              {/* Illuminated Avatar + Active/Preview Frame */}
-              <div className="relative w-20 h-20 shrink-0 flex items-center justify-center">
-                <div
-                  className="pointer-events-none absolute inset-1 rounded-full blur-lg opacity-45"
-                  style={{
-                    background:
-                      'radial-gradient(circle, rgba(245, 197, 66, 0.45), transparent 70%)',
-                  }}
+        {/* ============================================================== */}
+        {/* MAIN SPLIT BODY: RIGHT VERTICAL CATEGORY RAIL + LEFT 2-COL GRID (100% MATCH) */}
+        {/* ============================================================== */}
+        <div className="relative z-10 flex-1 flex flex-row overflow-hidden">
+          {/* RIGHT VERTICAL CATEGORY SIDEBAR (matching screenshot's circular icons + labels on right) */}
+          <aside className="w-[82px] sm:w-[88px] shrink-0 overflow-y-auto no-scrollbar bg-[#21150b]/85 border-l border-white/[0.06] py-1 flex flex-col items-center gap-1">
+            {railCategories.map((cat) => {
+              const isActive = activeCategory === cat.id;
+              const thumbUrl = cat.thumbItem?.previewUrl || cat.giftThumb?.imageUrl || '';
+              return (
+                <button
+                  key={cat.id}
+                  type="button"
+                  onClick={() => setActiveCategory(cat.id)}
+                  className={`w-full py-2.5 px-1.5 flex flex-col items-center gap-1.5 transition-all relative ${
+                    isActive
+                      ? 'bg-gradient-to-b from-[#7b5823]/95 via-[#5d4016]/90 to-[#39270e]/90 border-r-[3px] border-amber-300'
+                      : 'hover:bg-white/[0.04]'
+                  }`}
+                >
+                  <div
+                    className={`w-11 h-11 rounded-full overflow-hidden flex items-center justify-center border shadow-inner ${
+                      isActive
+                        ? 'border-amber-300 bg-[#3a250d]'
+                        : 'border-amber-300/25 bg-black/45'
+                    }`}
+                  >
+                    {thumbUrl ? (
+                      <SmartMediaView
+                        mode="thumbnail"
+                        url={thumbUrl}
+                        alt={cat.label}
+                        className="w-full h-full object-cover"
+                        fallback={<span className="text-xl">{cat.emoji}</span>}
+                      />
+                    ) : (
+                      <span className="text-xl">{cat.emoji}</span>
+                    )}
+                  </div>
+                  <span
+                    className={`text-[10px] leading-tight text-center font-bold line-clamp-2 ${
+                      isActive ? 'text-[#fef3c7]' : 'text-[#cbb89d]'
+                    }`}
+                  >
+                    {cat.label}
+                  </span>
+                </button>
+              );
+            })}
+
+            {/* Compact Upload & Search Shortcuts tucked neatly at the bottom of rail */}
+            <div className="w-full px-1.5 pt-2 mt-auto pb-2 space-y-1.5 border-t border-white/[0.06]">
+              <button
+                type="button"
+                onClick={() => setShowStoreUploader((v) => !v)}
+                className={`w-full py-1.5 rounded-xl text-[9.5px] font-black flex flex-col items-center gap-0.5 border transition-colors ${
+                  showStoreUploader
+                    ? 'bg-amber-400 text-[#2a1707] border-amber-300'
+                    : 'bg-amber-500/15 text-amber-200 border-amber-400/30'
+                }`}
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>رفع وسام/ورق</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowUtilityTools((v) => !v)}
+                className={`w-full py-1.5 rounded-xl text-[9.5px] font-bold flex flex-col items-center gap-0.5 border transition-colors ${
+                  showUtilityTools
+                    ? 'bg-amber-400 text-[#2a1707] border-amber-300'
+                    : 'bg-black/30 text-[#d8c5ad] border-white/10'
+                }`}
+              >
+                <Search className="w-3.5 h-3.5" />
+                <span>بحث/ترتيب</span>
+              </button>
+            </div>
+          </aside>
+
+          {/* LEFT / MAIN 2-COLUMN CARDS WORKSPACE */}
+          <div className="flex-1 overflow-y-auto px-2.5 sm:px-3 py-2 space-y-2.5">
+            {/* Optional Search & Sort Utility Bar */}
+            {showUtilityTools && (
+              <div className="grid grid-cols-12 gap-1.5">
+                <div className="relative col-span-7">
+                  <Search className="w-3 h-3 text-amber-300/70 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="ابحث..."
+                    className="w-full min-h-[34px] rounded-xl bg-[#2c1d11] border border-amber-400/25 pr-7 pl-2 text-[11px] text-white placeholder:text-[#bfa88f]/60 focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+                <div className="relative col-span-5">
+                  <ArrowUpDown className="w-3 h-3 text-amber-400 absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <select
+                    value={sortMode}
+                    onChange={(e) => setSortMode(e.target.value as SortMode)}
+                    aria-label="ترتيب العناصر"
+                    className="w-full min-h-[34px] rounded-xl bg-[#2c1d11] border border-amber-400/25 pr-6 pl-1.5 text-[11px] text-amber-100 focus:border-amber-400 focus:outline-none"
+                  >
+                    <option value="default">الأحدث</option>
+                    <option value="price_asc">الأقل سعراً</option>
+                    <option value="price_desc">الأعلى سعراً</option>
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {/* Quick Upload Panel (Profile Cards & Badges) */}
+            {showStoreUploader && (
+              <form
+                onSubmit={(e) => handlePublishFromStore(e, false)}
+                className="p-3 rounded-2xl bg-[#2c1d11] border border-amber-400/35 space-y-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="font-black text-amber-300 text-[11px]">
+                    رفع ورق بروفايل أو وسام للمتجر
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowStoreUploader(false)}
+                    className="text-[#d9c4ab] hover:text-white"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setUploadType('profile_card')}
+                    className={`min-h-[34px] rounded-xl font-bold text-[11px] border ${
+                      uploadType === 'profile_card'
+                        ? 'bg-amber-400 text-[#2a1707] border-amber-300'
+                        : 'bg-[#1a1008] text-[#ead6be] border-white/10'
+                    }`}
+                  >
+                    🪪 ورق البروفايل
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setUploadType('badge')}
+                    className={`min-h-[34px] rounded-xl font-bold text-[11px] border ${
+                      uploadType === 'badge'
+                        ? 'bg-amber-400 text-[#2a1707] border-amber-300'
+                        : 'bg-[#1a1008] text-[#ead6be] border-white/10'
+                    }`}
+                  >
+                    🎖️ وسام شرف
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5">
+                  <input
+                    type="text"
+                    required
+                    value={uploadName}
+                    onChange={(e) => setUploadName(e.target.value)}
+                    placeholder={uploadType === 'profile_card' ? 'اسم الورق' : 'اسم الوسام'}
+                    className="col-span-2 min-h-[34px] rounded-xl bg-[#180f08] border border-white/12 px-2.5 text-[11px] text-white focus:border-amber-400 focus:outline-none"
+                  />
+                  <input
+                    type="number"
+                    min={0}
+                    step={500}
+                    value={uploadPrice}
+                    onChange={(e) => setUploadPrice(Math.max(0, Number(e.target.value) || 0))}
+                    placeholder="السعر"
+                    className="min-h-[34px] rounded-xl bg-[#180f08] border border-white/12 px-2 text-[11px] text-amber-300 font-mono font-bold tabular-nums focus:border-amber-400 focus:outline-none"
+                  />
+                </div>
+
+                <label className="min-h-[36px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold text-[11px] flex items-center justify-center gap-1.5 cursor-pointer">
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>
+                    {isUploadingFile
+                      ? 'جاري تجهيز الصور...'
+                      : uploadType === 'profile_card'
+                      ? 'اختر صورة من الجهاز'
+                      : 'اختر صورة أو عدة أوسمة'}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple={uploadType === 'badge'}
+                    className="hidden"
+                    onChange={(e) => void handleStoreUploadFile(e)}
+                  />
+                </label>
+
+                <input
+                  type="text"
+                  dir="ltr"
+                  value={uploadPreviewUrl}
+                  onChange={(e) => setUploadPreviewUrl(e.target.value)}
+                  placeholder="أو الصق رابط مباشر (PNG / WebP / GIF)"
+                  className="w-full min-h-[34px] rounded-xl bg-[#180f08] border border-white/12 px-2.5 text-sky-300 font-mono text-left text-[10px] focus:border-sky-400 focus:outline-none"
                 />
+
+                {uploadPreviewUrl.trim() && (
+                  <div className="flex items-center justify-center p-1.5 rounded-xl bg-[#160d06] border border-amber-400/25">
+                    <img
+                      src={uploadPreviewUrl.trim()}
+                      alt="معاينة"
+                      referrerPolicy="no-referrer"
+                      className={
+                        uploadType === 'profile_card'
+                          ? 'max-h-24 w-full object-cover rounded-lg'
+                          : 'h-12 w-12 object-contain rounded-lg'
+                      }
+                    />
+                  </div>
+                )}
+
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="submit"
+                    className="min-h-[34px] rounded-xl bg-gradient-to-r from-[#f7d36a] to-[#d97706] text-[#2a1707] font-black text-[11px]"
+                  >
+                    رفع للمتجر
+                  </button>
+                  <button
+                    type="button"
+                    onClick={(e) => handlePublishFromStore(e, true)}
+                    className="min-h-[34px] rounded-xl bg-[#2DD4BF]/20 border border-[#2DD4BF]/40 text-[#2EE6D0] font-black text-[11px]"
+                  >
+                    رفع + تفعيل
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {/* VIP Default Entrance Unequip Helper when viewing Entrances in Backpack */}
+            {section === 'backpack' &&
+              (activeCategory === 'all' || activeCategory === 'entrance') &&
+              currentUser.vipLevel >= 1 &&
+              currentUser.activeEntranceId !== '' &&
+              !ownedEntrances.some((e) => e.id === currentUser.activeEntranceId) && (
+                <div className="p-2.5 rounded-xl bg-[#2d1d10] border border-[#2DD4BF]/35 flex flex-wrap items-center justify-between gap-2 text-[10.5px]">
+                  <span className="text-[#a5f3fc] font-semibold">
+                    تعمل حالياً دخولية VIP {currentUser.vipLevel} الافتراضية.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => handleUnequipItem('entrance', 'الدخولية الافتراضية')}
+                    className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold"
+                  >
+                    إزالة الدخولية
+                  </button>
+                </div>
+              )}
+
+            {/* LUCKY BAG 2-COLUMN GRID */}
+            {activeCategory === 'lucky_bag' ? (
+              <div className="space-y-2.5">
+                {section === 'backpack' && (
+                  <div className="flex items-center justify-between gap-2 bg-[#2b1b0e] p-2 rounded-xl border border-white/[0.06]">
+                    <span className="text-[10.5px] text-[#e5d2ba] font-bold">الكمية:</span>
+                    <div className="flex items-center gap-1">
+                      {[1, 5, 10, 25].map((qty) => (
+                        <button
+                          key={qty}
+                          type="button"
+                          onClick={() => setSelectedBagCount(qty)}
+                          className={`px-2 py-0.5 rounded-lg text-[10px] font-mono font-bold ${
+                            selectedBagCount === qty
+                              ? 'bg-amber-400 text-[#2a1707]'
+                              : 'bg-[#1a1008] text-[#ead6be] border border-white/10'
+                          }`}
+                        >
+                          ×{qty}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {filteredLuckyGifts.length === 0 ? (
+                  <div className="py-10 px-4 rounded-2xl bg-[#2b1b0e] border border-white/[0.06] text-center space-y-3">
+                    <Sparkles className="w-8 h-8 text-amber-300 mx-auto" />
+                    <div className="space-y-1">
+                      <h4 className="text-xs font-black text-[#f5e7d6]">
+                        {section === 'backpack'
+                          ? 'لا توجد هدايا حظ في حقيبتك حالياً'
+                          : 'لا توجد هدايا حظ مطابقة'}
+                      </h4>
+                      <p className="text-[11px] text-[#d5bfa5]/80">
+                        {section === 'backpack'
+                          ? 'يمكنك الحصول على هدايا الحظ من صاروخ الغرفة أو تصفح المتجر.'
+                          : 'جرّب تغيير كلمة البحث أو تصفح بقية الأقسام.'}
+                      </p>
+                    </div>
+                    {section === 'backpack' && (
+                      <button
+                        type="button"
+                        onClick={() => jumpToStoreCategory('lucky_bag')}
+                        className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#f7d36a] to-[#d97706] text-[#2a1707] font-black text-xs inline-flex items-center gap-1.5"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        <span>تصفح المتجر</span>
+                      </button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 gap-2.5">
+                    {filteredLuckyGifts.map((entry) => {
+                      const gift = 'gift' in entry ? entry.gift : entry;
+                      const ownedCount = 'count' in entry ? entry.count : undefined;
+                      const isSelected = activeSelectedLucky?.gift.id === gift.id;
+
+                      return (
+                        <div
+                          key={gift.id}
+                          onClick={() => setSelectedLuckyGiftId(gift.id)}
+                          className={`rounded-[14px] p-2.5 flex flex-col justify-between cursor-pointer transition-all ${
+                            isSelected
+                              ? 'bg-gradient-to-b from-[#7a5b3c] to-[#5a4128] border-[1.5px] border-[#fef3c7] shadow-[0_0_18px_rgba(253,224,71,0.22)]'
+                              : 'bg-[#3b2715]/95 border border-white/[0.08] hover:border-amber-300/35'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[11px] font-bold mb-1.5">
+                            <span className="text-[#f3e6d3] truncate">
+                              {typeof ownedCount === 'number' ? `متاح ×${ownedCount}` : gift.nameAr}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setSelectedLuckyGiftId(gift.id);
+                                handleOpenLuckyGiftInRoom(gift.id);
+                              }}
+                              className="w-5 h-5 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white shrink-0"
+                            >
+                              <Play className="w-2.5 h-2.5 fill-current" />
+                            </button>
+                          </div>
+
+                          <div className="aspect-square w-full rounded-[14px] overflow-hidden bg-black/35 flex items-center justify-center p-2">
+                            {gift.imageUrl ? (
+                              <SmartMediaView
+                                mode="thumbnail"
+                                url={gift.imageUrl}
+                                alt={gift.nameAr}
+                                className="w-[84%] h-[84%] object-contain"
+                                fallback={<span className="text-4xl">{gift.icon}</span>}
+                              />
+                            ) : (
+                              <span className="text-4xl">{gift.icon}</span>
+                            )}
+                          </div>
+
+                          <div className="mt-2 flex items-center justify-center gap-1.5">
+                            <span className="text-[14px] font-black tabular-nums text-white">
+                              {formatCompactCoins(gift.coinPrice)}
+                            </span>
+                            <GoldStarCoin />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ) : activeItemsList.length === 0 ? (
+              <div className="py-10 px-4 rounded-2xl bg-[#2b1b0e] border border-white/[0.06] text-center space-y-3">
+                <div className="w-12 h-12 mx-auto rounded-2xl bg-amber-400/10 border border-amber-400/30 flex items-center justify-center text-amber-300">
+                  {section === 'store' ? (
+                    <ShoppingBag className="w-6 h-6" />
+                  ) : (
+                    <Crown className="w-6 h-6" />
+                  )}
+                </div>
+                <div className="space-y-1 max-w-xs mx-auto">
+                  <h4 className="text-xs font-black text-[#f5e7d6]">
+                    {section === 'store'
+                      ? publicStoreItems.length === 0
+                        ? 'المتجر جاهز لاستقبال مقتنياتك'
+                        : 'لا توجد نتائج مطابقة'
+                      : allOwnedWearables.length === 0
+                      ? 'حقيبتك فارغة حالياً'
+                      : 'لا توجد عناصر في هذا القسم'}
+                  </h4>
+                  <p className="text-[11px] text-[#d5bfa5]/80 leading-relaxed">
+                    {section === 'store'
+                      ? 'ارفع الإطارات أو الدخوليات أو الأوسمة لتظهر هنا فوراً.'
+                      : 'اشترِ مقتنياتك الفاخرة من المتجر لتنتقل فوراً إلى حقيبتك.'}
+                  </p>
+                </div>
+                {section === 'backpack' ? (
+                  <button
+                    type="button"
+                    onClick={() => jumpToStoreCategory(activeCategory)}
+                    className="px-5 py-2 rounded-xl bg-gradient-to-r from-[#f7d36a] to-[#d97706] text-[#2a1707] font-black text-xs inline-flex items-center gap-1.5 shadow"
+                  >
+                    <ShoppingBag className="w-3.5 h-3.5" />
+                    <span>تصفح المتجر للشراء</span>
+                  </button>
+                ) : (
+                  publicStoreItems.length === 0 &&
+                  isAdminAccount && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        setCurrentView('admin_dashboard');
+                      }}
+                      className="px-4 py-2 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-black text-xs inline-flex items-center gap-1.5"
+                    >
+                      <Shield className="w-3.5 h-3.5" />
+                      <span>فتح لوحة المدير</span>
+                    </button>
+                  )
+                )}
+              </div>
+            ) : (
+              /* ============================================================== */
+              /* 2-COLUMN BRONZE STORE / BACKPACK CARDS (100% MATCH TO SCREENSHOT) */
+              /* ============================================================== */
+              <div className="grid grid-cols-2 gap-2.5 pb-2">
+                {activeItemsList.map((item) => {
+                  const owned = isStoreItemOwned(item.id);
+                  const equipped = isItemEquipped(item);
+                  const remainingDays = owned ? getRemainingDays(item.id) : 0;
+                  const isSelected = activeSelectedItem?.id === item.id;
+
+                  return (
+                    <div
+                      key={`${section}_${item.id}`}
+                      onClick={() => setSelectedStoreItemId(item.id)}
+                      className={`rounded-[14px] p-2.5 flex flex-col justify-between cursor-pointer transition-all ${
+                        isSelected
+                          ? 'bg-gradient-to-b from-[#7a5b3c] to-[#5a4128] border-[1.5px] border-[#fef3c7] shadow-[0_0_18px_rgba(253,224,71,0.22)]'
+                          : 'bg-[#3b2715]/95 border border-white/[0.08] hover:border-amber-300/35'
+                      }`}
+                    >
+                      {/* Top Row: Duration on Right ("7 يوما") | Play/Preview Circle on Left ("▶") */}
+                      <div className="flex items-center justify-between text-[11px] font-bold mb-1.5 gap-1">
+                        <span className="text-[#f3e6d3] truncate">
+                          {section === 'backpack'
+                            ? equipped
+                              ? `مرتدى · ${remainingDays}ي`
+                              : `${remainingDays} يوما`
+                            : owned
+                            ? `بالحقيبة · ${remainingDays}ي`
+                            : `${item.durationDays} يوما`}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setSelectedStoreItemId(item.id);
+                            triggerCardPreview(item);
+                          }}
+                          title="معاينة"
+                          className="w-5 h-5 rounded-full bg-white/15 hover:bg-white/25 flex items-center justify-center text-white shrink-0 transition-colors"
+                        >
+                          {item.type === 'frame' ? (
+                            <Eye className="w-2.5 h-2.5" />
+                          ) : (
+                            <Play className="w-2.5 h-2.5 fill-current" />
+                          )}
+                        </button>
+                      </div>
+
+                      {/* Center Square Artwork Pedestal */}
+                      <div className="relative aspect-square w-full rounded-[14px] overflow-hidden bg-black/35 flex items-center justify-center">
+                        {renderCardMedia(item)}
+                        {item.isVipExclusive && item.vipLevelReq && (
+                          <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-amber-400 text-[#2a1707] text-[9px] font-black">
+                            VIP {item.vipLevelReq}
+                          </span>
+                        )}
+                      </div>
+
+                      {/* Bottom Coin Price + Star-Coin Icon ("180M 🪙") */}
+                      <div className="mt-2 space-y-0.5 text-center">
+                        <div className="text-[10.5px] font-bold text-[#e5d2ba]/85 truncate">
+                          {item.nameAr}
+                        </div>
+                        <div className="flex items-center justify-center gap-1.5">
+                          <span className="text-[15px] font-black tabular-nums text-white leading-none">
+                            {formatCompactCoins(item.priceCoins)}
+                          </span>
+                          <GoldStarCoin />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* ============================================================== */}
+        {/* BOTTOM FIXED BRONZE BAR (100% EXACT MATCH TO SCREENSHOT)       */}
+        {/* Right: Coin Balance + '<' Wallet Trigger | Left: [تقديم / شراء] or [مظهري / ارتداء] */}
+        {/* ============================================================== */}
+        <div className="relative z-10 px-3.5 py-2.5 bg-gradient-to-r from-[#4b3112] via-[#3d280d] to-[#573913] border-t border-amber-400/20 flex items-center justify-between gap-2 shrink-0">
+          {/* Right Side (RTL start): Wallet Coins + Chevron */}
+          <button
+            type="button"
+            onClick={() => setActiveModal('wallet')}
+            className="flex items-center gap-1.5 px-2 py-1 rounded-xl hover:bg-black/20 active:scale-95 transition"
+            title="شحن العملات الذهبية"
+          >
+            <GoldStarCoin className="w-4 h-4" />
+            <span className="text-sm font-black tabular-nums text-white">
+              {formatCompactCoins(currentUser.coins)}
+            </span>
+            <ChevronLeft className="w-4 h-4 text-amber-200/85" />
+          </button>
+
+          {/* Left Side (RTL end): Dual Action Pills matching [تقديم] + [شراء] */}
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={handleBottomSecondaryAction}
+              className="min-h-[38px] px-5 rounded-full bg-[#3a250d]/85 hover:bg-[#4b3112] border border-amber-300/60 text-[#fde68a] font-black text-xs transition-colors active:scale-95"
+            >
+              {secondaryBottomLabel}
+            </button>
+            <button
+              type="button"
+              onClick={handleBottomPrimaryAction}
+              className="min-h-[38px] px-6 rounded-full bg-gradient-to-b from-[#fef08a] via-[#facc15] to-[#ca8a04] hover:brightness-105 text-[#3a2204] font-black text-xs shadow-[0_4px_14px_rgba(234,179,8,0.4)] transition-all active:scale-95"
+            >
+              {primaryBottomLabel}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* ============================================================== */}
+      {/* ACTIVE LOADOUT & TRY-ON MODAL (Opened by 'تقديم / مظهري / تجربة') */}
+      {/* ============================================================== */}
+      {loadoutModalOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={(e) => {
+            e.stopPropagation();
+            setLoadoutModalOpen(false);
+          }}
+        >
+          <div
+            className="w-full max-w-[350px] rounded-3xl bg-gradient-to-b from-[#3b2715] to-[#1e130b] border border-amber-400/45 p-4 text-white space-y-3.5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Crown className="w-5 h-5 text-amber-300" />
+                <h4 className="text-sm font-black text-amber-200">مظهري وتجربة العناصر</h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLoadoutModalOpen(false)}
+                className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-amber-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-2xl bg-[#22150c] border border-amber-400/25 flex items-center gap-3">
+              <div className="relative w-16 h-16 shrink-0 flex items-center justify-center">
                 <div
                   className={
                     displayedShowcaseFrame?.previewUrl
-                      ? 'w-12 h-12 rounded-full overflow-hidden'
-                      : `w-14 h-14 rounded-full overflow-hidden p-0.5 border-2 ${
+                      ? 'w-11 h-11 rounded-full overflow-hidden'
+                      : `w-13 h-13 rounded-full overflow-hidden p-0.5 border-2 ${
                           displayedShowcaseFrame ? 'border-amber-400' : 'border-white/20'
                         }`
                   }
@@ -1166,497 +1585,124 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
                     mode="thumbnail"
                     url={displayedShowcaseFrame.previewUrl}
                     alt={displayedShowcaseFrame.nameAr}
-                    className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[84px] h-[84px] object-contain z-20"
+                    className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[72px] h-[72px] object-contain z-20"
                     fallback={null}
                   />
                 )}
               </div>
-
-              <div className="min-w-0 space-y-1">
-                <div className="text-sm font-black text-white flex items-center gap-2 flex-wrap">
+              <div className="min-w-0 text-right space-y-1">
+                <div className="text-sm font-black text-white flex items-center gap-1.5">
                   <span className="truncate">{currentUser.displayName}</span>
-                  <span className="text-xs font-mono text-amber-300">
-                    VIP {currentUser.vipLevel}
-                  </span>
-                  {tryOnFrame && (
-                    <span className="text-[11px] text-amber-200 font-bold">
-                      · تجربة مباشرة: {tryOnFrame.nameAr}
-                    </span>
-                  )}
+                  <span className="text-xs font-mono text-amber-300">VIP {currentUser.vipLevel}</span>
                 </div>
-                <div className="text-[11px] sm:text-xs text-slate-300/85">
-                  {equippedFrame ? `الإطار: ${equippedFrame.nameAr}` : 'بدون إطار'} ·{' '}
-                  {equippedEntrance ? `الدخولية: ${equippedEntrance.nameAr}` : 'بدون دخولية'}
+                <div className="text-[11px] text-[#e5d2ba]/85">
+                  مقتنياتك: <strong className="text-amber-300 font-mono">{totalOwnedWearablesCount}</strong> · حظ الهدايا{' '}
+                  <strong className="text-[#2EE6D0] font-mono">{luckyConfig.winRatePercent}%</strong>
                 </div>
-
-                {tryOnFrame ? (
+                {tryOnFrame && (
                   <button
                     type="button"
                     onClick={() => setTryOnFrame(null)}
-                    className="text-[11px] font-bold text-amber-300 hover:text-amber-200 underline underline-offset-4"
+                    className="text-[11px] font-bold text-amber-300 underline underline-offset-4"
                   >
-                    إنهاء التجربة والعودة لإطاري الحالي
+                    إنهاء تجربة ({tryOnFrame.nameAr})
                   </button>
-                ) : (
-                  (currentUser.activeFrameId ||
-                    currentUser.activeEntranceId ||
-                    currentUser.activeBadgeId ||
-                    currentUser.activeBubbleId ||
-                    currentUser.activeProfileCardId ||
-                    (currentUser.vipLevel >= 1 && currentUser.activeEntranceId !== '')) && (
-                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
-                      {currentUser.activeProfileCardId && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleUnequipItem('profile_card', equippedProfileCard?.nameAr || 'ورق البروفايل')
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-[11px] font-bold transition-colors"
-                        >
-                          إزالة ورق البروفايل
-                        </button>
-                      )}
-                      {currentUser.activeFrameId && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleUnequipItem('frame', equippedFrame?.nameAr || 'الإطار')
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-[11px] font-bold transition-colors"
-                        >
-                          إزالة الإطار
-                        </button>
-                      )}
-                      {(currentUser.activeEntranceId ||
-                        (currentUser.vipLevel >= 1 && currentUser.activeEntranceId !== '')) && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleUnequipItem('entrance', equippedEntrance?.nameAr || 'الدخولية')
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-[11px] font-bold transition-colors"
-                        >
-                          إزالة الدخولية
-                        </button>
-                      )}
-                      {currentUser.activeBadgeId && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleUnequipItem('badge', equippedBadge?.nameAr || 'الوسام')
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-[11px] font-bold transition-colors"
-                        >
-                          إزالة الوسام
-                        </button>
-                      )}
-                      {currentUser.activeBubbleId && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleUnequipItem('bubble', equippedBubble?.nameAr || 'الفقاعة')
-                          }
-                          className="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-400/35 text-rose-200 text-[11px] font-bold transition-colors"
-                        >
-                          إزالة الفقاعة
-                        </button>
-                      )}
-                    </div>
-                  )
                 )}
               </div>
             </div>
 
-            <div className="flex items-center justify-between sm:flex-col sm:items-end gap-1.5 w-full sm:w-auto border-t sm:border-t-0 border-white/10 pt-2.5 sm:pt-0 shrink-0">
-              <div className="text-[11px] text-slate-400">
-                مقتنياتك: <strong className="font-mono text-amber-300">{totalOwnedWearablesCount}</strong> · حظ الهدايا{' '}
-                <strong className="font-mono text-[#2EE6D0]">{luckyConfig.winRatePercent}%</strong>
-              </div>
-              {section === 'store' ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSection('backpack');
-                    setTryOnFrame(null);
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/14 border border-amber-400/25 text-[11px] font-bold text-amber-200 flex items-center gap-1.5 transition-colors"
-                >
-                  <Backpack className="w-3.5 h-3.5 text-amber-400" />
-                  <span>فتح الحقيبة</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSection('store');
-                    setTryOnFrame(null);
-                  }}
-                  className="px-3 py-1.5 rounded-xl bg-amber-400/15 hover:bg-amber-400/25 border border-amber-400/35 text-[11px] font-black text-amber-300 flex items-center gap-1.5 transition-colors"
-                >
-                  <ShoppingBag className="w-3.5 h-3.5" />
-                  <span>تسوق الآن</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* ========================================================== */}
-          {/* 100% UNIFIED TOOLBAR & SHOWCASE GALLERY (STORE + BACKPACK) */}
-          {/* ========================================================== */}
-          <div className="space-y-4">
-            {/* Shared Category Strip + Upload Trigger + Search/Sort */}
-            <div className="space-y-2.5">
-              <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5 text-xs flex-1">
-                  {categoryTabs.map((cat) => (
-                    <button
-                      key={cat.id}
-                      type="button"
-                      onClick={() => setActiveCategory(cat.id)}
-                      className={`min-h-[38px] px-3.5 rounded-xl font-bold whitespace-nowrap transition-all ${
-                        activeCategory === cat.id
-                          ? 'bg-gradient-to-r from-[#f7d36a] to-[#eab308] text-slate-950 shadow-md shadow-amber-500/15'
-                          : 'bg-[#1a1b21] text-slate-300 hover:text-amber-200 border border-white/10'
-                      }`}
-                    >
-                      {cat.label}
-                    </button>
-                  ))}
+            {activeSelectedItem && (
+              <div className="p-2.5 rounded-xl bg-black/25 border border-amber-300/20 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <div className="text-[10px] text-amber-200/75">العنصر المحدد:</div>
+                  <div className="font-bold text-white truncate">{activeSelectedItem.nameAr}</div>
                 </div>
-
-                <button
-                  type="button"
-                  onClick={() => setShowStoreUploader((v) => !v)}
-                  className={`min-h-[38px] px-3 rounded-xl font-black text-[11px] flex items-center gap-1.5 shrink-0 border transition-all ${
-                    showStoreUploader
-                      ? 'bg-amber-400 text-slate-950 border-amber-300'
-                      : 'bg-amber-500/18 hover:bg-amber-500/28 text-amber-200 border-amber-400/40'
-                  }`}
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  <span>رفع بروفايل / وسام</span>
-                </button>
-              </div>
-
-              {/* Quick Upload Panel for Profile Card Backgrounds & Medals */}
-              {showStoreUploader && (
-                <form
-                  onSubmit={(e) => handlePublishFromStore(e, false)}
-                  className="p-3.5 sm:p-4 rounded-2xl bg-gradient-to-b from-[#1e1f27] to-[#14151a] border border-amber-400/35 space-y-3 text-xs"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-black text-amber-300">
-                      رفع ورق ملف شخصي أو وسام مباشرة في المتجر
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setShowStoreUploader(false)}
-                      className="text-slate-400 hover:text-white"
-                    >
-                      <X className="w-4 h-4" />
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-2 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => setUploadType('profile_card')}
-                      className={`min-h-[38px] rounded-xl font-bold border transition-colors ${
-                        uploadType === 'profile_card'
-                          ? 'bg-amber-400 text-slate-950 border-amber-300'
-                          : 'bg-[#121318] text-slate-300 border-white/10'
-                      }`}
-                    >
-                      🪪 ورق خلفية البروفايل
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setUploadType('badge')}
-                      className={`min-h-[38px] rounded-xl font-bold border transition-colors ${
-                        uploadType === 'badge'
-                          ? 'bg-amber-400 text-slate-950 border-amber-300'
-                          : 'bg-[#121318] text-slate-300 border-white/10'
-                      }`}
-                    >
-                      🎖️ وسام شرف
-                    </button>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <input
-                      type="text"
-                      required
-                      value={uploadName}
-                      onChange={(e) => setUploadName(e.target.value)}
-                      placeholder={
-                        uploadType === 'profile_card'
-                          ? 'اسم ورق البروفايل (مثال: التنين الذهبي)'
-                          : 'اسم الوسام (مثال: وسام القائد VIP)'
-                      }
-                      className="sm:col-span-2 min-h-[38px] rounded-xl bg-[#101116] border border-white/12 px-3 text-white focus:border-amber-400 focus:outline-none"
-                    />
-                    <input
-                      type="number"
-                      min={0}
-                      step={500}
-                      value={uploadPrice}
-                      onChange={(e) => setUploadPrice(Math.max(0, Number(e.target.value) || 0))}
-                      placeholder="السعر"
-                      className="min-h-[38px] rounded-xl bg-[#101116] border border-white/12 px-3 text-amber-300 font-mono font-bold tabular-nums focus:border-amber-400 focus:outline-none"
-                    />
-                  </div>
-
-                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
-                    <label className="min-h-[40px] px-3.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold flex items-center justify-center gap-2 cursor-pointer shrink-0">
-                      <Upload className="w-4 h-4" />
-                      <span>
-                        {isUploadingFile
-                          ? 'جاري تجهيز الصور...'
-                          : uploadType === 'profile_card'
-                          ? 'اختر صورة ورق البروفايل من الجهاز'
-                          : 'اختر صورة أو عدة أوسمة معاً من الجهاز'}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple={uploadType === 'badge'}
-                        className="hidden"
-                        onChange={(e) => void handleStoreUploadFile(e)}
-                      />
-                    </label>
-                    <input
-                      type="text"
-                      dir="ltr"
-                      value={uploadPreviewUrl}
-                      onChange={(e) => setUploadPreviewUrl(e.target.value)}
-                      placeholder="أو الصق رابط مباشر (PNG / WebP / GIF)"
-                      className="flex-1 min-h-[40px] rounded-xl bg-[#101116] border border-white/12 px-3 text-sky-300 font-mono text-left text-[11px] focus:border-sky-400 focus:outline-none"
-                    />
-                  </div>
-
-                  {uploadPreviewUrl.trim() && (
-                    <div className="flex items-center justify-center p-2 rounded-xl bg-[#0d0e12] border border-amber-400/25">
-                      <img
-                        src={uploadPreviewUrl.trim()}
-                        alt="معاينة"
-                        referrerPolicy="no-referrer"
-                        className={
-                          uploadType === 'profile_card'
-                            ? 'max-h-36 w-full object-cover rounded-xl'
-                            : 'h-16 w-16 object-contain rounded-xl'
-                        }
-                      />
-                    </div>
-                  )}
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <button
-                      type="submit"
-                      className="min-h-[40px] rounded-xl bg-gradient-to-r from-[#f7d36a] to-[#eab308] text-slate-950 font-black"
-                    >
-                      رفع للمتجر الآن
-                    </button>
-                    <button
-                      type="button"
-                      onClick={(e) => handlePublishFromStore(e, true)}
-                      className="min-h-[40px] rounded-xl bg-[#2DD4BF]/20 hover:bg-[#2DD4BF]/30 border border-[#2DD4BF]/40 text-[#2EE6D0] font-black"
-                    >
-                      رفع + تفعيل على ملفّي فوراً
-                    </button>
-                  </div>
-                </form>
-              )}
-
-              {/* Shared Search & Sort Bar (Identical in Store & Backpack) */}
-              <div className="grid grid-cols-12 gap-2">
-                <div className="relative col-span-7 sm:col-span-8">
-                  <Search className="w-3.5 h-3.5 text-amber-300/70 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    type="text"
-                    value={searchQuery}
-                    onChange={(e) => setSearchQuery(e.target.value)}
-                    placeholder="ابحث عن ورق بروفايل أو وسام أو إطار..."
-                    className="w-full min-h-[38px] rounded-xl bg-[#18191e] border border-white/10 pr-9 pl-3 text-xs text-white placeholder:text-slate-500 focus:border-amber-400 focus:outline-none"
-                  />
-                </div>
-                <div className="relative col-span-5 sm:col-span-4">
-                  <ArrowUpDown className="w-3.5 h-3.5 text-amber-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <select
-                    value={sortMode}
-                    onChange={(e) => setSortMode(e.target.value as SortMode)}
-                    aria-label="ترتيب العناصر"
-                    className="w-full min-h-[38px] rounded-xl bg-[#18191e] border border-white/10 pr-8 pl-2 text-xs text-slate-200 focus:border-amber-400 focus:outline-none"
-                  >
-                    <option value="default">الأحدث</option>
-                    <option value="price_asc">الأقل سعراً</option>
-                    <option value="price_desc">الأعلى سعراً</option>
-                  </select>
-                </div>
-              </div>
-            </div>
-
-            {/* VIP Default Entrance Unequip Helper when viewing Entrances in Backpack */}
-            {section === 'backpack' &&
-              (activeCategory === 'all' || activeCategory === 'entrance') &&
-              currentUser.vipLevel >= 1 &&
-              currentUser.activeEntranceId !== '' &&
-              !ownedEntrances.some((e) => e.id === currentUser.activeEntranceId) && (
-                <div className="p-3.5 rounded-2xl bg-[#182228] border border-[#2DD4BF]/35 flex flex-wrap items-center justify-between gap-3 text-xs">
-                  <span className="text-[#a5f3fc] font-semibold">
-                    تعمل حالياً دخولية VIP {currentUser.vipLevel} الافتراضية عند دخولك الغرف.
-                  </span>
+                {section === 'store' ? (
                   <button
                     type="button"
-                    onClick={() => handleUnequipItem('entrance', 'الدخولية الافتراضية')}
-                    className="min-h-[34px] px-3.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 font-bold transition-colors"
+                    onClick={() => handleBuyStoreItem(activeSelectedItem)}
+                    className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#fef08a] to-[#ca8a04] text-[#2a1707] font-black text-[11px] shrink-0"
                   >
-                    إزالة الدخولية
+                    {isStoreItemOwned(activeSelectedItem.id) ? 'تمديد' : 'شراء الآن'}
                   </button>
-                </div>
-              )}
-
-            {/* Lucky Gifts View (when activeCategory === 'lucky_bag') */}
-            {activeCategory === 'lucky_bag' ? (
-              <div className="space-y-4">
-                {section === 'backpack' && (
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="text-xs text-slate-300">
-                      هدايا الحظ المخزنة في حقيبتك — أرسلها داخل أي غرفة:
-                    </div>
-                    <div className="flex items-center gap-1.5">
-                      {[1, 5, 10, 25].map((qty) => (
-                        <button
-                          key={qty}
-                          type="button"
-                          onClick={() => setSelectedBagCount(qty)}
-                          className={`px-2.5 py-1 rounded-lg text-xs font-mono font-bold transition-colors ${
-                            selectedBagCount === qty
-                              ? 'bg-amber-400 text-slate-950'
-                              : 'bg-white/8 text-slate-300 hover:bg-white/14'
-                          }`}
-                        >
-                          ×{qty}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {filteredLuckyGifts.length === 0 ? (
-                  <div className="py-12 px-5 rounded-3xl bg-gradient-to-b from-[#1a1b21] to-[#131418] border border-white/10 text-center space-y-4">
-                    <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-400/10 border border-amber-400/30 flex items-center justify-center text-amber-300">
-                      <Sparkles className="w-8 h-8" />
-                    </div>
-                    <div className="space-y-1.5 max-w-md mx-auto">
-                      <h4 className="text-sm font-black text-white">
-                        {section === 'backpack'
-                          ? 'لا توجد هدايا حظ في حقيبتك حالياً'
-                          : 'لا توجد هدايا حظ مطابقة'}
-                      </h4>
-                      <p className="text-xs text-slate-400 leading-relaxed">
-                        {section === 'backpack'
-                          ? 'يمكنك الحصول على هدايا الحظ من صاروخ الغرفة أو كيس الحظ أو تصفح متجر هدايا الحظ.'
-                          : 'جرّب تغيير كلمة البحث أو تصفح بقية أقسام المتجر.'}
-                      </p>
-                    </div>
-                    {section === 'backpack' && (
-                      <button
-                        type="button"
-                        onClick={() => jumpToStoreCategory('lucky_bag')}
-                        className="min-h-[44px] px-6 rounded-xl bg-gradient-to-r from-[#f7d36a] via-[#eab308] to-[#d97706] hover:brightness-105 text-slate-950 font-black text-xs inline-flex items-center gap-2 shadow-lg shadow-amber-500/20 transition-all"
-                      >
-                        <ShoppingBag className="w-4 h-4" />
-                        <span>تصفح المتجر الملكي</span>
-                      </button>
-                    )}
-                  </div>
+                ) : isItemEquipped(activeSelectedItem) ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleUnequipItem(activeSelectedItem.type, activeSelectedItem.nameAr, activeSelectedItem.id)
+                    }
+                    className="px-3 py-1.5 rounded-lg bg-rose-500/25 border border-rose-400/45 text-rose-200 font-black text-[11px] shrink-0"
+                  >
+                    إزالة
+                  </button>
                 ) : (
-                  <div className="grid grid-cols-2 gap-3 sm:gap-4">
-                    {section === 'store'
-                      ? (filteredLuckyGifts as typeof luckyStoreGifts).map((gift) =>
-                          renderUnifiedLuckyGiftCard(gift)
-                        )
-                      : (filteredLuckyGifts as typeof ownedBagGiftEntries).map(({ gift, count }) =>
-                          renderUnifiedLuckyGiftCard(gift, count)
-                        )}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleEquipOwnedItem(activeSelectedItem)}
+                    className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#fef08a] to-[#ca8a04] text-[#2a1707] font-black text-[11px] shrink-0"
+                  >
+                    ارتداء
+                  </button>
                 )}
               </div>
-            ) : activeItemsList.length === 0 ? (
-              <div className="py-12 px-5 rounded-3xl bg-gradient-to-b from-[#1a1b21] to-[#131418] border border-white/10 text-center space-y-4">
-                <div className="w-16 h-16 mx-auto rounded-2xl bg-amber-400/10 border border-amber-400/30 flex items-center justify-center text-amber-300">
-                  {section === 'store' ? (
-                    <ShoppingBag className="w-8 h-8" />
+            )}
+
+            <div className="space-y-1.5 text-xs">
+              {[
+                { type: 'profile_card' as const, label: 'خلفية البروفايل', item: equippedProfileCard, activeId: currentUser.activeProfileCardId },
+                { type: 'frame' as const, label: 'الإطار', item: equippedFrame, activeId: currentUser.activeFrameId },
+                { type: 'entrance' as const, label: 'الدخولية', item: equippedEntrance, activeId: currentUser.activeEntranceId },
+                { type: 'badge' as const, label: 'الوسام', item: equippedBadge, activeId: currentUser.activeBadgeId },
+                { type: 'bubble' as const, label: 'الفقاعة', item: equippedBubble, activeId: currentUser.activeBubbleId },
+              ].map((slot) => (
+                <div
+                  key={slot.type}
+                  className="rounded-xl bg-white/[0.06] border border-white/[0.08] px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <div className="text-right min-w-0">
+                    <div className="text-[10px] text-amber-200/75">{slot.label}</div>
+                    <div className="font-bold text-white truncate">
+                      {slot.item?.nameAr || 'غير محدد'}
+                    </div>
+                  </div>
+                  {slot.activeId ? (
+                    <button
+                      type="button"
+                      onClick={() => handleUnequipItem(slot.type, slot.item?.nameAr || slot.label)}
+                      className="px-2.5 py-1 rounded-lg bg-rose-500/20 border border-rose-400/40 text-rose-200 font-bold text-[11px] shrink-0"
+                    >
+                      إزالة
+                    </button>
                   ) : (
-                    <Crown className="w-8 h-8" />
-                  )}
-                </div>
-                <div className="space-y-1.5 max-w-md mx-auto">
-                  <h4 className="text-sm font-black text-white">
-                    {section === 'store'
-                      ? publicStoreItems.length === 0
-                        ? 'المتجر الملكي جاهز لاستقبال مقتنياتك'
-                        : 'لا توجد نتائج مطابقة للبحث'
-                      : allOwnedWearables.length === 0
-                      ? 'حقيبتك الملكية فارغة حالياً'
-                      : searchQuery.trim()
-                      ? 'لا توجد نتائج مطابقة للبحث في حقيبتك'
-                      : 'لا تملك أي عناصر في هذا القسم حالياً'}
-                  </h4>
-                  <p className="text-xs text-slate-400 leading-relaxed">
-                    {section === 'store'
-                      ? publicStoreItems.length === 0
-                        ? 'ارفع الإطارات أو الدخوليات أو الأوسمة من لوحة المدير لتظهر هنا فوراً لجميع المستخدمين.'
-                        : 'جرّب تغيير كلمة البحث أو استعراض كل الأقسام.'
-                      : 'اشترِ مقتنياتك الفاخرة من المتجر لتنتقل فوراً إلى حقيبتك وتتحكم في ارتدائها وإزالتها.'}
-                  </p>
-                </div>
-                {section === 'backpack' ? (
-                  <button
-                    type="button"
-                    onClick={() => jumpToStoreCategory(activeCategory)}
-                    className="min-h-[44px] px-6 rounded-xl bg-gradient-to-r from-[#f7d36a] via-[#eab308] to-[#d97706] hover:brightness-105 text-slate-950 font-black text-xs inline-flex items-center gap-2 shadow-lg shadow-amber-500/20 transition-all"
-                  >
-                    <ShoppingBag className="w-4 h-4" />
-                    <span>تصفح المتجر الملكي للشراء</span>
-                  </button>
-                ) : (
-                  publicStoreItems.length === 0 &&
-                  isAdminAccount && (
                     <button
                       type="button"
                       onClick={() => {
-                        onClose();
-                        setCurrentView('admin_dashboard');
+                        setLoadoutModalOpen(false);
+                        setActiveCategory(slot.type);
                       }}
-                      className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-indigo-500 to-purple-600 text-white font-black text-xs inline-flex items-center gap-2 transition-all"
+                      className="px-2.5 py-1 rounded-lg bg-amber-400/20 border border-amber-400/35 text-amber-200 font-bold text-[11px] shrink-0"
                     >
-                      <Shield className="w-4 h-4" />
-                      <span>فتح لوحة المدير لإضافة عناصر</span>
+                      اختيار
                     </button>
-                  )
-                )}
-              </div>
-            ) : (
-              <div className="grid grid-cols-2 gap-3 sm:gap-4">
-                {activeItemsList.map((item) => renderUnifiedItemCard(item))}
-              </div>
-            )}
+                  )}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
-      </div>
+      )}
 
       {/* Fullscreen Store/Backpack Entrance Effect Preview Overlay */}
       {previewEntrance && (
         <div
-          className="fixed inset-0 z-[60] bg-black/88 backdrop-blur-md flex items-center justify-center p-4"
+          className="fixed inset-0 z-[80] bg-black/88 backdrop-blur-md flex items-center justify-center p-4"
           onClick={(e) => {
             e.stopPropagation();
             setPreviewEntrance(null);
           }}
         >
           <div
-            className="relative w-full max-w-sm aspect-[9/16] max-h-[82dvh] rounded-3xl overflow-hidden bg-[#111214] border border-amber-400/60 shadow-2xl flex flex-col items-center justify-center"
+            className="relative w-full max-w-sm aspect-[9/16] max-h-[82dvh] rounded-3xl overflow-hidden bg-[#1e130b] border border-amber-400/60 shadow-2xl flex flex-col items-center justify-center"
             onClick={(e) => e.stopPropagation()}
           >
             <button

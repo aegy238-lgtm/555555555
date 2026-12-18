@@ -17,6 +17,7 @@ import {
 import { SmartMediaView } from './SmartMediaView';
 import { resolveGiftStageMedia } from '../utils/mediaFormats';
 import { CP_EXCLUSIVE_GIFT, CP_EXCLUSIVE_GIFT_ID } from '../data/appDefaults';
+import { getCpTierVisual } from '../utils/cpTiers';
 
 interface CpCenterModalProps {
   onClose: () => void;
@@ -116,6 +117,7 @@ const WheelGondolaPod: React.FC<GondolaPodProps> = ({
   const user2Avatar = bond ? resolveAvatar(bond.user2Id, bond.user2Avatar) : '';
   const user1Name = bond ? resolveName(bond.user1Id, bond.user1Name) : '';
   const user2Name = bond ? resolveName(bond.user2Id, bond.user2Name) : '';
+  const podTier = getCpTierVisual(bond?.level || 1);
 
   return (
     <button
@@ -125,7 +127,7 @@ const WheelGondolaPod: React.FC<GondolaPodProps> = ({
       className="absolute -translate-x-1/2 -translate-y-1/2 z-20 flex flex-col items-center group focus:outline-none active:scale-95 transition-transform"
     >
       {/* Top 3D Metallic Rank Heading */}
-      <div className="relative z-20 -mb-2.5 px-2">
+      <div className="relative z-20 -mb-2.5 px-2 flex items-center gap-1">
         <span
           className={`text-[15px] font-black tracking-wide bg-gradient-to-b ${RANK_LABEL_GRADIENTS[rank]} bg-clip-text text-transparent`}
           style={{
@@ -134,6 +136,11 @@ const WheelGondolaPod: React.FC<GondolaPodProps> = ({
         >
           TOP{rank}
         </span>
+        {bond && (
+          <span className="px-1 py-0.2 rounded-full bg-[#3b0764]/85 text-[#fde68a] text-[8px] font-black border border-amber-300/60">
+            Lv.{bond.level}
+          </span>
+        )}
       </div>
 
       {/* Twin Gold-Filigree Circular Portraits */}
@@ -143,15 +150,16 @@ const WheelGondolaPod: React.FC<GondolaPodProps> = ({
       </div>
 
       {/* Rose-Pink Crystal & Gold Score Plaque */}
-      <div className="relative z-20 -mt-2 min-w-[96px] px-2.5 py-0.5 rounded-full border-[1.5px] border-[#eec068] bg-gradient-to-r from-[#ffe6f3] via-[#f7b9e3] to-[#f9d8f0] shadow-[0_4px_10px_rgba(115,35,90,0.35)] flex items-center justify-center gap-1">
-        {/* Corner pink rose accents */}
-        <span className="text-[10px] leading-none">🌸</span>
-        <span className="text-[12px] leading-none drop-shadow">💗</span>
+      <div
+        className="relative z-20 -mt-2 min-w-[96px] px-2.5 py-0.5 rounded-full border-[1.5px] bg-gradient-to-r from-[#ffe6f3] via-[#f7b9e3] to-[#f9d8f0] shadow-[0_4px_10px_rgba(115,35,90,0.35)] flex items-center justify-center gap-1"
+        style={{ borderColor: bond ? podTier.borderHex : '#eec068' }}
+      >
+        <span className="text-[10px] leading-none">{bond ? podTier.wingIcon : '🌸'}</span>
+        <span className="text-[12px] leading-none drop-shadow">{bond ? podTier.heartIcon : '💗'}</span>
         <span className="text-[11px] font-black tabular-nums text-[#5b1846] tracking-tight">
           {bond ? formatCpPoints(bond.points) : '0'}
         </span>
         <span className="text-[10px] leading-none">🌸</span>
-        {/* Dangling heart pendant at bottom center */}
         <span className="absolute -bottom-2 left-1/2 -translate-x-1/2 text-[9px] leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.4)]">
           💎
         </span>

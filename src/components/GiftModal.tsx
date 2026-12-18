@@ -13,8 +13,16 @@ interface GiftModalProps {
 }
 
 export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
-  const { gifts, activeRoom, currentUser, sendGift, evaluateLuckyGiftWin, setActiveModal } =
-    useApp();
+  const {
+    gifts,
+    activeRoom,
+    currentUser,
+    cpConfig,
+    isCpTriggerGift,
+    sendGift,
+    evaluateLuckyGiftWin,
+    setActiveModal,
+  } = useApp();
 
   const [activeTab, setActiveTab] = useState<'all' | GiftCategory>('all');
   const [selectedGiftId, setSelectedGiftId] = useState<string>(gifts[0]?.id || '');
@@ -24,12 +32,20 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
   const [vipNotice, setVipNotice] = useState<string | null>(null);
 
   const occupiedSeats = activeRoom?.seats.filter((s) => Boolean(s.userId)) || [];
-  const filteredGifts =
+  const filteredGifts = (
     activeTab === 'all'
       ? gifts
       : activeTab === 'lucky'
       ? gifts.filter((g) => g.category === 'lucky' || Boolean(g.isLucky))
-      : gifts.filter((g) => g.category === activeTab);
+      : activeTab === 'cp'
+      ? gifts.filter((g) => g.category === 'cp' || isCpTriggerGift(g))
+      : gifts.filter((g) => g.category === activeTab)
+  ).slice().sort((a, b) => {
+    if (activeTab === 'cp') {
+      return (a.id === cpConfig.designatedGiftId ? -1 : 0) - (b.id === cpConfig.designatedGiftId ? -1 : 0);
+    }
+    return 0;
+  });
   const selectedGift =
     filteredGifts.find((g) => g.id === selectedGiftId) ||
     gifts.find((g) => g.id === selectedGiftId) ||
@@ -179,6 +195,10 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
                 {gift.vipMinLevel ? (
                   <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-black text-[9px]">
                     VIP {gift.vipMinLevel}
+                  </span>
+                ) : gift.id === cpConfig.designatedGiftId || isCpTriggerGift(gift) ? (
+                  <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-pink-500/85 text-white font-black text-[9px]">
+                    CP معتمدة
                   </span>
                 ) : gift.isLucky || gift.category === 'lucky' ? (
                   <span className="absolute top-1.5 right-1.5 px-1.5 py-0.5 rounded bg-pink-500/25 border border-pink-400/40 text-pink-200 font-black text-[9px]">

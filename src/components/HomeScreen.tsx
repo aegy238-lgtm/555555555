@@ -157,8 +157,11 @@ export const HomeScreen: React.FC = () => {
   const myOwnedRooms = rooms.filter((r) => r.ownerId === currentUser.id);
 
   const filteredRooms = rooms.filter((room) => {
-    if (topTab === 'mine' || subFilter === 'mine') {
+    const isMineView = topTab === 'mine' || subFilter === 'mine';
+    if (isMineView) {
       if (room.ownerId !== currentUser.id) return false;
+    } else if (room.isLocked) {
+      return false;
     }
     if (subFilter === 'vip' && room.type !== 'vip' && room.totalDiamondsEarned < 500000) {
       return false;

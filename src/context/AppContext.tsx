@@ -260,6 +260,9 @@ interface AppContextType {
     reason?: 'banned' | 'password_required' | 'wrong_password' | 'vip_only' | 'locked' | 'not_found';
     message?: string;
   };
+  isRoomMinimized: boolean;
+  minimizeRoom: () => void;
+  reopenMinimizedRoom: () => void;
   leaveRoom: (options?: { keepOpen?: boolean }) => void;
   deleteVoiceRoom: (roomId: string) => void;
   takeSeat: (seatIndex: number) => void;
@@ -1028,6 +1031,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   // Active in-room state
   const [activeRoomId, setActiveRoomId] = useState<string | null>(null);
+  const [isRoomMinimized, setIsRoomMinimized] = useState<boolean>(false);
   const [activeRoomMessages, setActiveRoomMessages] = useState<RoomChatMessage[]>([]);
   const [flyingGift, setFlyingGift] = useState<FlyingGiftState | null>(null);
   const flyingTimerRef = React.useRef<number | null>(null);
@@ -2769,8 +2773,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         }
         for (const cr of customRooms) {
-          if (cr?.id && !closedSet.has(cr.id) && !byId.has(cr.id)) {
-            byId.set(cr.id, cr);
+          if (cr?.id && !closedSet.has(cr.id)) {
+            const existing = byId.get(cr.id);
+            byId.set(cr.id, existing ? { ...existing, ...cr } : cr);
           }
         }
         return Array.from(byId.values()).map((r) => {
@@ -2907,6 +2912,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         closedRoomIdsRef.current.add(roomId);
         persistClosedRoomIds(closedRoomIdsRef.current);
         if (activeRoomIdRef.current === roomId) {
+          setIsRoomMinimized(false);
           setActiveRoomId(null);
           setActiveRoomMessages([]);
           setFlyingGift(null);
@@ -2917,10 +2923,101 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (cmdType === 'ROOM_LOCK_STATE') {
       const roomId = typeof payload.roomId === 'string' ? payload.roomId : '';
       const isLocked = typeof payload.isLocked === 'boolean' ? payload.isLocked : undefined;
+      const ownerId = typeof payload.ownerId === 'string' ? payload.ownerId : '';
       if (roomId && isLocked !== undefined) {
         setRooms((prev) =>
-          prev.map((r) => (r.id === roomId ? { ...r, isLocked } : r))
+          prev.map((r) =>
+            r.id === roomId
+              ? {
+                  ...r,
+                  isLocked,
+                  seats:
+                    isLocked && ownerId
+                      ? r.seats.map((s) =>
+                          s.userId === ownerId
+                            ? {
+                                ...s,
+                                userId: null,
+                                userName: undefined,
+                                userAvatar: undefined,
+                                vipLevel: undefined,
+                                level: undefined,
+                                activeFrameId: undefined,
+                                heartPoints: 0,
+                                isSpeaking: false,
+                                audioLevel: 0,
+                              }
+                            : s
+                        )
+                      : r.seats,
+                }
+              : r
+          )
         );
+      }
+    } else if (cmdType === 'OWNER_ROOMS_CLOSED') {
+      const ownerId = typeof payload.ownerId === 'string' ? payload.ownerId : '';
+      const lockedIds = new Set(Array.isArray(payload.roomIds) ? payload.roomIds.map(String) : []);
+      if (ownerId || lockedIds.size > 0) {
+        setRooms((prev) =>
+          prev.map((r) => {
+            if (!lockedIds.has(r.id) && (!ownerId || r.ownerId !== ownerId)) return r;
+            return {
+              ...r,
+              isLocked: true,
+              seats: ownerId
+                ? r.seats.map((s) =>
+                    s.userId === ownerId
+                      ? {
+                          ...s,
+                          userId: null,
+                          userName: undefined,
+                          userAvatar: undefined,
+                          vipLevel: undefined,
+                          level: undefined,
+                          activeFrameId: undefined,
+                          heartPoints: 0,
+                          isSpeaking: false,
+                          audioLevel: 0,
+                        }
+                      : s
+                  )
+                : r.seats,
+            };
+          })
+        );
+      }
+    } else if (cmdType === 'SYNC_SOCIAL_POSTS') {
+      if (Array.isArray(payload.socialPosts)) {
+        const normalizedPosts: SocialPost[] = (payload.socialPosts as Array<Record<string, unknown>>)
+          .filter((p) => p && typeof p === 'object' && typeof p.id === 'string')
+          .map((p) => ({
+            id: String(p.id),
+            authorId: String(p.authorId || ''),
+            authorName: String(p.authorName || 'مستخدم'),
+            authorAvatar: String(p.authorAvatar || ''),
+            authorVipLevel: Number(p.authorVipLevel) || 0,
+            authorLevel: Number(p.authorLevel) || 1,
+            authorCountryFlag: typeof p.authorCountryFlag === 'string' ? p.authorCountryFlag : '🇸🇦',
+            authorGender: p.authorGender === 'female' ? 'female' : 'male',
+            authorAge: typeof p.authorAge === 'number' ? p.authorAge : undefined,
+            text: String(p.content ?? p.text ?? ''),
+            imageUrl: typeof p.imageUrl === 'string' && p.imageUrl.trim() ? p.imageUrl : undefined,
+            topic: typeof p.topic === 'string' ? p.topic : undefined,
+            likes: Array.isArray(p.likes) ? p.likes.map(String) : [],
+            comments: Array.isArray(p.comments)
+              ? (p.comments as Array<Record<string, unknown>>).map((c) => ({
+                  id: String(c.id || `c_${Date.now()}`),
+                  userId: String(c.userId || ''),
+                  userName: String(c.userName || 'مستخدم'),
+                  userAvatar: String(c.userAvatar || ''),
+                  text: String(c.text || ''),
+                  createdAt: String(c.createdAt || new Date().toISOString()),
+                }))
+              : [],
+            createdAt: String(p.createdAt || new Date().toISOString()),
+          }));
+        setSocialPosts(normalizedPosts);
       }
     } else if (cmdType === 'CREATE_ROOM') {
       const room =
@@ -4011,6 +4108,61 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const signOutCloud = async () => {
+    // 1. Force-exit any active or minimized room & close all rooms owned by currentUser on server
+    const signingOutUserId = currentUser.id;
+    const ownedRoomIds = rooms
+      .filter((r) => r.ownerId === signingOutUserId)
+      .map((r) => r.id);
+
+    if (activeRoomIdRef.current) {
+      leaveRoom();
+    }
+
+    if (signingOutUserId && !signingOutUserId.startsWith('u_s')) {
+      if (ownedRoomIds.length > 0) {
+        setRooms((prev) =>
+          prev.map((r) =>
+            r.ownerId === signingOutUserId
+              ? {
+                  ...r,
+                  isLocked: true,
+                  seats: r.seats.map((s) =>
+                    s.userId === signingOutUserId
+                      ? {
+                          ...s,
+                          userId: null,
+                          userName: undefined,
+                          userAvatar: undefined,
+                          vipLevel: undefined,
+                          level: undefined,
+                          activeFrameId: undefined,
+                          heartPoints: 0,
+                          isSpeaking: false,
+                          audioLevel: 0,
+                        }
+                      : s
+                  ),
+                }
+              : r
+          )
+        );
+      }
+      try {
+        await fetch('/api/rooms/lifecycle', {
+          method: 'POST',
+          keepalive: true,
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action: 'owner_logout',
+            ownerId: signingOutUserId,
+            roomIds: ownedRoomIds,
+          }),
+        });
+      } catch {
+        // ignore if offline
+      }
+    }
+
     try {
       await fetch('/api/admin/auth/logout', {
         method: 'POST',
@@ -4034,11 +4186,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setFirebaseUser(null);
     setAdminSession(null);
     adminSessionRef.current = null;
+    setIsRoomMinimized(false);
     setActiveRoomId(null);
     setGuestAccessBypass(false);
     setAuthError(null);
     setCurrentViewRaw('user_app');
-    setCloudMessage('تم تسجيل الخروج بنجاح.');
+    setCloudMessage('تم تسجيل الخروج وإغلاق غرفك المفتوحة بنجاح.');
   };
 
   const getAdminAuthHeaders = React.useCallback(async (): Promise<Record<string, string> | null> => {
@@ -4374,18 +4527,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     const shouldReopenOnOwnerReturn =
-      isRoomOwner(room, currentUser.id) &&
-      Boolean(room.isLocked) &&
-      autoLockedRoomIdsRef.current.has(roomId);
+      isRoomOwner(room, currentUser.id) && Boolean(room.isLocked);
 
-    if (shouldReopenOnOwnerReturn) {
+    if (shouldReopenOnOwnerReturn || autoLockedRoomIdsRef.current.has(roomId)) {
       autoLockedRoomIdsRef.current.delete(roomId);
       persistAutoLockedRoomIds(autoLockedRoomIdsRef.current);
     }
 
+    setIsRoomMinimized(false);
     setActiveRoomId(roomId);
     
-    // Increment viewer count (and auto-reopen if auto-locked when owner left)
+    // Increment viewer count (and auto-reopen when owner re-enters their room)
     setRooms((prev) =>
       prev.map((r) => {
         if (r.id === roomId) {
@@ -4475,13 +4627,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return { success: true };
   };
 
-  // Leave Room (when the owner leaves without keepOpen, close/lock the room from the outside)
+  const minimizeRoom = () => {
+    if (activeRoomId) {
+      setIsRoomMinimized(true);
+    }
+  };
+
+  const reopenMinimizedRoom = () => {
+    if (activeRoomId) {
+      setIsRoomMinimized(false);
+    }
+  };
+
+  // Leave Room (keepOpen minimizes into floating bubble; full exit closes/locks owner's room from outside)
   const leaveRoom = (options?: { keepOpen?: boolean }) => {
+    if (options?.keepOpen) {
+      if (activeRoomId) {
+        setIsRoomMinimized(true);
+      }
+      return;
+    }
+
     if (activeRoomId) {
       const targetRoomId = activeRoomId;
       const targetRoom = rooms.find((r) => r.id === targetRoomId);
-      const shouldLockForOwner =
-        !options?.keepOpen && Boolean(targetRoom && isRoomOwner(targetRoom, currentUser.id));
+      const shouldLockForOwner = Boolean(targetRoom && isRoomOwner(targetRoom, currentUser.id));
 
       if (shouldLockForOwner && targetRoom && !targetRoom.isLocked) {
         autoLockedRoomIdsRef.current.add(targetRoomId);
@@ -4495,7 +4665,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             const wasSeated = r.seats.some((s) => s.userId === currentUser.id);
             const updated: VoiceRoom = {
               ...r,
-              onlineViewersCount: Math.max(1, r.onlineViewersCount - 1),
+              onlineViewersCount: Math.max(0, r.onlineViewersCount - 1),
               isLocked: shouldLockForOwner ? true : r.isLocked,
               seats: r.seats.map((s) =>
                 s.userId === currentUser.id
@@ -4530,6 +4700,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         })
       );
     }
+    setIsRoomMinimized(false);
     setActiveRoomId(null);
     setActiveRoomMessages([]);
     setFlyingGift(null);
@@ -6076,6 +6247,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (isAdminAccount) {
       void sendAdminCommand('CREATE_ROOM', { room: newRoom });
     }
+    setIsRoomMinimized(false);
     setActiveRoomId(newRoom.id);
     setActiveRoomMessages([
       {
@@ -6164,7 +6336,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           authorName: currentUser.displayName,
           authorAvatar: currentUser.avatar,
           authorVipLevel: currentUser.vipLevel,
+          authorLevel: currentUser.level,
           authorCountryFlag: currentUser.countryFlag || '🇸🇦',
+          topic: topic?.trim() || undefined,
           content: cleanText,
           imageUrl: cleanImg || undefined,
         }),
@@ -6178,6 +6352,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 ? {
                     ...optimisticPost,
                     id: String(data.post.id),
+                    imageUrl:
+                      typeof data.post.imageUrl === 'string' && data.post.imageUrl.trim()
+                        ? data.post.imageUrl
+                        : optimisticPost.imageUrl,
                     createdAt: String(data.post.createdAt || optimisticPost.createdAt),
                   }
                 : p
@@ -7450,16 +7628,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     const hasLayer =
       activeModal !== 'none' ||
-      activeRoomId !== null ||
+      (activeRoomId !== null && !isRoomMinimized) ||
       currentView !== 'user_app' ||
       activeTab !== 'room';
     if (hasLayer) {
       ensureBackSentinel();
     }
-  }, [activeModal, activeRoomId, currentView, activeTab, ensureBackSentinel]);
+  }, [activeModal, activeRoomId, isRoomMinimized, currentView, activeTab, ensureBackSentinel]);
 
   const leaveRoomRef = React.useRef(leaveRoom);
   leaveRoomRef.current = leaveRoom;
+  const isRoomMinimizedRef = React.useRef(isRoomMinimized);
+  isRoomMinimizedRef.current = isRoomMinimized;
 
   useEffect(() => {
     const onLayerOpened = () => {
@@ -7476,7 +7656,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setActiveModal('none');
         return;
       }
-      if (activeRoomIdRef.current !== null) {
+      if (activeRoomIdRef.current !== null && !isRoomMinimizedRef.current) {
         leaveRoomRef.current();
         return;
       }
@@ -7590,6 +7770,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         isRoomModerator,
         canManageRoom,
         joinRoom,
+        isRoomMinimized,
+        minimizeRoom,
+        reopenMinimizedRoom,
         leaveRoom,
         deleteVoiceRoom,
         takeSeat,

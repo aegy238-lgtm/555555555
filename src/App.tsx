@@ -1,4 +1,5 @@
 import React, { Suspense, lazy, useEffect } from 'react';
+import { X } from 'lucide-react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Navbar } from './components/Navbar';
 import { HomeScreen } from './components/HomeScreen';
@@ -77,6 +78,9 @@ const ScreenLoader: React.FC = () => (
 const MainLayout: React.FC = () => {
   const {
     activeRoom,
+    isRoomMinimized,
+    reopenMinimizedRoom,
+    leaveRoom,
     currentView,
     isAdminAccount,
     activeTab,
@@ -88,9 +92,11 @@ const MainLayout: React.FC = () => {
     guestAccessBypass,
   } = useApp();
 
-  // Always guarantee native vertical touch scrolling outside an active voice room
+  const isRoomFullScreen = Boolean(activeRoom && !isRoomMinimized);
+
+  // Always guarantee native vertical touch scrolling outside an active fullscreen voice room
   useEffect(() => {
-    if (activeRoom) return;
+    if (isRoomFullScreen) return;
     const html = document.documentElement;
     const body = document.body;
     html.style.overflow = '';
@@ -101,7 +107,7 @@ const MainLayout: React.FC = () => {
     body.style.inset = '';
     body.style.width = '';
     body.style.overscrollBehavior = '';
-  }, [activeRoom, activeTab, currentView]);
+  }, [isRoomFullScreen, activeTab, currentView]);
 
   if (!authReady) {
     return (
@@ -147,40 +153,80 @@ const MainLayout: React.FC = () => {
   };
 
   const isFullDesktopPortal =
-    !activeRoom &&
+    !isRoomFullScreen &&
     (currentView === 'agent_portal' ||
       (currentView === 'admin_dashboard' && isAdminAccount));
 
   return (
     <div
       className={`${
-        activeRoom ? 'h-[100dvh] overflow-hidden overscroll-none' : 'min-h-[100dvh]'
+        isRoomFullScreen ? 'h-[100dvh] overflow-hidden overscroll-none' : 'min-h-[100dvh]'
       } bg-[#08090c] text-slate-100 flex flex-col font-tajawal selection:bg-[#2DD4BF] selection:text-slate-950 overflow-x-clip`}
     >
       <GlobalJackpotBanner />
 
-      {currentView !== 'user_app' && !activeRoom && <Navbar />}
+      {currentView !== 'user_app' && !isRoomFullScreen && <Navbar />}
 
-      <main className={activeRoom ? 'flex-1 h-full overflow-hidden' : 'flex-1 w-full'}>
+      <main className={isRoomFullScreen ? 'flex-1 h-full overflow-hidden' : 'flex-1 w-full'}>
         <Suspense fallback={<ScreenLoader />}>
-          {activeRoom ? (
-            <VoiceRoomView />
-          ) : isFullDesktopPortal ? (
-            currentView === 'agent_portal' ? (
-              <RechargeAgentPortal />
+          {activeRoom && <VoiceRoomView />}
+          {!isRoomFullScreen &&
+            (isFullDesktopPortal ? (
+              currentView === 'agent_portal' ? (
+                <RechargeAgentPortal />
+              ) : (
+                <AdminDashboard />
+              )
             ) : (
-              <AdminDashboard />
-            )
-          ) : (
-            <div className="relative w-full max-w-[430px] mx-auto min-h-[100dvh] bg-[#111214] sm:border-x sm:border-white/[0.06] sm:shadow-[0_0_70px_rgba(0,0,0,0.85)] overflow-x-clip">
-              {renderUserAppTab()}
-              <BottomNavBar />
-            </div>
-          )}
+              <div className="relative w-full max-w-[430px] mx-auto min-h-[100dvh] bg-[#111214] sm:border-x sm:border-white/[0.06] sm:shadow-[0_0_70px_rgba(0,0,0,0.85)] overflow-x-clip">
+                {renderUserAppTab()}
+                <BottomNavBar />
+              </div>
+            ))}
         </Suspense>
       </main>
 
-      {!activeRoom && <PWAInstallPromptBanner />}
+      {/* Floating Minimized Voice Room Bubble (Circular Cover + Close X) */}
+      {activeRoom && isRoomMinimized && !isFullDesktopPortal && (
+        <div className="fixed bottom-[78px] left-1/2 -translate-x-1/2 w-full max-w-[430px] px-3.5 z-40 pointer-events-none flex justify-start">
+          <div className="pointer-events-auto relative group">
+            <button
+              type="button"
+              onClick={reopenMinimizedRoom}
+              aria-label={`العودة إلى غرفة ${activeRoom.title}`}
+              className="relative w-14 h-14 rounded-full p-[2.5px] bg-gradient-to-tr from-[#2DD4BF] via-amber-300 to-emerald-400 shadow-[0_8px_28px_rgba(45,212,191,0.55)] active:scale-95 transition-transform"
+            >
+              <span className="absolute -inset-1 rounded-full border border-[#2DD4BF]/60 animate-ping pointer-events-none" />
+              <div className="w-full h-full rounded-full overflow-hidden bg-[#131722] relative">
+                <img
+                  src={activeRoom.ownerAvatar || activeRoom.coverImage}
+                  alt={activeRoom.title}
+                  referrerPolicy="no-referrer"
+                  className="w-full h-full object-cover"
+                />
+                <div className="absolute inset-x-0 bottom-0 h-4 bg-gradient-to-t from-black/85 to-transparent flex items-center justify-center gap-0.5 pb-0.5">
+                  <span className="w-0.5 h-2 rounded-full bg-[#2DD4BF] animate-pulse" />
+                  <span className="w-0.5 h-3 rounded-full bg-amber-300 animate-pulse" />
+                  <span className="w-0.5 h-1.5 rounded-full bg-[#2DD4BF] animate-pulse" />
+                </div>
+              </div>
+            </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                leaveRoom();
+              }}
+              aria-label="إغلاق والخروج من الغرفة"
+              className="absolute -top-1.5 -right-1.5 w-6 h-6 rounded-full bg-rose-600 hover:bg-rose-500 border-2 border-[#111214] text-white flex items-center justify-center shadow-lg active:scale-90 transition"
+            >
+              <X className="w-3.5 h-3.5 stroke-[2.6]" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!isRoomFullScreen && <PWAInstallPromptBanner />}
       <OfflineIndicator />
 
       <Suspense fallback={null}>

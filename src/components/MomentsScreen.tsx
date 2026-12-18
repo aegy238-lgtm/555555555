@@ -10,6 +10,7 @@ import {
   UserPlus,
   X,
 } from 'lucide-react';
+import { compressAndUploadMomentImage } from '../utils/momentImageUpload';
 
 export const MomentsScreen: React.FC = () => {
   const {
@@ -29,30 +30,36 @@ export const MomentsScreen: React.FC = () => {
   const [postImage, setPostImage] = useState('');
   const [postTopic, setPostTopic] = useState('لحظات');
   const [submitting, setSubmitting] = useState(false);
+  const [imageUploading, setImageUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const [commentPostId, setCommentPostId] = useState<string | null>(null);
   const [commentText, setCommentText] = useState('');
   const fileInputRef = useRef<HTMLInputElement | null>(null);
 
-  const handleImagePick = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleImagePick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setPostImage(reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    setUploadError(null);
+    setImageUploading(true);
+    const result = await compressAndUploadMomentImage(file, currentUser.id);
+    setImageUploading(false);
+    if (result.ok && result.imageUrl) {
+      setPostImage(result.imageUrl);
+    } else {
+      setUploadError(result.error || 'تعذر رفع وضغط الصورة.');
+    }
   };
 
   const handlePublish = async () => {
-    if (!postText.trim() && !postImage) return;
+    if (imageUploading || (!postText.trim() && !postImage)) return;
     setSubmitting(true);
     const ok = await createSocialPost(postText, postImage || undefined, postTopic);
     setSubmitting(false);
     if (ok) {
       setPostText('');
       setPostImage('');
+      setUploadError(null);
       setComposerOpen(false);
     }
   };
@@ -325,9 +332,20 @@ export const MomentsScreen: React.FC = () => {
               className="w-full rounded-2xl bg-[#111214] border border-white/10 p-3.5 text-sm text-white placeholder:text-zinc-500 focus:outline-none focus:border-[#2DD4BF] resize-none"
             />
 
+            {uploadError && (
+              <div className="px-3 py-2 rounded-xl bg-rose-500/15 border border-rose-500/35 text-rose-200 text-xs font-bold">
+                {uploadError}
+              </div>
+            )}
+
             {postImage && (
               <div className="relative rounded-2xl overflow-hidden border border-white/10">
-                <img src={postImage} alt="معاينة" className="w-full max-h-52 object-cover" />
+                <img
+                  src={postImage}
+                  alt="معاينة"
+                  referrerPolicy="no-referrer"
+                  className="w-full max-h-52 object-cover"
+                />
                 <button
                   type="button"
                   onClick={() => setPostImage('')}
@@ -349,11 +367,12 @@ export const MomentsScreen: React.FC = () => {
                 />
                 <button
                   type="button"
+                  disabled={imageUploading}
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-bold text-zinc-200 hover:bg-white/10"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white/[0.06] border border-white/10 text-xs font-bold text-zinc-200 hover:bg-white/10 disabled:opacity-50"
                 >
                   <Camera className="w-4 h-4 text-[#2DD4BF]" />
-                  إرفاق صورة
+                  {imageUploading ? 'جاري الضغط والرفع...' : 'إرفاق صورة'}
                 </button>
 
                 <select
@@ -370,11 +389,11 @@ export const MomentsScreen: React.FC = () => {
 
               <button
                 type="button"
-                disabled={submitting || (!postText.trim() && !postImage)}
+                disabled={submitting || imageUploading || (!postText.trim() && !postImage)}
                 onClick={handlePublish}
                 className="px-6 py-2.5 rounded-full bg-gradient-to-r from-[#2DD4BF] to-emerald-400 text-[#081513] text-xs font-black disabled:opacity-40 active:scale-95 transition"
               >
-                {submitting ? 'جاري النشر...' : 'نشر الآن'}
+                {imageUploading ? 'جاري رفع الصورة...' : submitting ? 'جاري النشر...' : 'نشر الآن'}
               </button>
             </div>
           </div>

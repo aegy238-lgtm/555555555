@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { sound } from '../utils/audio';
 import { BettingGameConfig } from '../types';
-import { Trophy } from 'lucide-react';
+import { Trophy, Coins, X } from 'lucide-react';
 import { FishHunterGame } from './FishHunterGame';
 import { GoldenFoodWheelGame } from './foodWheel/GoldenFoodWheelGame';
 import { FruitJackpotGame } from './games/fruitJackpot/FruitJackpotGame';
@@ -239,6 +239,33 @@ export const InteractiveGamesHub: React.FC<{
   const [selectedGameId, setSelectedGameId] = useState<string | null>(() =>
     enabledGames.length === 1 ? enabledGames[0].id : null
   );
+
+  const [recentGameIds, setRecentGameIds] = useState<string[]>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_recent_games_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed.map(String);
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+  const [lobbyRankingOpen, setLobbyRankingOpen] = useState(false);
+
+  const launchGame = (gameId: string) => {
+    setSelectedGameId(gameId);
+    setRecentGameIds((prev) => {
+      const next = [gameId, ...prev.filter((id) => id !== gameId)].slice(0, 6);
+      try {
+        localStorage.setItem('auravoice_recent_games_v1', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
 
   // Keep selectedGameId synchronized when admin adds/toggles games
   useEffect(() => {
@@ -665,186 +692,377 @@ export const InteractiveGamesHub: React.FC<{
     );
   }
 
-  // If admin added multiple betting games with covers, show card selector before opening wheel
+  // Redesigned Game Center ("مركز الألعاب") matching bronze-gold arcade lobby UI
   if (enabledGames.length > 1 && !selectedGameId) {
-    return (
-      <div className="rounded-3xl bg-gradient-to-b from-[#230b4a] to-[#0f0424] border border-amber-400/30 p-3.5 text-white space-y-3">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-mono text-amber-300">
-            {enabledGames.length} ألعاب متاحة
-          </span>
-          <h3 className="text-sm font-black text-amber-300">اختر لعبة الرهان</h3>
-        </div>
-        <div className="grid grid-cols-2 gap-2.5">
-          {enabledGames.map((g) => (
-            <button
-              key={g.id}
-              type="button"
-              onClick={() => setSelectedGameId(g.id)}
-              className="group relative rounded-2xl overflow-hidden border-2 border-amber-400/50 hover:border-amber-300 bg-[#1a0738] text-right shadow-xl transition-transform active:scale-[0.98]"
-            >
-              <div
-                className={`h-28 w-full relative overflow-hidden ${
-                  g.engine === 'fish_hunter'
-                    ? 'bg-gradient-to-br from-[#074285] via-[#0b5ea8] to-[#08275c]'
-                    : g.engine === 'golden_food_wheel'
-                    ? 'fw-canvas-bg'
-                    : g.engine === 'fruit_jackpot_arcade'
-                    ? 'bg-gradient-to-br from-[#4a0d6e] via-[#2b064d] to-[#120224]'
-                    : g.engine === 'world_cup_arena'
-                    ? 'bg-gradient-to-br from-[#064e3b] via-[#065f46] to-[#022c22]'
-                    : g.engine === 'lucky_fruit_wheel_77'
-                    ? 'bg-gradient-to-br from-[#581c87] via-[#31105f] to-[#15042d]'
-                    : g.engine === 'royal_roulette'
-                    ? 'bg-gradient-to-br from-[#064e2b] via-[#0b3d24] to-[#051e12]'
-                    : 'bg-gradient-to-br from-[#3b1278] via-[#22074d] to-[#0c021f]'
-                }`}
-              >
-                {g.coverUrl ? (
-                  <img
-                    src={g.coverUrl}
-                    alt={g.nameAr}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                  />
-                ) : g.engine === 'fish_hunter' ? (
-                  <div className="w-full h-full flex items-center justify-center gap-3 relative px-3">
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_65%,rgba(251,146,60,0.38),transparent_60%)]" />
-                    <img
-                      src="/assets/fish-hunter/fish_swordfish.png"
-                      alt=""
-                      className="w-14 h-12 object-contain relative z-10 drop-shadow-[0_4px_8px_rgba(0,0,0,0.45)]"
-                    />
-                    <img
-                      src="/assets/fish-hunter/fish_golden_turtle.png"
-                      alt=""
-                      className="w-16 h-14 object-contain relative z-10 drop-shadow-[0_4px_10px_rgba(245,158,11,0.45)]"
-                    />
-                    <img
-                      src="/assets/fish-hunter/fish_golden_whale.png"
-                      alt=""
-                      className="w-16 h-12 object-contain relative z-10 drop-shadow-[0_4px_8px_rgba(0,0,0,0.45)]"
-                    />
-                  </div>
-                ) : g.engine === 'golden_food_wheel' ? (
-                  <div className="w-full h-full flex items-center justify-center gap-2.5 relative px-3">
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(255,212,46,0.52),transparent_68%)]" />
-                    <div className="w-12 h-12 rounded-full bg-[#fffef2] border-[2.5px] border-[#29b63c] p-1.5 flex items-center justify-center shadow-md relative z-10">
-                      <img
-                        src="/assets/food-wheel/icons/chicken.png"
-                        alt="دجاج"
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                    <div className="w-16 h-16 rounded-full bg-[#fff7a8] border-[3px] border-[#ff9800] p-2 flex items-center justify-center shadow-lg relative z-10">
-                      <img
-                        src="/assets/food-wheel/icons/pizza.png"
-                        alt="بيتزا"
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                    <div className="w-12 h-12 rounded-full bg-[#fffef2] border-[2.5px] border-[#29b63c] p-1.5 flex items-center justify-center shadow-md relative z-10">
-                      <img
-                        src="/assets/food-wheel/icons/shrimp.png"
-                        alt="جمبري"
-                        className="w-full h-full object-contain"
-                      />
-                    </div>
-                  </div>
-                ) : g.engine === 'fruit_jackpot_arcade' ? (
-                  <div className="w-full h-full flex items-center justify-center gap-2.5 relative px-3">
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(236,72,153,0.42),transparent_65%)]" />
-                    <img
-                      src="/assets/games/fruit-jackpot/sprites/fruit_cherry.png"
-                      alt="كرز"
-                      className="w-12 h-12 object-contain relative z-10 drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)]"
-                    />
-                    <img
-                      src="/assets/games/fruit-jackpot/sprites/jackpot_header.png"
-                      alt="جاكبوت الفواكه"
-                      className="h-14 max-w-[130px] object-contain relative z-10 drop-shadow-[0_6px_14px_rgba(250,204,21,0.5)]"
-                    />
-                    <img
-                      src="/assets/games/fruit-jackpot/sprites/fruit_watermelon.png"
-                      alt="بطيخ"
-                      className="w-12 h-12 object-contain relative z-10 drop-shadow-[0_4px_10px_rgba(0,0,0,0.5)]"
-                    />
-                  </div>
-                ) : g.engine === 'world_cup_arena' ? (
-                  <div className="w-full h-full flex items-center justify-center gap-3 relative px-3">
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(250,204,21,0.38),transparent_65%)]" />
-                    <img
-                      src="/assets/games/world-cup/flag_wave_br.png"
-                      alt="البرازيل"
-                      className="w-12 h-10 object-contain relative z-10 drop-shadow-md"
-                    />
-                    <img
-                      src="/assets/games/world-cup/trophy.png"
-                      alt="كأس العالم"
-                      className="w-16 h-20 object-contain relative z-10 drop-shadow-[0_6px_16px_rgba(250,204,21,0.55)]"
-                    />
-                    <img
-                      src="/assets/games/world-cup/flag_wave_sa.png"
-                      alt="السعودية"
-                      className="w-12 h-10 object-contain relative z-10 drop-shadow-md"
-                    />
-                  </div>
-                ) : g.engine === 'lucky_fruit_wheel_77' ? (
-                  <div className="w-full h-full flex items-center justify-center gap-2.5 relative px-3">
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_50%,rgba(234,179,8,0.42),transparent_68%)]" />
-                    <img
-                      src="/assets/games/lucky-77/icon_watermelon.png"
-                      alt="بطيخ"
-                      className="w-12 h-12 object-contain relative z-10 drop-shadow-md"
-                    />
-                    <img
-                      src="/assets/games/lucky-77/icon_77_large.png"
-                      alt="77"
-                      className="w-16 h-16 object-contain relative z-10 drop-shadow-[0_6px_14px_rgba(236,72,153,0.6)]"
-                    />
-                    <img
-                      src="/assets/games/lucky-77/icon_plum.png"
-                      alt="برقوق"
-                      className="w-12 h-12 object-contain relative z-10 drop-shadow-md"
-                    />
-                  </div>
-                ) : g.engine === 'royal_roulette' ? (
-                  <div className="w-full h-full flex items-center justify-center gap-3 relative px-3">
-                    <div className="absolute inset-0 bg-[radial-gradient(circle_at_50%_55%,rgba(245,158,11,0.38),transparent_65%)]" />
-                    <img
-                      src="/assets/games/royal-roulette/chip_10k.png"
-                      alt="فيشة 10K"
-                      className="w-11 h-11 object-contain relative z-10 drop-shadow-md"
-                    />
-                    <img
-                      src="/assets/games/royal-roulette/wheel_outer.png"
-                      alt="عجلة الروليت"
-                      className="w-20 h-20 object-contain relative z-10 drop-shadow-[0_6px_16px_rgba(0,0,0,0.6)]"
-                    />
-                    <img
-                      src="/assets/games/royal-roulette/chip_100k.png"
-                      alt="فيشة 100K"
-                      className="w-11 h-11 object-contain relative z-10 drop-shadow-md"
-                    />
-                  </div>
-                ) : (
-                  <div className="w-full h-full flex items-center justify-center gap-3">
-                    <WatermelonArtwork className="w-12 h-12" />
-                    <Lucky77Artwork className="w-14 h-12" />
-                    <PlumArtwork className="w-12 h-12" />
-                  </div>
-                )}
-                <div className="absolute inset-0 bg-gradient-to-t from-black/80 via-transparent to-transparent" />
+    const recentGamesList: BettingGameConfig[] = [];
+    for (const rid of recentGameIds) {
+      const match = enabledGames.find((g) => g.id === rid);
+      if (match && !recentGamesList.some((x) => x.id === match.id)) {
+        recentGamesList.push(match);
+      }
+    }
+    for (const fallbackGame of enabledGames) {
+      if (recentGamesList.length >= 3) break;
+      if (!recentGamesList.some((x) => x.id === fallbackGame.id)) {
+        recentGamesList.push(fallbackGame);
+      }
+    }
+    const recentTop3 = recentGamesList.slice(0, 3);
+    const recRow1 = enabledGames.slice(0, 4);
+    const recRow2Side = enabledGames.slice(4, 6);
+    const recRest = enabledGames.slice(6);
+    const bottomDockShortcuts = enabledGames.slice(0, 2);
+
+    const renderSquareGameThumb = (g: BettingGameConfig, compactBadge = false) => {
+      const bgClass =
+        g.engine === 'fish_hunter'
+          ? 'bg-gradient-to-br from-[#0ea5e9] via-[#0369a1] to-[#082f49]'
+          : g.engine === 'golden_food_wheel'
+          ? 'bg-gradient-to-br from-[#fde047] via-[#f97316] to-[#c2410c]'
+          : g.engine === 'fruit_jackpot_arcade'
+          ? 'bg-gradient-to-br from-[#d946ef] via-[#7e22ce] to-[#3b0764]'
+          : g.engine === 'world_cup_arena'
+          ? 'bg-gradient-to-br from-[#10b981] via-[#047857] to-[#064e3b]'
+          : g.engine === 'lucky_fruit_wheel_77'
+          ? 'bg-gradient-to-br from-[#ec4899] via-[#9333ea] to-[#3b0764]'
+          : g.engine === 'royal_roulette'
+          ? 'bg-gradient-to-br from-[#22c55e] via-[#15803d] to-[#052e16]'
+          : 'bg-gradient-to-br from-[#f59e0b] via-[#b45309] to-[#451a03]';
+
+      return (
+        <div
+          className={`relative aspect-square w-full rounded-2xl overflow-hidden border border-amber-300/45 shadow-[0_6px_14px_rgba(0,0,0,0.45)] group-hover:scale-[1.03] transition-transform duration-200 ${bgClass}`}
+        >
+          {/* Glossy top arcade highlight */}
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-1/2 bg-gradient-to-b from-white/30 to-transparent z-20" />
+          {g.coverUrl ? (
+            <img
+              src={g.coverUrl}
+              alt={g.nameAr}
+              referrerPolicy="no-referrer"
+              className="w-full h-full object-cover"
+            />
+          ) : g.engine === 'fish_hunter' ? (
+            <div className="w-full h-full flex items-center justify-center relative p-1.5">
+              <img
+                src="/assets/fish-hunter/fish_golden_whale.png"
+                alt={g.nameAr}
+                className="w-[84%] h-[84%] object-contain drop-shadow-[0_4px_8px_rgba(0,0,0,0.5)]"
+              />
+            </div>
+          ) : g.engine === 'golden_food_wheel' ? (
+            <div className="w-full h-full flex items-center justify-center relative p-1.5">
+              <div className="w-[78%] h-[78%] rounded-full bg-[#fffbe6] border-2 border-[#ff9800] p-1.5 flex items-center justify-center shadow-lg">
+                <img
+                  src="/assets/food-wheel/icons/pizza.png"
+                  alt={g.nameAr}
+                  className="w-full h-full object-contain"
+                />
               </div>
-              <div className="p-3 flex items-center justify-between gap-2">
-                <span className="px-3 py-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-slate-950 font-black text-xs">
-                  العب الآن
+            </div>
+          ) : g.engine === 'fruit_jackpot_arcade' ? (
+            <div className="w-full h-full flex flex-col items-center justify-center gap-0.5 relative p-1.5">
+              <img
+                src="/assets/games/fruit-jackpot/sprites/jackpot_header.png"
+                alt={g.nameAr}
+                className="w-[88%] h-[42%] object-contain drop-shadow-[0_2px_6px_rgba(250,204,21,0.65)]"
+              />
+              <div className="flex items-center justify-center gap-1">
+                <img
+                  src="/assets/games/fruit-jackpot/sprites/fruit_cherry.png"
+                  alt=""
+                  className="w-5 h-5 object-contain"
+                />
+                <img
+                  src="/assets/games/fruit-jackpot/sprites/fruit_watermelon.png"
+                  alt=""
+                  className="w-5 h-5 object-contain"
+                />
+              </div>
+            </div>
+          ) : g.engine === 'world_cup_arena' ? (
+            <div className="w-full h-full flex items-center justify-center relative p-1.5">
+              <img
+                src="/assets/games/world-cup/trophy.png"
+                alt={g.nameAr}
+                className="w-[78%] h-[86%] object-contain drop-shadow-[0_4px_10px_rgba(250,204,21,0.6)]"
+              />
+            </div>
+          ) : g.engine === 'lucky_fruit_wheel_77' ? (
+            <div className="w-full h-full flex items-center justify-center relative p-1.5">
+              <img
+                src="/assets/games/lucky-77/icon_77_large.png"
+                alt={g.nameAr}
+                className="w-[84%] h-[84%] object-contain drop-shadow-[0_4px_10px_rgba(236,72,153,0.65)]"
+              />
+            </div>
+          ) : g.engine === 'royal_roulette' ? (
+            <div className="w-full h-full flex items-center justify-center relative p-1.5">
+              <img
+                src="/assets/games/royal-roulette/wheel_outer.png"
+                alt={g.nameAr}
+                className="w-[86%] h-[86%] object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
+              />
+            </div>
+          ) : (
+            <div className="w-full h-full flex items-center justify-center">
+              <span className={compactBadge ? 'text-xl' : 'text-3xl'}>🎰</span>
+            </div>
+          )}
+          {/* Inner glossy border */}
+          <div className="pointer-events-none absolute inset-0 rounded-2xl ring-1 ring-inset ring-white/25 z-30" />
+        </div>
+      );
+    };
+
+    const topPodiumPreviewUsers = [
+      podiumWinners[1] || { name: currentUser.displayName, avatar: currentUser.avatar, rank: 2 },
+      podiumWinners[0] || { name: currentUser.displayName, avatar: currentUser.avatar, rank: 1 },
+      podiumWinners[2] || { name: currentUser.displayName, avatar: currentUser.avatar, rank: 3 },
+    ];
+
+    return (
+      <div
+        dir="rtl"
+        className="relative rounded-[26px] bg-gradient-to-b from-[#2f2014] via-[#26190f] to-[#1d130a] border border-amber-400/25 p-3 pt-4 text-[#f8ede0] space-y-3 shadow-[0_18px_48px_rgba(0,0,0,0.75)]"
+      >
+        {/* Top Ornate Diamond Crest & Title Header */}
+        <div className="relative flex flex-col items-center pb-1">
+          <div className="w-7 h-7 rounded-lg rotate-45 bg-gradient-to-br from-[#fef08a] via-[#f59e0b] to-[#dc2626] p-[2px] shadow-[0_0_16px_rgba(245,158,11,0.6)] -mt-7 mb-2 flex items-center justify-center">
+            <div className="w-full h-full rounded-[5px] bg-gradient-to-tr from-[#e11d48] to-[#fbbf24] flex items-center justify-center -rotate-45 text-[11px]">
+              ♦️
+            </div>
+          </div>
+          <div className="flex items-center justify-center gap-2">
+            <span className="text-[11px] text-amber-300/75">══✦</span>
+            <h3 className="text-[16px] font-black tracking-wide text-[#f6e3ba] drop-shadow">
+              مركز الألعاب
+            </h3>
+            <span className="text-[11px] text-amber-300/75">✦══</span>
+          </div>
+        </div>
+
+        {/* 1. RECENTLY PLAYED PANEL ("لعبت مؤخراً") */}
+        <section className="rounded-2xl bg-[#3c2b1e]/92 border border-white/[0.06] p-3 space-y-2.5 shadow-inner">
+          <div className="flex items-center justify-between">
+            <h4 className="text-[13px] font-black text-[#f5e7d6]">لعبت مؤخراً</h4>
+            <span className="text-[10px] font-bold text-amber-200/70 tabular-nums">
+              {recentTop3.length} ألعاب
+            </span>
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            {recentTop3.map((g) => (
+              <button
+                key={`recent_${g.id}`}
+                type="button"
+                onClick={() => launchGame(g.id)}
+                className="group flex flex-col items-center gap-1.5 focus:outline-none active:scale-95 transition-transform"
+              >
+                <div className="w-full max-w-[82px] mx-auto">{renderSquareGameThumb(g)}</div>
+                <span className="text-[11px] font-bold text-[#efe0cd] truncate w-full text-center">
+                  {g.nameAr}
                 </span>
-                <span className="font-black text-sm text-white truncate">{g.nameAr}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* 2. RECOMMENDED GAMES PANEL ("توصيات الألعاب") */}
+        <section className="rounded-2xl bg-[#3c2b1e]/92 border border-white/[0.06] p-3 space-y-2.5 shadow-inner">
+          <div className="flex items-center justify-between">
+            <h4 className="text-[13px] font-black text-[#f5e7d6]">توصيات الألعاب</h4>
+            <span className="text-[10px] font-bold text-amber-200/70 tabular-nums">
+              الكل ({enabledGames.length})
+            </span>
+          </div>
+
+          <div className="grid grid-cols-4 gap-2.5 items-start">
+            {/* Row 1: First 4 Square Arcade Game Icons */}
+            {recRow1.map((g) => (
+              <button
+                key={`rec1_${g.id}`}
+                type="button"
+                onClick={() => launchGame(g.id)}
+                className="group flex flex-col items-center gap-1.5 focus:outline-none active:scale-95 transition-transform"
+              >
+                {renderSquareGameThumb(g)}
+                <span className="text-[10.5px] font-bold text-[#efe0cd] truncate w-full text-center">
+                  {g.nameAr}
+                </span>
+              </button>
+            ))}
+
+            {/* Row 2 Right (RTL Col 1-2): Side Game Icons */}
+            {recRow2Side.map((g) => (
+              <button
+                key={`rec2_${g.id}`}
+                type="button"
+                onClick={() => launchGame(g.id)}
+                className="group flex flex-col items-center gap-1.5 focus:outline-none active:scale-95 transition-transform"
+              >
+                {renderSquareGameThumb(g)}
+                <span className="text-[10.5px] font-bold text-[#efe0cd] truncate w-full text-center">
+                  {g.nameAr}
+                </span>
+              </button>
+            ))}
+
+            {/* Row 2 Left (RTL Col 3-4, 2 Columns Wide): Pastel Winners List Card ("قائمة") */}
+            <button
+              type="button"
+              onClick={() => setLobbyRankingOpen(true)}
+              className="col-span-2 h-[82px] sm:h-[88px] rounded-2xl bg-gradient-to-br from-[#d9e9ff] via-[#e7d8ff] to-[#c4d8ff] border border-white/70 p-2 relative overflow-hidden flex flex-col justify-between shadow-md active:scale-[0.98] transition-transform"
+            >
+              <div className="flex items-center justify-between w-full">
+                <span className="text-[11px] font-black text-[#472c6b] drop-shadow-[0_1px_0_rgba(255,255,255,0.8)]">
+                  قائمة
+                </span>
+                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-white/60 text-[#4c1d95]">
+                  🏆 الصدارة
+                </span>
+              </div>
+              <div className="flex items-end justify-center gap-1.5 pb-0.5">
+                {topPodiumPreviewUsers.map((entry, idx) => {
+                  const isFirst = idx === 1;
+                  return (
+                    <div
+                      key={idx}
+                      className={`relative flex flex-col items-center ${isFirst ? '-translate-y-1.5' : ''}`}
+                    >
+                      <span className="text-[10px] leading-none -mb-1 z-10">
+                        {isFirst ? '👑' : idx === 0 ? '🥈' : '🥉'}
+                      </span>
+                      <img
+                        src={entry.avatar || currentUser.avatar}
+                        alt={entry.name}
+                        referrerPolicy="no-referrer"
+                        className={`${
+                          isFirst ? 'w-9 h-9 ring-2 ring-[#facc15]' : 'w-7 h-7 ring-2 ring-white'
+                        } rounded-full object-cover bg-slate-800 shadow`}
+                      />
+                    </div>
+                  );
+                })}
               </div>
             </button>
-          ))}
+
+            {/* Row 3+: Any Additional Enabled Games */}
+            {recRest.map((g) => (
+              <button
+                key={`rec_more_${g.id}`}
+                type="button"
+                onClick={() => launchGame(g.id)}
+                className="group flex flex-col items-center gap-1.5 focus:outline-none active:scale-95 transition-transform"
+              >
+                {renderSquareGameThumb(g)}
+                <span className="text-[10.5px] font-bold text-[#efe0cd] truncate w-full text-center">
+                  {g.nameAr}
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+
+        {/* 3. BOTTOM BRONZE CAPSULE BAR (Coins + Quick-Launch Featured Slots) */}
+        <div className="rounded-[20px] border border-amber-400/35 bg-gradient-to-r from-[#5a371a] via-[#482b14] to-[#623c1d] px-3 py-2 flex items-center justify-between gap-2 shadow-[0_8px_22px_rgba(0,0,0,0.45)]">
+          <button
+            type="button"
+            onClick={onOpenWallet || (() => setActiveModal('wallet'))}
+            className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-black/25 border border-amber-300/30 hover:bg-black/35 active:scale-95 transition"
+          >
+            <Coins className="w-4 h-4 text-amber-300 shrink-0" />
+            <span className="text-xs font-black font-mono tabular-nums text-amber-200">
+              {formatCompactNum(availableDisplayCoins)}
+            </span>
+            <span className="w-4 h-4 rounded-full bg-amber-400 text-[#3b1f08] font-black text-xs flex items-center justify-center leading-none">
+              +
+            </span>
+          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {bottomDockShortcuts.map((g) => (
+              <button
+                key={`dock_${g.id}`}
+                type="button"
+                onClick={() => launchGame(g.id)}
+                className="flex flex-col items-center gap-0.5 group active:scale-95 transition-transform"
+              >
+                <div className="w-10 h-10">{renderSquareGameThumb(g, true)}</div>
+                <span className="text-[9.5px] font-bold text-[#f3dfc4] max-w-[56px] truncate">
+                  {g.nameAr}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
+
+        {/* Winners List Modal when tapping "قائمة" */}
+        {lobbyRankingOpen && (
+          <div
+            className="fixed inset-0 z-[70] bg-black/70 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setLobbyRankingOpen(false)}
+          >
+            <div
+              className="w-full max-w-[350px] rounded-3xl bg-gradient-to-b from-[#332215] to-[#1e130b] border border-amber-400/45 p-4 text-white space-y-3 shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2">
+                  <Trophy className="w-5 h-5 text-amber-300" />
+                  <h4 className="text-sm font-black text-amber-200">قائمة كبار الفائزين</h4>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setLobbyRankingOpen(false)}
+                  className="w-8 h-8 rounded-full bg-white/10 flex items-center justify-center text-amber-100"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="space-y-2 max-h-[260px] overflow-y-auto">
+                {users
+                  .slice()
+                  .sort((a, b) => (b.coins || 0) - (a.coins || 0))
+                  .slice(0, 8)
+                  .map((u, idx) => (
+                    <div
+                      key={u.id}
+                      className="rounded-xl bg-white/[0.06] border border-white/[0.08] px-3 py-2 flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span
+                          className={`w-6 h-6 rounded-full text-xs font-black flex items-center justify-center shrink-0 ${
+                            idx === 0
+                              ? 'bg-amber-400 text-slate-950'
+                              : idx === 1
+                              ? 'bg-slate-200 text-slate-900'
+                              : idx === 2
+                              ? 'bg-orange-400 text-slate-950'
+                              : 'bg-white/10 text-amber-100'
+                          }`}
+                        >
+                          {idx + 1}
+                        </span>
+                        <img
+                          src={u.avatar}
+                          alt={u.displayName}
+                          referrerPolicy="no-referrer"
+                          className="w-9 h-9 rounded-full object-cover border border-amber-300/40 shrink-0"
+                        />
+                        <span className="text-xs font-bold text-white truncate">
+                          {u.displayName}
+                        </span>
+                      </div>
+                      <span className="text-xs font-black font-mono tabular-nums text-amber-300 shrink-0">
+                        {formatCompactNum(u.coins)} 🪙
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

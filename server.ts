@@ -57,6 +57,7 @@ const ADMIN_AUTH_FILE = path.join(SERVER_DATA_DIR, "admin-auth.json");
 const CATALOG_FILE = path.join(SERVER_DATA_DIR, "catalog.json");
 const DASHBOARD_STATE_FILE = path.join(SERVER_DATA_DIR, "dashboard-state.json");
 const AVATARS_DIR = path.join(SERVER_DATA_DIR, "avatars");
+const MOMENTS_IMAGES_DIR = path.join(SERVER_DATA_DIR, "moments_images");
 
 function ensureServerDataDir(): void {
   try {
@@ -65,6 +66,9 @@ function ensureServerDataDir(): void {
     }
     if (!fs.existsSync(AVATARS_DIR)) {
       fs.mkdirSync(AVATARS_DIR, { recursive: true, mode: 0o755 });
+    }
+    if (!fs.existsSync(MOMENTS_IMAGES_DIR)) {
+      fs.mkdirSync(MOMENTS_IMAGES_DIR, { recursive: true, mode: 0o755 });
     }
   } catch (err) {
     console.warn("Could not ensure server data directory:", err);
@@ -1299,7 +1303,7 @@ async function startServer() {
       catalogJsonParser(req, res, next);
       return;
     }
-    if (req.path === "/api/user/avatar") {
+    if (req.path === "/api/user/avatar" || req.path === "/api/moments/image") {
       avatarJsonParser(req, res, next);
       return;
     }
@@ -2771,17 +2775,78 @@ async function startServer() {
     res.json({ ok: true, cpBonds: serverDashboardState.cpBonds, version: serverDashboardState.version });
   });
 
-  // Room Owner / Admin Lifecycle Endpoint (Create, Lock on Owner Leave, Unlock, Delete Outside)
+  // Room Owner / Admin Lifecycle Endpoint (Create, Lock on Owner Leave, Unlock, Owner Logout, Delete Outside)
   app.post("/api/rooms/lifecycle", async (req, res) => {
     const body = (req.body || {}) as {
       action?: unknown;
       roomId?: unknown;
+      roomIds?: unknown;
       ownerId?: unknown;
       room?: unknown;
     };
     const action = sanitizeShortString(body.action, 24);
     const roomId = sanitizeRoomKey(body.roomId);
     const ownerId = sanitizeShortString(body.ownerId, 128);
+    const nowIso = new Date().toISOString();
+    const cmdId = `cmd_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+
+    if (action === "owner_logout") {
+      if (!ownerId) {
+        res.status(400).json({ ok: false, error: "معرف المستخدم غير موجود." });
+        return;
+      }
+      const extraRoomIds = Array.isArray(body.roomIds)
+        ? body.roomIds.map((id) => sanitizeRoomKey(id)).filter(Boolean)
+        : [];
+      const affectedIds = new Set<string>(extraRoomIds);
+      serverDashboardState.customRooms = serverDashboardState.customRooms.map((r) => {
+        if (String(r.ownerId || "") !== ownerId) return r;
+        const rid = String(r.id || "");
+        if (rid) affectedIds.add(rid);
+        const seats = Array.isArray(r.seats)
+          ? (r.seats as Array<Record<string, unknown>>).map((s) =>
+              String(s?.userId || "") === ownerId
+                ? {
+                    ...s,
+                    userId: null,
+                    userName: undefined,
+                    userAvatar: undefined,
+                    vipLevel: undefined,
+                    level: undefined,
+                    activeFrameId: undefined,
+                    heartPoints: 0,
+                    isSpeaking: false,
+                    audioLevel: 0,
+                  }
+                : s
+            )
+          : r.seats;
+        return {
+          ...r,
+          isLocked: true,
+          onlineViewersCount: Math.max(0, Number(r.onlineViewersCount || 1) - 1),
+          seats,
+        };
+      });
+      affectedIds.forEach((rid) => {
+        serverDashboardState.roomLockOverrides[rid] = {
+          isLocked: true,
+          updatedAt: nowIso,
+        };
+      });
+      const affectedArr = Array.from(affectedIds);
+      const command: ServerDashboardCommand = {
+        id: cmdId,
+        type: "OWNER_ROOMS_CLOSED",
+        payload: { ownerId, roomIds: affectedArr },
+        issuedBy: ownerId,
+        createdAt: Date.now(),
+      };
+      persistDashboardState(command);
+      res.json({ ok: true, closedRoomIds: affectedArr, version: serverDashboardState.version });
+      return;
+    }
+
     if (!roomId || !["create", "lock", "unlock", "delete"].includes(action)) {
       res.status(400).json({ ok: false, error: "طلب غير صالح." });
       return;
@@ -2806,9 +2871,6 @@ async function startServer() {
       return;
     }
 
-    const nowIso = new Date().toISOString();
-    const cmdId = `cmd_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
-
     if (action === "create") {
       const room =
         body.room && typeof body.room === "object" && !Array.isArray(body.room)
@@ -2821,14 +2883,15 @@ async function startServer() {
       serverDashboardState.closedRoomIds = serverDashboardState.closedRoomIds.filter(
         (id) => id !== roomId
       );
+      delete serverDashboardState.roomLockOverrides[roomId];
       serverDashboardState.customRooms = [
-        room,
+        { ...room, isLocked: Boolean(room.isLocked) },
         ...serverDashboardState.customRooms.filter((r) => String(r.id) !== roomId),
       ].slice(0, 200);
       const command: ServerDashboardCommand = {
         id: cmdId,
         type: "CREATE_ROOM",
-        payload: { room },
+        payload: { room: { ...room, isLocked: Boolean(room.isLocked) } },
         issuedBy: ownerId || "owner",
         createdAt: Date.now(),
       };
@@ -2843,13 +2906,37 @@ async function startServer() {
         isLocked: nextLocked,
         updatedAt: nowIso,
       };
-      serverDashboardState.customRooms = serverDashboardState.customRooms.map((r) =>
-        String(r.id) === roomId ? { ...r, isLocked: nextLocked } : r
-      );
+      serverDashboardState.customRooms = serverDashboardState.customRooms.map((r) => {
+        if (String(r.id) !== roomId) return r;
+        const seats =
+          nextLocked && ownerId && Array.isArray(r.seats)
+            ? (r.seats as Array<Record<string, unknown>>).map((s) =>
+                String(s?.userId || "") === ownerId
+                  ? {
+                      ...s,
+                      userId: null,
+                      userName: undefined,
+                      userAvatar: undefined,
+                      vipLevel: undefined,
+                      level: undefined,
+                      activeFrameId: undefined,
+                      heartPoints: 0,
+                      isSpeaking: false,
+                      audioLevel: 0,
+                    }
+                  : s
+              )
+            : r.seats;
+        return {
+          ...r,
+          isLocked: nextLocked,
+          seats,
+        };
+      });
       const command: ServerDashboardCommand = {
         id: cmdId,
         type: "ROOM_LOCK_STATE",
-        payload: { roomId, isLocked: nextLocked },
+        payload: { roomId, isLocked: nextLocked, ownerId },
         issuedBy: ownerId || "owner",
         createdAt: Date.now(),
       };
@@ -3281,13 +3368,99 @@ async function startServer() {
     res.sendFile(existing);
   });
 
-  // Social Moments Posts API (Real Server-Persisted Feed)
+  // Upload & Serve Compressed Moment Post Photos on Server Disk
+  app.post("/api/moments/image", (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawUserId = sanitizeShortString(body.authorId || body.userId, 128) || "guest";
+    const imageDataUrl = typeof body.imageDataUrl === "string" ? body.imageDataUrl.trim() : "";
+    const match = imageDataUrl.match(
+      /^data:image\/(webp|jpeg|jpg|png|gif);base64,([A-Za-z0-9+/=]+)$/i
+    );
+    if (!match) {
+      res.status(400).json({ error: "صيغة صورة المنشور غير صالحة أو غير مدعومة." });
+      return;
+    }
+
+    const rawMimeSub = match[1].toLowerCase();
+    const ext = rawMimeSub === "jpeg" ? "jpg" : rawMimeSub;
+    let imgBuffer: Buffer;
+    try {
+      imgBuffer = Buffer.from(match[2], "base64");
+    } catch {
+      res.status(400).json({ error: "تعذر فك تشفير بيانات الصورة." });
+      return;
+    }
+
+    if (imgBuffer.length === 0 || imgBuffer.length > 420 * 1024) {
+      res.status(413).json({
+        error: "حجم الصورة بعد الضغط أكبر من الحد المسموح (420KB).",
+      });
+      return;
+    }
+
+    try {
+      ensureServerDataDir();
+      const safeUserKey = rawUserId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "user";
+      const hash8 = crypto.createHash("sha256").update(imgBuffer).digest("hex").slice(0, 8);
+      const filename = `moment_${safeUserKey}_${Date.now()}_${hash8}.${ext}`;
+      const targetPath = path.join(MOMENTS_IMAGES_DIR, filename);
+
+      const tmpPath = `${targetPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, imgBuffer, { mode: 0o644 });
+      fs.renameSync(tmpPath, targetPath);
+
+      res.json({
+        ok: true,
+        imageUrl: `/api/moments/images/${filename}`,
+        sizeBytes: imgBuffer.length,
+      });
+    } catch (err) {
+      console.error("Failed to save moment image:", err);
+      res.status(500).json({ error: "حدث خطأ أثناء حفظ صورة الملاحظة على السيرفر." });
+    }
+  });
+
+  app.get("/api/moments/images/:filename", (req, res) => {
+    const filename = String(req.params.filename || "").trim();
+    if (!/^moment_[a-zA-Z0-9_-]+_[0-9]+_[a-f0-9]+\.(webp|jpg|png|gif)$/.test(filename)) {
+      res.status(400).end();
+      return;
+    }
+
+    const candidates = [
+      path.join(MOMENTS_IMAGES_DIR, filename),
+      path.join(TMP_RUNTIME_DATA_DIR, "moments_images", filename),
+    ];
+    const existing = candidates.find((p) => fs.existsSync(p));
+    if (!existing) {
+      res.status(404).end();
+      return;
+    }
+
+    const ext = path.extname(filename).toLowerCase();
+    const contentType =
+      ext === ".webp"
+        ? "image/webp"
+        : ext === ".png"
+        ? "image/png"
+        : ext === ".gif"
+        ? "image/gif"
+        : "image/jpeg";
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.sendFile(existing);
+  });
+
+  // Social Moments Posts API (Real Server-Persisted Feed + Live SSE Broadcast to All Users)
   app.post("/api/moments", (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const authorId = sanitizeShortString(body.authorId, 128);
     const authorName = sanitizeShortString(body.authorName, 80);
     const content = sanitizeShortString(body.content, 800);
-    const imageUrl = typeof body.imageUrl === "string" ? body.imageUrl.trim().slice(0, 180000) : "";
+    const topic = sanitizeShortString(body.topic, 40);
+    const imageUrl = typeof body.imageUrl === "string" ? body.imageUrl.trim().slice(0, 220000) : "";
     if (!authorId || !authorName || (!content && !imageUrl)) {
       res.status(400).json({ error: "يرجى كتابة نص أو إرفاق صورة للمنشور." });
       return;
@@ -3298,7 +3471,9 @@ async function startServer() {
       authorName,
       authorAvatar: typeof body.authorAvatar === "string" ? body.authorAvatar.trim().slice(0, 4096) : "",
       authorVipLevel: Math.max(0, Math.min(15, Number(body.authorVipLevel) || 0)),
+      authorLevel: Math.max(1, Math.min(120, Number(body.authorLevel) || 1)),
       authorCountryFlag: sanitizeShortString(body.authorCountryFlag || "🇸🇦", 16),
+      ...(topic ? { topic } : {}),
       content,
       imageUrl: imageUrl || undefined,
       likes: [] as string[],
@@ -3306,8 +3481,14 @@ async function startServer() {
       createdAt: new Date().toISOString(),
     };
     serverDashboardState.socialPosts = [post, ...serverDashboardState.socialPosts].slice(0, 100);
-    persistDashboardState();
-    res.json({ ok: true, post });
+    persistDashboardState({
+      id: `cmd_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+      type: "SYNC_SOCIAL_POSTS",
+      payload: { socialPosts: serverDashboardState.socialPosts },
+      issuedBy: authorId,
+      createdAt: Date.now(),
+    });
+    res.json({ ok: true, post, version: serverDashboardState.version });
   });
 
   app.post("/api/moments/:id/like", (req, res) => {
@@ -3327,8 +3508,14 @@ async function startServer() {
     } else {
       post.likes = [...post.likes, userId].slice(0, 5000);
     }
-    persistDashboardState();
-    res.json({ ok: true, post });
+    persistDashboardState({
+      id: `cmd_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+      type: "SYNC_SOCIAL_POSTS",
+      payload: { socialPosts: serverDashboardState.socialPosts },
+      issuedBy: userId,
+      createdAt: Date.now(),
+    });
+    res.json({ ok: true, post, version: serverDashboardState.version });
   });
 
   app.post("/api/moments/:id/comment", (req, res) => {
@@ -3356,8 +3543,14 @@ async function startServer() {
         createdAt: new Date().toISOString(),
       },
     ].slice(-80);
-    persistDashboardState();
-    res.json({ ok: true, post });
+    persistDashboardState({
+      id: `cmd_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`,
+      type: "SYNC_SOCIAL_POSTS",
+      payload: { socialPosts: serverDashboardState.socialPosts },
+      issuedBy: userId,
+      createdAt: Date.now(),
+    });
+    res.json({ ok: true, post, version: serverDashboardState.version });
   });
 
   app.get("/api/ip", (req, res) => {

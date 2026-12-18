@@ -39,6 +39,7 @@ import {
 import { RoomSeat, GiftItem, VoiceRoom, RoomLiveEvent, RoomLiveEventGiftSnapshot } from '../types';
 import { InteractiveGamesHub } from './InteractiveGamesHub';
 import { SmartMediaView } from './SmartMediaView';
+import { getCpTierVisual } from '../utils/cpTiers';
 import {
   getMediaFormatLabel,
   resolveEntranceStageMedia,
@@ -266,6 +267,7 @@ function resolveLuckyBagRewards(
 export const VoiceRoomView: React.FC = () => {
   const {
     activeRoom,
+    isRoomMinimized,
     currentUser,
     leaveRoom,
     deleteVoiceRoom,
@@ -457,6 +459,8 @@ export const VoiceRoomView: React.FC = () => {
     targetAvatar: string;
     giftName: string;
     pointsAdded: number;
+    cpLevel: number;
+    leveledUp?: boolean;
   } | null>(null);
   const cpUnionTimerRef = useRef<number | null>(null);
   const lastLocalGiftThrowTsRef = useRef<number>(0);
@@ -490,8 +494,9 @@ export const VoiceRoomView: React.FC = () => {
   const chatEndRef = useRef<HTMLDivElement>(null);
   const luxuryTimeoutRef = useRef<number | null>(null);
 
-  // Lock page scroll & snap viewport strictly to mobile screen bounds while inside a voice room
+  // Lock page scroll & snap viewport strictly to mobile screen bounds only when room is visible (not minimized)
   useEffect(() => {
+    if (isRoomMinimized) return;
     const html = document.documentElement;
     const body = document.body;
     const prevHtmlOverflow = html.style.overflow;
@@ -523,7 +528,7 @@ export const VoiceRoomView: React.FC = () => {
       body.style.width = prevBodyWidth;
       body.style.overscrollBehavior = prevOverscroll;
     };
-  }, []);
+  }, [isRoomMinimized]);
 
   // Sync room notice & privacy drafts when active room changes
   useEffect(() => {
@@ -1354,6 +1359,18 @@ export const VoiceRoomView: React.FC = () => {
       undefined;
 
     if (isCpGiftHit && resolvedTargetName) {
+      const targetUserId = firstTargetSeat?.userId;
+      const existingBond = targetUserId
+        ? cpBonds.find(
+            (b) =>
+              (b.user1Id === senderId && b.user2Id === targetUserId) ||
+              (b.user1Id === targetUserId && b.user2Id === senderId)
+          )
+        : undefined;
+      const addedPts = Math.max(1, gift.coinPrice * count);
+      const nextPoints = (existingBond?.points || 0) + addedPts;
+      const nextLevel = Math.max(1, Math.min(99, Math.floor(Math.sqrt(nextPoints / 1000)) + 1));
+      const leveledUp = existingBond ? nextLevel > existingBond.level : false;
       setCpUnionOverlay({
         id: `cp_union_${now}_${pulseKey}`,
         senderName,
@@ -1361,7 +1378,9 @@ export const VoiceRoomView: React.FC = () => {
         targetName: resolvedTargetName,
         targetAvatar: resolvedTargetAvatar || '',
         giftName: gift.nameAr || gift.name,
-        pointsAdded: Math.max(1, gift.coinPrice * count),
+        pointsAdded: addedPts,
+        cpLevel: nextLevel,
+        leveledUp,
       });
       if (cpUnionTimerRef.current) window.clearTimeout(cpUnionTimerRef.current);
       cpUnionTimerRef.current = window.setTimeout(
@@ -1785,25 +1804,34 @@ export const VoiceRoomView: React.FC = () => {
     });
   };
 
-  const filteredDrawerGifts = gifts.filter((g) => {
-    if (giftDrawerTab === 'all') return true;
-    if (giftDrawerTab === 'lucky') {
-      return g.isLucky || g.category === 'lucky' || g.animationType === 'lollipop_matrix';
-    }
-    if (giftDrawerTab === 'cp') {
-      return g.category === 'cp';
-    }
-    if (giftDrawerTab === 'classic') {
-      return g.category === 'classic' || g.category === 'romantic';
-    }
-    if (giftDrawerTab === 'luxury') {
-      return g.category === 'luxury' || g.category === 'vip' || g.category === 'magic' || g.coinPrice >= 5000;
-    }
-    if (giftDrawerTab === 'bag') {
-      return (bagGifts[g.id] || 0) > 0;
-    }
-    return true;
-  });
+  const filteredDrawerGifts = gifts
+    .filter((g) => {
+      if (giftDrawerTab === 'all') return true;
+      if (giftDrawerTab === 'lucky') {
+        return g.isLucky || g.category === 'lucky' || g.animationType === 'lollipop_matrix';
+      }
+      if (giftDrawerTab === 'cp') {
+        return g.category === 'cp' || isCpTriggerGift(g);
+      }
+      if (giftDrawerTab === 'classic') {
+        return g.category === 'classic' || g.category === 'romantic';
+      }
+      if (giftDrawerTab === 'luxury') {
+        return g.category === 'luxury' || g.category === 'vip' || g.category === 'magic' || g.coinPrice >= 5000;
+      }
+      if (giftDrawerTab === 'bag') {
+        return (bagGifts[g.id] || 0) > 0;
+      }
+      return true;
+    })
+    .sort((a, b) => {
+      if (giftDrawerTab === 'cp') {
+        const aDes = a.id === cpConfig.designatedGiftId ? -1 : 0;
+        const bDes = b.id === cpConfig.designatedGiftId ? -1 : 0;
+        return aDes - bDes;
+      }
+      return 0;
+    });
 
   const handleSendEmojiToMySeat = (emoji: string) => {
     const mySeatIndex = seats8.findIndex((s) => s.userId === currentUser.id);
@@ -1911,7 +1939,11 @@ export const VoiceRoomView: React.FC = () => {
         sound.unlockAudio();
         agoraVoice.resumeRemoteAudio();
       }}
-      className="fixed inset-0 z-30 w-full h-full bg-[#090c14] flex items-center justify-center font-tajawal select-none overflow-hidden overscroll-none"
+      className={
+        isRoomMinimized
+          ? 'hidden'
+          : 'fixed inset-0 z-30 w-full h-full bg-[#090c14] flex items-center justify-center font-tajawal select-none overflow-hidden overscroll-none'
+      }
     >
       {/* Desktop Ambient Backdrop so wide viewports never look like an empty void */}
       <div className="hidden sm:block fixed inset-0 pointer-events-none">
@@ -1978,92 +2010,102 @@ export const VoiceRoomView: React.FC = () => {
         )}
 
         {/* ================================================================= */}
-        {/* DUAL-AVATAR CP RELATIONSHIP UNION OVERLAY (ON CP GIFT THROW)      */}
+        {/* DUAL-AVATAR CP RELATIONSHIP UNION OVERLAY (TIERED BY CP LEVEL)   */}
         {/* ================================================================= */}
-        {cpUnionOverlay && (
-          <div className="pointer-events-none absolute top-20 inset-x-3 z-[62] flex justify-center animate-in fade-in zoom-in-95 duration-300">
-            <div
-              className="w-full max-w-[340px] rounded-[26px] border-2 border-[#f3c363] px-4 py-3 shadow-[0_14px_45px_rgba(236,72,153,0.6)] flex flex-col items-center gap-1.5"
-              style={{
-                background:
-                  'linear-gradient(135deg, rgba(76,29,149,0.92) 0%, rgba(190,24,93,0.92) 50%, rgba(91,33,182,0.92) 100%)',
-              }}
-            >
-              <div className="flex items-center gap-1.5 text-[11px] font-black text-amber-200 tracking-wide">
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                <span>العهد الأبدي • علاقة سي بي ملكية</span>
-                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-              </div>
-
-              <div className="flex items-center justify-center gap-3 py-1">
-                <div className="flex flex-col items-center gap-1 w-24">
-                  <div
-                    className="w-14 h-14 rounded-full p-[3px] shadow-[0_0_16px_rgba(251,191,36,0.65)]"
-                    style={{
-                      background:
-                        'conic-gradient(from 15deg, #fff6c9, #e5a93c, #9b6011, #fbe18f, #d38d22, #fff4bd)',
-                    }}
-                  >
-                    {cpUnionOverlay.senderAvatar ? (
-                      <img
-                        src={cpUnionOverlay.senderAvatar}
-                        alt={cpUnionOverlay.senderName}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full rounded-full object-cover bg-slate-900"
-                      />
-                    ) : (
-                      <div className="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-sm font-black text-amber-300">
-                        {cpUnionOverlay.senderName.slice(0, 1)}
-                      </div>
-                    )}
+        {cpUnionOverlay && (() => {
+          const cpTier = getCpTierVisual(cpUnionOverlay.cpLevel);
+          return (
+            <div className="pointer-events-none absolute top-20 inset-x-3 z-[62] flex justify-center animate-in fade-in zoom-in-95 duration-300">
+              <div
+                className="w-full max-w-[346px] rounded-[26px] border-2 px-4 py-3 flex flex-col items-center gap-1.5 relative overflow-hidden"
+                style={{
+                  background: cpTier.cardGradient,
+                  borderColor: cpTier.borderHex,
+                  boxShadow: cpTier.glowShadow,
+                }}
+              >
+                {cpUnionOverlay.leveledUp && (
+                  <div className="px-2.5 py-0.5 rounded-full bg-amber-300 text-slate-950 text-[10px] font-black shadow animate-bounce">
+                    🎉 ارتقى عهد السي بي إلى المستوى Lv.{cpUnionOverlay.cpLevel}!
                   </div>
-                  <span className="text-[11px] font-black text-white truncate max-w-full">
-                    {cpUnionOverlay.senderName}
-                  </span>
+                )}
+
+                <div className="flex items-center gap-1.5 text-[11px] font-black text-amber-200 tracking-wide">
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                  <span>{cpTier.titleAr} • {cpTier.wingIcon}</span>
+                  <Sparkles className="w-3.5 h-3.5 text-amber-300" />
                 </div>
 
-                <div className="flex flex-col items-center gap-0.5">
-                  <span className="text-3xl animate-pulse drop-shadow-[0_0_12px_rgba(244,114,182,0.95)]">
-                    💗
-                  </span>
-                  <span className="px-2 py-0.5 rounded-full bg-white/15 border border-pink-300/40 text-[9px] font-black text-pink-100 tabular-nums">
-                    +{cpUnionOverlay.pointsAdded.toLocaleString()} CP
-                  </span>
-                </div>
-
-                <div className="flex flex-col items-center gap-1 w-24">
-                  <div
-                    className="w-14 h-14 rounded-full p-[3px] shadow-[0_0_16px_rgba(251,191,36,0.65)]"
-                    style={{
-                      background:
-                        'conic-gradient(from 15deg, #fff6c9, #e5a93c, #9b6011, #fbe18f, #d38d22, #fff4bd)',
-                    }}
-                  >
-                    {cpUnionOverlay.targetAvatar ? (
-                      <img
-                        src={cpUnionOverlay.targetAvatar}
-                        alt={cpUnionOverlay.targetName}
-                        referrerPolicy="no-referrer"
-                        className="w-full h-full rounded-full object-cover bg-slate-900"
-                      />
-                    ) : (
-                      <div className="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-sm font-black text-pink-300">
-                        {cpUnionOverlay.targetName.slice(0, 1)}
-                      </div>
-                    )}
+                <div className="flex items-center justify-center gap-3 py-1">
+                  <div className="flex flex-col items-center gap-1 w-24">
+                    <div
+                      className={`w-14 h-14 rounded-full p-[3px] ${cpTier.tier >= 3 ? 'animate-pulse' : ''}`}
+                      style={{
+                        background:
+                          'conic-gradient(from 15deg, #fff6c9, #e5a93c, #9b6011, #fbe18f, #d38d22, #fff4bd)',
+                      }}
+                    >
+                      {cpUnionOverlay.senderAvatar ? (
+                        <img
+                          src={cpUnionOverlay.senderAvatar}
+                          alt={cpUnionOverlay.senderName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full rounded-full object-cover bg-slate-900"
+                        />
+                      ) : (
+                        <div className="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-sm font-black text-amber-300">
+                          {cpUnionOverlay.senderName.slice(0, 1)}
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-black text-white truncate max-w-full">
+                      {cpUnionOverlay.senderName}
+                    </span>
                   </div>
-                  <span className="text-[11px] font-black text-white truncate max-w-full">
-                    {cpUnionOverlay.targetName}
-                  </span>
-                </div>
-              </div>
 
-              <div className="text-[10px] font-bold text-pink-100/90 truncate max-w-full">
-                تم توثيق علاقتهما بهدية {cpUnionOverlay.giftName}
+                  <div className="flex flex-col items-center gap-1">
+                    <span className="text-3xl animate-pulse drop-shadow-[0_0_12px_rgba(244,114,182,0.95)]">
+                      {cpTier.heartIcon}
+                    </span>
+                    <span className={`px-2 py-0.5 rounded-full text-[9px] font-black tabular-nums ${cpTier.badgeBgClass}`}>
+                      {cpTier.badgeText} • +{cpUnionOverlay.pointsAdded.toLocaleString()}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-col items-center gap-1 w-24">
+                    <div
+                      className={`w-14 h-14 rounded-full p-[3px] ${cpTier.tier >= 3 ? 'animate-pulse' : ''}`}
+                      style={{
+                        background:
+                          'conic-gradient(from 15deg, #fff6c9, #e5a93c, #9b6011, #fbe18f, #d38d22, #fff4bd)',
+                      }}
+                    >
+                      {cpUnionOverlay.targetAvatar ? (
+                        <img
+                          src={cpUnionOverlay.targetAvatar}
+                          alt={cpUnionOverlay.targetName}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full rounded-full object-cover bg-slate-900"
+                        />
+                      ) : (
+                        <div className="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-sm font-black text-pink-300">
+                          {cpUnionOverlay.targetName.slice(0, 1)}
+                        </div>
+                      )}
+                    </div>
+                    <span className="text-[11px] font-black text-white truncate max-w-full">
+                      {cpUnionOverlay.targetName}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="text-[10px] font-bold text-pink-100/95 truncate max-w-full">
+                  علاقة السي بي بهدية {cpUnionOverlay.giftName} • تقدم مستوى العهد
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* ================================================================= */}
         {/* FULL-ROOM ENTRANCE EFFECT OVERLAY (MP4 / WebM / GIF / WebP / PNG) */}
@@ -2610,16 +2652,19 @@ export const VoiceRoomView: React.FC = () => {
                       </>
                     )}
 
-                    {/* CP Couple Connection Aura when seated with active CP bond */}
-                    {seatCpBond && (
-                      <span
-                        className={`absolute inset-0 rounded-full pointer-events-none z-10 ${
-                          isCpPartnerAlsoInRoom
-                            ? 'ring-2 ring-pink-400/90 shadow-[0_0_18px_rgba(244,114,182,0.7)] animate-pulse'
-                            : 'ring-1 ring-pink-400/55 shadow-[0_0_10px_rgba(244,114,182,0.35)]'
-                        }`}
-                      />
-                    )}
+                    {/* CP Couple Connection Aura scaled dynamically by CP bond level */}
+                    {seatCpBond && (() => {
+                      const seatCpTier = getCpTierVisual(seatCpBond.level);
+                      return (
+                        <span
+                          className={`absolute inset-0 rounded-full pointer-events-none z-10 ${
+                            isCpPartnerAlsoInRoom
+                              ? seatCpTier.ringClass
+                              : 'ring-1 ring-pink-400/55 shadow-[0_0_10px_rgba(244,114,182,0.35)]'
+                          }`}
+                        />
+                      );
+                    })()}
 
                     {/* Subtle Gift Receive Ring (Skipped for lucky gifts so mic stays borderless) */}
                     {seatPulse && !seatPulse.isLucky && (
@@ -2739,20 +2784,23 @@ export const VoiceRoomView: React.FC = () => {
                         </span>
                       )}
 
-                    {/* CP Active Bond Heart Marker on Seat */}
-                    {seatCpBond && (
-                      <span
-                        className={`absolute -bottom-1 left-1/2 -translate-x-1/2 z-30 px-1.5 py-0.5 rounded-full text-[8px] font-black tracking-wide flex items-center gap-0.5 shadow-md ${
-                          isCpPartnerAlsoInRoom
-                            ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white animate-pulse'
-                            : 'bg-pink-950/90 border border-pink-400/70 text-pink-200'
-                        }`}
-                        title="علاقة CP نشطة"
-                      >
-                        <span>{isCpPartnerAlsoInRoom ? '💞' : '💗'}</span>
-                        <span>CP</span>
-                      </span>
-                    )}
+                    {/* CP Active Bond Tier Marker on Seat */}
+                    {seatCpBond && (() => {
+                      const seatCpTier = getCpTierVisual(seatCpBond.level);
+                      return (
+                        <span
+                          className={`absolute -bottom-1 left-1/2 -translate-x-1/2 z-30 px-1.5 py-0.5 rounded-full text-[8px] font-black tracking-wide flex items-center gap-0.5 shadow-md whitespace-nowrap ${
+                            isCpPartnerAlsoInRoom
+                              ? seatCpTier.seatBadgeClass
+                              : 'bg-pink-950/90 border border-pink-400/70 text-pink-200'
+                          }`}
+                          title={`${seatCpTier.titleAr} (Lv.${seatCpBond.level})`}
+                        >
+                          <span>{isCpPartnerAlsoInRoom ? seatCpTier.heartIcon : '💗'}</span>
+                          <span>CP {seatCpBond.level}</span>
+                        </span>
+                      );
+                    })()}
 
                     {/* Locked Overlay on Occupied Seat */}
                     {isOccupied && seat.isLocked && (
@@ -3467,6 +3515,11 @@ export const VoiceRoomView: React.FC = () => {
                       if (tab.id === 'bag') {
                         const firstBag = Object.keys(bagGifts).find((k) => (bagGifts[k] || 0) > 0);
                         if (firstBag) setSelectedGiftId(firstBag);
+                      } else if (tab.id === 'cp') {
+                        const designated =
+                          gifts.find((g) => g.id === cpConfig.designatedGiftId) ||
+                          gifts.find((g) => isCpTriggerGift(g));
+                        if (designated) setSelectedGiftId(designated.id);
                       }
                     }}
                     className={`whitespace-nowrap shrink-0 transition-colors ${
@@ -3496,6 +3549,7 @@ export const VoiceRoomView: React.FC = () => {
                     const isSelected = selectedGiftId === g.id;
                     const bagQty = bagGifts[g.id] || 0;
                     const isLucky = g.isLucky || g.category === 'lucky';
+                    const isDesignatedCp = g.id === cpConfig.designatedGiftId || isCpTriggerGift(g);
 
                     return (
                       <button
@@ -3510,6 +3564,10 @@ export const VoiceRoomView: React.FC = () => {
                         {giftDrawerTab === 'bag' && bagQty > 0 ? (
                           <span className="absolute top-1.5 right-1.5 text-[10px] font-mono tabular-nums font-bold text-emerald-400">
                             ×{bagQty}
+                          </span>
+                        ) : isDesignatedCp ? (
+                          <span className="absolute top-1 right-1 px-1 py-0.5 rounded bg-pink-500/85 text-white text-[8px] font-black">
+                            CP
                           </span>
                         ) : isLucky ? (
                           <span className="absolute top-1.5 right-1.5 text-[9px] font-bold text-amber-300">
@@ -4840,10 +4898,10 @@ export const VoiceRoomView: React.FC = () => {
             onClick={() => setActiveBottomDrawer('none')}
           >
             <div
-              className="w-full max-h-[90dvh] overflow-y-auto bg-[#111522] border-t border-white/12 rounded-t-3xl p-3 sm:p-4 text-white shadow-2xl"
+              className="w-full max-h-[90dvh] overflow-y-auto bg-[#23170d] border-t border-amber-400/35 rounded-t-[28px] p-3 sm:p-4 text-white shadow-2xl"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="w-10 h-1 bg-white/20 rounded-full mx-auto mb-3" />
+              <div className="w-10 h-1 bg-amber-200/25 rounded-full mx-auto mb-3" />
               <InteractiveGamesHub
                 compact={true}
                 onExitGame={() => setActiveBottomDrawer('none')}

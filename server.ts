@@ -438,8 +438,15 @@ const LEGACY_MOCK_STORE_IDS = new Set([
 
 function sanitizeCatalogMediaUrl(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;
-  const trimmed = raw.trim();
+  let trimmed = raw.trim();
   if (!trimmed || trimmed.length > 15 * 1024 * 1024) return undefined;
+  if (trimmed.startsWith("//")) {
+    trimmed = `https:${trimmed}`;
+  } else if (/^https:\/\//i.test(trimmed)) {
+    trimmed = `https://${trimmed.slice(8)}`;
+  } else if (/^http:\/\//i.test(trimmed)) {
+    trimmed = `http://${trimmed.slice(7)}`;
+  }
   if (
     trimmed.startsWith("https://") ||
     trimmed.startsWith("http://") ||
@@ -2352,17 +2359,41 @@ async function startServer() {
     }
     if (Array.isArray(body.roomEmotes)) {
       const deletedSet = new Set(serverCatalog.deletedEmoteIds);
-      const existingIds = new Set(serverCatalog.roomEmotes.map((e) => String(e.id)));
+      const existingById = new Map<string, number>();
+      serverCatalog.roomEmotes.forEach((e, idx) => existingById.set(String(e.id), idx));
+      let validCount = 0;
+      const incomingToPrepend: Record<string, unknown>[] = [];
       for (const raw of body.roomEmotes) {
         const clean = sanitizeCatalogEmote(raw);
-        if (clean) {
-          const cid = String(clean.id);
-          if (!deletedSet.has(cid) && !existingIds.has(cid)) {
-            serverCatalog.roomEmotes.push(clean);
-            existingIds.add(cid);
+        if (!clean) continue;
+        validCount += 1;
+        const cid = String(clean.id);
+        if (deletedSet.has(cid)) continue;
+        const existingIdx = existingById.get(cid);
+        if (existingIdx !== undefined) {
+          const prev = serverCatalog.roomEmotes[existingIdx];
+          if (
+            prev.url !== clean.url ||
+            prev.nameAr !== clean.nameAr ||
+            prev.category !== clean.category
+          ) {
+            serverCatalog.roomEmotes[existingIdx] = clean;
             changed = true;
           }
+        } else {
+          incomingToPrepend.push(clean);
+          existingById.set(cid, -1);
+          changed = true;
         }
+      }
+      if (incomingToPrepend.length > 0) {
+        serverCatalog.roomEmotes = [...incomingToPrepend, ...serverCatalog.roomEmotes];
+      }
+      if (body.roomEmotes.length > 0 && validCount === 0) {
+        res.status(400).json({
+          error: "رابط الإيموشن غير صالح — يجب أن يبدأ بـ https:// أو http:// أو / أو ملف مرفوع.",
+        });
+        return;
       }
     }
 
@@ -3379,6 +3410,26 @@ async function startServer() {
     }
 
     try {
+      // Compact avatars (<= 3950 chars) are stored directly inline so they never 404 across restarts/instances and sync to Firestore
+      if (imageDataUrl.length <= 3950) {
+        const prev = serverDashboardState.userOverrides[rawUserId] || {};
+        serverDashboardState.userOverrides[rawUserId] = {
+          ...prev,
+          id: rawUserId,
+          avatar: imageDataUrl,
+          updatedAt: new Date().toISOString(),
+        };
+        persistDashboardState();
+
+        res.json({
+          ok: true,
+          avatarUrl: imageDataUrl,
+          sizeBytes: imgBuffer.length,
+          version: serverDashboardState.version,
+        });
+        return;
+      }
+
       ensureServerDataDir();
       const safeUserKey = rawUserId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "user";
       const hash8 = crypto.createHash("sha256").update(imgBuffer).digest("hex").slice(0, 8);

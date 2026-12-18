@@ -174,6 +174,7 @@ interface AppContextType {
   adminGrantFullAdmin: (userId: string) => { ok: boolean; message: string };
   adminRevokeFullAdmin: (userId: string) => { ok: boolean; message: string };
   adminAuthStatus: AdminAuthStatus | null;
+  serverAdminSessionValid: boolean;
   refreshAdminAuthStatus: () => Promise<void>;
   claimAdminEmailAccount: (params: {
     email: string;
@@ -341,8 +342,11 @@ interface AppContextType {
   adminCloseRoom: (roomId: string) => void;
   adminCreateRoomBackground: (bg: { nameAr: string; imageUrl: string }) => RoomBackground;
   adminDeleteRoomBackground: (bgId: string) => void;
-  adminCreateRoomEmote: (emote: { nameAr: string; url: string; category?: string }) => RoomEmote;
-  adminSaveRoomEmotes: (explicitList?: RoomEmote[]) => Promise<boolean>;
+  adminCreateRoomEmote: (
+    emote: { nameAr: string; url: string; category?: string },
+    options?: { deferServerSync?: boolean }
+  ) => RoomEmote;
+  adminSaveRoomEmotes: (explicitList?: RoomEmote[]) => Promise<{ ok: boolean; error?: string }>;
   adminDeleteRoomEmote: (emoteId: string) => void;
   adminCreateGift: (gift: GiftItem) => void;
   adminUpdateGift: (giftId: string, updates: Partial<GiftItem>) => void;
@@ -1756,6 +1760,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [adminSession, setAdminSession] = useState<AdminEmailSession | null>(() => readSavedAdminSession());
   const adminSessionRef = React.useRef<AdminEmailSession | null>(adminSession);
   adminSessionRef.current = adminSession;
+  const [serverAdminSessionValid, setServerAdminSessionValid] = useState<boolean>(() =>
+    Boolean(readSavedAdminSession()?.token)
+  );
+  const serverAdminSessionValidRef = React.useRef<boolean>(serverAdminSessionValid);
+  serverAdminSessionValidRef.current = serverAdminSessionValid;
   const [adminAuthStatus, setAdminAuthStatus] = useState<AdminAuthStatus | null>(null);
   const activeRoomIdRef = React.useRef<string | null>(activeRoomId);
   activeRoomIdRef.current = activeRoomId;
@@ -1794,6 +1803,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
+  const exchangeFirebaseForServerAdminSession = React.useCallback(async (): Promise<boolean> => {
+    try {
+      const fbToken = await getFirebaseIdToken();
+      if (!fbToken) return false;
+      const res = await fetch('/api/admin/auth/firebase-exchange', {
+        method: 'POST',
+        credentials: 'include',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: `Bearer ${fbToken}`,
+        },
+      });
+      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return false;
+      const data = (await res.json()) as {
+        ok?: boolean;
+        token?: string;
+        email?: string;
+        displayName?: string;
+        expiresAt?: number;
+      };
+      if (data.ok && data.token && data.email) {
+        const sessionObj: AdminEmailSession = {
+          token: data.token,
+          email: data.email,
+          displayName: data.displayName || 'مدير التطبيق',
+          expiresAt: data.expiresAt || Date.now() + 365 * 24 * 60 * 60 * 1000,
+        };
+        adminSessionRef.current = sessionObj;
+        writeSavedAdminSession(sessionObj);
+        setAdminSession(sessionObj);
+        serverAdminSessionValidRef.current = true;
+        setServerAdminSessionValid(true);
+        return true;
+      }
+      return false;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const restoreServerAdminSession = React.useCallback(async () => {
     try {
       const savedAdmin = readSavedAdminSession();
@@ -1806,7 +1856,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         credentials: 'include',
         headers,
       });
-      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return;
+      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
+        if (res.status === 401 || res.status === 403) {
+          const exchanged = await exchangeFirebaseForServerAdminSession();
+          if (!exchanged) {
+            serverAdminSessionValidRef.current = false;
+            setServerAdminSessionValid(false);
+          }
+        }
+        return;
+      }
       const data = (await res.json()) as {
         ok?: boolean;
         token?: string;
@@ -1824,6 +1883,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminSessionRef.current = restored;
         writeSavedAdminSession(restored);
         setAdminSession(restored);
+        serverAdminSessionValidRef.current = true;
+        setServerAdminSessionValid(true);
         try {
           localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
         } catch {
@@ -1877,44 +1938,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // ignore on offline/serverless
     }
-  }, []);
-
-  const exchangeFirebaseForServerAdminSession = React.useCallback(async () => {
-    try {
-      const fbToken = await getFirebaseIdToken();
-      if (!fbToken) return;
-      const res = await fetch('/api/admin/auth/firebase-exchange', {
-        method: 'POST',
-        credentials: 'include',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest',
-          Authorization: `Bearer ${fbToken}`,
-        },
-      });
-      if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return;
-      const data = (await res.json()) as {
-        ok?: boolean;
-        token?: string;
-        email?: string;
-        displayName?: string;
-        expiresAt?: number;
-      };
-      if (data.ok && data.token && data.email) {
-        const sessionObj: AdminEmailSession = {
-          token: data.token,
-          email: data.email,
-          displayName: data.displayName || 'مدير التطبيق',
-          expiresAt: data.expiresAt || Date.now() + 365 * 24 * 60 * 60 * 1000,
-        };
-        adminSessionRef.current = sessionObj;
-        writeSavedAdminSession(sessionObj);
-        setAdminSession(sessionObj);
-      }
-    } catch {
-      // ignore on offline/serverless
-    }
-  }, []);
+  }, [exchangeFirebaseForServerAdminSession]);
 
   useEffect(() => {
     void refreshAdminAuthStatus();
@@ -4242,7 +4266,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const activateAdminEmailSession = (session: AdminEmailSession) => {
     writeSavedAdminSession(session);
+    adminSessionRef.current = session;
     setAdminSession(session);
+    serverAdminSessionValidRef.current = true;
+    setServerAdminSessionValid(true);
     const adminUserId = 'admin_email_owner';
     const existingAdmin = users.find((u) => u.id === adminUserId);
     const adminUserProfile: User = existingAdmin
@@ -4589,6 +4616,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setFirebaseUser(null);
     setAdminSession(null);
     adminSessionRef.current = null;
+    serverAdminSessionValidRef.current = false;
+    setServerAdminSessionValid(false);
     setIsRoomMinimized(false);
     setActiveRoomId(null);
     setGuestAccessBypass(false);
@@ -4597,26 +4626,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCloudMessage('تم تسجيل الخروج وإغلاق غرفك المفتوحة بنجاح.');
   };
 
-  const getAdminAuthHeaders = React.useCallback(async (): Promise<Record<string, string> | null> => {
-    const activeAdminSession = adminSessionRef.current || adminSession;
-    if (activeAdminSession?.token) {
-      return {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-        Authorization: `Bearer ${activeAdminSession.token}`,
-      };
-    }
-    // Seamless fallback: if signed into Firebase Auth with an authorized admin email (Google or Email)
-    const fbToken = await getFirebaseIdToken();
-    if (fbToken) {
-      return {
-        'Content-Type': 'application/json',
-        'X-Requested-With': 'XMLHttpRequest',
-        Authorization: `Bearer ${fbToken}`,
-      };
-    }
-    return null;
-  }, [adminSession]);
+  const getAdminAuthHeaders = React.useCallback(
+    async (preferFirebaseToken = false): Promise<Record<string, string> | null> => {
+      const activeAdminSession = adminSessionRef.current || adminSession;
+      if (!preferFirebaseToken && activeAdminSession?.token && serverAdminSessionValidRef.current) {
+        return {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: `Bearer ${activeAdminSession.token}`,
+        };
+      }
+      // Seamless fallback: if signed into Firebase Auth with an authorized admin email (Google or Email)
+      const fbToken = await getFirebaseIdToken();
+      if (fbToken) {
+        return {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: `Bearer ${fbToken}`,
+        };
+      }
+      if (activeAdminSession?.token) {
+        return {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest',
+          Authorization: `Bearer ${activeAdminSession.token}`,
+        };
+      }
+      return null;
+    },
+    [adminSession]
+  );
 
   const sendAdminCommand = React.useCallback(
     async (type: string, payload: Record<string, unknown>) => {
@@ -7223,47 +7262,79 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       url: string,
       method: 'POST' | 'PUT' | 'DELETE',
       body?: unknown
-    ): Promise<{ ok: boolean; data?: Record<string, unknown> }> => {
+    ): Promise<{ ok: boolean; error?: string; data?: Record<string, unknown> }> => {
       const headers = await getAdminAuthHeaders();
       if (!headers) {
-        setCloudMessage('يرجى تسجيل الدخول بحساب المدير لمزامنة التعديلات لجميع المستخدمين.');
-        return { ok: false };
+        const msg = 'يرجى تسجيل الدخول بحساب المدير لمزامنة التعديلات لجميع المستخدمين.';
+        setCloudMessage(msg);
+        return { ok: false, error: msg };
       }
-      try {
+
+      const execFetch = async (hdrs: Record<string, string>) => {
         const res = await fetch(url, {
           method,
           credentials: 'include',
-          headers,
+          headers: hdrs,
           body: body !== undefined ? JSON.stringify(body) : undefined,
         });
         const contentType = res.headers.get('content-type') || '';
+        const jsonData =
+          contentType.includes('application/json')
+            ? ((await res.json().catch(() => ({}))) as Record<string, unknown>)
+            : {};
+        return { res, contentType, jsonData };
+      };
+
+      try {
+        let { res, contentType, jsonData } = await execFetch(headers);
+
+        // If stored adm1 token is stale/expired (e.g. after server secret rotation), auto-refresh via Firebase Auth and retry once
+        if (res.status === 401 || res.status === 403) {
+          serverAdminSessionValidRef.current = false;
+          setServerAdminSessionValid(false);
+          const exchanged = await exchangeFirebaseForServerAdminSession();
+          const retryHeaders = await getAdminAuthHeaders(!exchanged);
+          if (retryHeaders && retryHeaders.Authorization !== headers.Authorization) {
+            ({ res, contentType, jsonData } = await execFetch(retryHeaders));
+          }
+        }
+
         if (res.status === 404 || !contentType.includes('application/json')) {
-          return { ok: false };
+          return {
+            ok: false,
+            error: 'تعذر الوصول إلى نقطة مزامنة السيرفر (404).',
+          };
         }
-        const jsonData = (await res.json().catch(() => ({}))) as Record<string, unknown>;
         if (!res.ok) {
-          setCloudMessage(
+          const errMsg =
             (typeof jsonData.error === 'string' && jsonData.error) ||
-              'تعذر مزامنة التعديل مع الخادم لجميع المستخدمين.'
-          );
-          return { ok: false, data: jsonData };
+            'تعذر مزامنة التعديل مع الخادم لجميع المستخدمين.';
+          setCloudMessage(errMsg);
+          return { ok: false, error: errMsg, data: jsonData };
         }
+        serverAdminSessionValidRef.current = true;
+        setServerAdminSessionValid(true);
         if (typeof jsonData.version === 'number') {
           lastServerVersionsRef.current.catalog = jsonData.version;
         }
         return { ok: true, data: jsonData };
       } catch {
-        setCloudMessage('تعذر الاتصال بالخادم لمزامنة التعديل، يرجى المحاولة مرة أخرى.');
-        return { ok: false };
+        const msg = 'تعذر الاتصال بالخادم لمزامنة التعديل، يرجى المحاولة مرة أخرى.';
+        setCloudMessage(msg);
+        return { ok: false, error: msg };
       }
     },
-    [getAdminAuthHeaders]
+    [getAdminAuthHeaders, exchangeFirebaseForServerAdminSession]
   );
 
-  // When Admin logs in, push any existing local real gifts/storeItems/backgrounds/emotes once to Server Catalog
-  const hasSyncedLocalCatalogToServerRef = React.useRef<boolean>(false);
+  // When Admin logs in with a verified token, push any existing local real gifts/storeItems/backgrounds/emotes to Server Catalog
+  const syncedCatalogKeyRef = React.useRef<string>('');
   useEffect(() => {
-    if (!isAdminAccount || hasSyncedLocalCatalogToServerRef.current) return;
+    if (!isAdminAccount) return;
+    const syncKey = `${adminSession?.token || ''}|${firebaseUser?.uid || ''}|${
+      serverAdminSessionValid ? '1' : '0'
+    }`;
+    if (!syncKey || syncKey === '||0' || syncedCatalogKeyRef.current === syncKey) return;
     const realLocalGifts = sanitizeRealGifts(gifts);
     const realLocalStore = sanitizeRealStoreItems(storeItems);
     const realLocalBgs = roomBackgrounds;
@@ -7276,7 +7347,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     ) {
       return;
     }
-    hasSyncedLocalCatalogToServerRef.current = true;
+    syncedCatalogKeyRef.current = syncKey;
     void sendAdminCatalogMutation('/api/admin/catalog/sync', 'POST', {
       gifts: realLocalGifts,
       storeItems: realLocalStore,
@@ -7285,9 +7356,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }).then((result) => {
       if (result.ok && result.data) {
         handleServerCatalogPayload(result.data as Parameters<typeof handleServerCatalogPayload>[0]);
+      } else if (!result.ok) {
+        syncedCatalogKeyRef.current = '';
       }
     });
-  }, [isAdminAccount, gifts, storeItems, roomBackgrounds, roomEmotes, sendAdminCatalogMutation, handleServerCatalogPayload]);
+  }, [
+    isAdminAccount,
+    adminSession?.token,
+    firebaseUser?.uid,
+    serverAdminSessionValid,
+    gifts,
+    storeItems,
+    roomBackgrounds,
+    roomEmotes,
+    sendAdminCatalogMutation,
+    handleServerCatalogPayload,
+  ]);
 
   const adminCreateRoomBackground = (bg: { nameAr: string; imageUrl: string }): RoomBackground => {
     const nowIso = new Date().toISOString();
@@ -7333,32 +7417,52 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const roomEmotesRef = React.useRef<RoomEmote[]>(roomEmotes);
   roomEmotesRef.current = roomEmotes;
 
-  const adminSaveRoomEmotes = async (explicitList?: RoomEmote[]): Promise<boolean> => {
-    const listToSave = explicitList ?? roomEmotesRef.current;
+  const normalizeEmoteUrlInput = (raw: string): string => {
+    let trimmed = raw.trim();
+    if (trimmed.startsWith('//')) trimmed = `https:${trimmed}`;
+    else if (/^https:\/\//i.test(trimmed)) trimmed = `https://${trimmed.slice(8)}`;
+    else if (/^http:\/\//i.test(trimmed)) trimmed = `http://${trimmed.slice(7)}`;
+    return trimmed;
+  };
+
+  const adminSaveRoomEmotes = async (
+    explicitList?: RoomEmote[]
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const rawList = explicitList ?? roomEmotesRef.current;
+    const listToSave = rawList.map((em) => ({
+      ...em,
+      url: normalizeEmoteUrlInput(em.url || ''),
+    }));
+    roomEmotesRef.current = listToSave;
+    setRoomEmotes(listToSave);
     safeStorageSet('auravoice_room_emotes_v1', JSON.stringify(listToSave), true);
-    serverCatalogRef.current = {
-      ...serverCatalogRef.current,
-      roomEmotes: listToSave,
-    };
     const res = await sendAdminCatalogMutation('/api/admin/catalog/sync', 'POST', {
       roomEmotes: listToSave,
     });
     if (res.ok && res.data) {
       handleServerCatalogPayload(res.data as Parameters<typeof handleServerCatalogPayload>[0]);
+      return { ok: true };
     }
-    return res.ok;
+    return {
+      ok: false,
+      error: res.error || 'تعذر حفظ الإيموشن على السيرفر — يرجى تأكيد جلسة المدير.',
+    };
   };
 
-  const adminCreateRoomEmote = (emote: {
-    nameAr: string;
-    url: string;
-    category?: string;
-  }): RoomEmote => {
+  const adminCreateRoomEmote = (
+    emote: {
+      nameAr: string;
+      url: string;
+      category?: string;
+    },
+    options?: { deferServerSync?: boolean }
+  ): RoomEmote => {
     const nowIso = new Date().toISOString();
+    const cleanUrl = normalizeEmoteUrlInput(emote.url);
     const newEmote: RoomEmote = {
       id: `emote_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       nameAr: emote.nameAr.trim() || 'إيموشن متحرك',
-      url: emote.url.trim(),
+      url: cleanUrl,
       category: emote.category?.trim() || 'متحرك',
       createdAt: nowIso.slice(0, 10),
       updatedAt: nowIso,
@@ -7372,7 +7476,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       roomEmotes: [newEmote, ...serverCatalogRef.current.roomEmotes.filter((e) => e.id !== newEmote.id)],
     };
     setRoomEmotes(nextList);
-    void sendAdminCatalogMutation('/api/admin/catalog/emotes', 'POST', newEmote);
+    if (!options?.deferServerSync) {
+      void sendAdminCatalogMutation('/api/admin/catalog/emotes', 'POST', newEmote);
+    }
     return newEmote;
   };
 
@@ -8210,6 +8316,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminGrantFullAdmin,
         adminRevokeFullAdmin,
         adminAuthStatus,
+        serverAdminSessionValid,
         refreshAdminAuthStatus,
         claimAdminEmailAccount,
         loginAdminEmailAccount,

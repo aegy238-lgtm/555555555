@@ -70,6 +70,14 @@ export const ProfileScreen: React.FC = () => {
   const [showAvatarMenu, setShowAvatarMenu] = useState(false);
   const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
   const [avatarUploadNote, setAvatarUploadNote] = useState<string | null>(null);
+  const [mainAvatarErr, setMainAvatarErr] = useState(false);
+  const [editAvatarErr, setEditAvatarErr] = useState(false);
+  const [presetErrMap, setPresetErrMap] = useState<Record<string, boolean>>({});
+  const FALLBACK_AVATAR = '/assets/games/lucky-77/avatar_player.png';
+
+  useEffect(() => {
+    setMainAvatarErr(false);
+  }, [currentUser.avatar]);
 
   useEffect(() => {
     if (subModal !== 'none') {
@@ -95,6 +103,10 @@ export const ProfileScreen: React.FC = () => {
   const [editAvatar, setEditAvatar] = useState(currentUser.avatar);
   const [editAge, setEditAge] = useState<number>(currentUser.age || 24);
   const [editGender, setEditGender] = useState<'male' | 'female'>(currentUser.gender || 'male');
+
+  useEffect(() => {
+    setEditAvatarErr(false);
+  }, [editAvatar]);
 
   useEffect(() => {
     if (subModal !== 'edit_profile' && currentUser.avatar) {
@@ -163,6 +175,8 @@ export const ProfileScreen: React.FC = () => {
     try {
       const res = await compressAndUploadAvatar(file, currentUser.id);
       if (res.ok && res.avatarUrl) {
+        setEditAvatarErr(false);
+        setMainAvatarErr(false);
         setEditAvatar(res.avatarUrl);
         updateUserProfile({ avatar: res.avatarUrl });
         const kbLabel = res.sizeBytes ? `${Math.max(1, Math.round(res.sizeBytes / 1024))} KB` : '';
@@ -181,13 +195,17 @@ export const ProfileScreen: React.FC = () => {
     }
   };
 
-  const avatarPresets = [
-    currentUser.avatar,
-    '/assets/games/lucky-77/avatar_player.png',
-    '/assets/games/world-cup/avatar_user.png',
-    '/assets/games/royal-roulette/avatar_1.png',
-    '/assets/games/royal-roulette/avatar_2.png',
-  ];
+  const avatarPresets = Array.from(
+    new Set(
+      [
+        currentUser.avatar && !presetErrMap[currentUser.avatar] ? currentUser.avatar : '',
+        '/assets/games/lucky-77/avatar_player.png',
+        '/assets/games/world-cup/avatar_user.png',
+        '/assets/games/royal-roulette/avatar_1.png',
+        '/assets/games/royal-roulette/avatar_2.png',
+      ].filter((av): av is string => Boolean(av && av.trim()))
+    )
+  );
 
   const allBadgesCatalog = [
     { id: 'badge_vip5', name: 'إمبراطور VIP', icon: '👑', desc: 'وسام كبار الشخصيات الملكي', color: 'from-amber-400 to-yellow-600' },
@@ -290,17 +308,11 @@ export const ProfileScreen: React.FC = () => {
                   }
                 >
                   <img
-                    key={currentUser.avatar || 'avatar-main'}
-                    src={currentUser.avatar || '/logo.png'}
+                    key={mainAvatarErr ? 'avatar-main-fallback' : currentUser.avatar || 'avatar-main'}
+                    src={mainAvatarErr ? FALLBACK_AVATAR : currentUser.avatar || FALLBACK_AVATAR}
                     alt={currentUser.displayName}
                     referrerPolicy="no-referrer"
-                    onError={(e) => {
-                      const img = e.currentTarget;
-                      if (!img.dataset.fallbackApplied) {
-                        img.dataset.fallbackApplied = '1';
-                        img.src = '/assets/games/lucky-77/avatar_player.png';
-                      }
-                    }}
+                    onError={() => setMainAvatarErr(true)}
                     className="w-full h-full rounded-full object-cover"
                   />
                 </div>
@@ -755,17 +767,15 @@ export const ProfileScreen: React.FC = () => {
                   <div className="flex items-center gap-3 pb-3">
                     <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#2EE6D0] shrink-0 bg-slate-900">
                       <img
-                        key={editAvatar || currentUser.avatar || 'avatar-edit'}
-                        src={editAvatar || currentUser.avatar || '/logo.png'}
+                        key={editAvatarErr ? 'avatar-edit-fallback' : editAvatar || currentUser.avatar || 'avatar-edit'}
+                        src={
+                          editAvatarErr
+                            ? FALLBACK_AVATAR
+                            : editAvatar || currentUser.avatar || FALLBACK_AVATAR
+                        }
                         alt={editName}
                         referrerPolicy="no-referrer"
-                        onError={(e) => {
-                          const img = e.currentTarget;
-                          if (!img.dataset.fallbackApplied) {
-                            img.dataset.fallbackApplied = '1';
-                            img.src = '/assets/games/lucky-77/avatar_player.png';
-                          }
-                        }}
+                        onError={() => setEditAvatarErr(true)}
                         className="w-full h-full object-cover"
                       />
                     </div>
@@ -799,16 +809,22 @@ export const ProfileScreen: React.FC = () => {
                     {avatarPresets.map((av, i) => (
                       <button
                         type="button"
-                        key={i}
-                        onClick={() => setEditAvatar(av)}
+                        key={`${i}-${av.slice(0, 32)}`}
+                        onClick={() => {
+                          setEditAvatarErr(false);
+                          setEditAvatar(av);
+                        }}
                         className={`w-11 h-11 rounded-full overflow-hidden border-2 transition-transform ${
                           editAvatar === av ? 'border-amber-400 scale-110' : 'border-white/20 opacity-70'
                         }`}
                       >
                         <img
-                          src={av}
+                          src={presetErrMap[av] ? FALLBACK_AVATAR : av}
                           alt=""
                           referrerPolicy="no-referrer"
+                          onError={() =>
+                            setPresetErrMap((prev) => ({ ...prev, [av]: true }))
+                          }
                           className="w-full h-full object-cover"
                         />
                       </button>

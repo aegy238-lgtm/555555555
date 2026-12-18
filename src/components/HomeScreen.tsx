@@ -325,9 +325,16 @@ export const HomeScreen: React.FC = () => {
             <div className="flex items-center gap-3 min-w-0">
               <div className="relative shrink-0">
                 <img
-                  src={currentUser.avatar}
+                  src={currentUser.avatar || '/assets/games/lucky-77/avatar_player.png'}
                   alt={currentUser.displayName}
                   referrerPolicy="no-referrer"
+                  onError={(e) => {
+                    const img = e.currentTarget;
+                    if (!img.dataset.fallbackApplied) {
+                      img.dataset.fallbackApplied = '1';
+                      img.src = '/assets/games/lucky-77/avatar_player.png';
+                    }
+                  }}
                   className="w-13 h-13 rounded-2xl object-cover ring-2 ring-[#2EE6D0]/60"
                 />
                 <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-[#2EE6D0] text-[#071512] flex items-center justify-center">

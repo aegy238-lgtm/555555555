@@ -484,6 +484,13 @@ export const VoiceRoomView: React.FC = () => {
   const [emojiCategory, setEmojiCategory] = useState<
     'custom' | 'faces' | 'gestures' | 'hearts' | 'fun'
   >(roomEmotes.length > 0 ? 'custom' : 'faces');
+  const prevRoomEmotesLenRef = useRef<number>(roomEmotes.length);
+  useEffect(() => {
+    if (prevRoomEmotesLenRef.current === 0 && roomEmotes.length > 0) {
+      setEmojiCategory('custom');
+    }
+    prevRoomEmotesLenRef.current = roomEmotes.length;
+  }, [roomEmotes.length]);
   const [seatEmojis, setSeatEmojis] = useState<
     Record<number, { id: string; emoji?: string; emoteUrl?: string; emoteName?: string }>
   >({});
@@ -2648,6 +2655,13 @@ export const VoiceRoomView: React.FC = () => {
                                 src={resolvedAvatar}
                                 alt={seat.userName || `مايك ${idx + 1}`}
                                 referrerPolicy="no-referrer"
+                                onError={(e) => {
+                                  const img = e.currentTarget;
+                                  if (!img.dataset.fallbackApplied) {
+                                    img.dataset.fallbackApplied = '1';
+                                    img.src = '/assets/games/lucky-77/avatar_player.png';
+                                  }
+                                }}
                                 className="w-full h-full rounded-full object-cover"
                               />
                             ) : (
@@ -2681,6 +2695,13 @@ export const VoiceRoomView: React.FC = () => {
                               src={resolvedAvatar}
                               alt={seat.userName || `مايك ${idx + 1}`}
                               referrerPolicy="no-referrer"
+                              onError={(e) => {
+                                const img = e.currentTarget;
+                                if (!img.dataset.fallbackApplied) {
+                                  img.dataset.fallbackApplied = '1';
+                                  img.src = '/assets/games/lucky-77/avatar_player.png';
+                                }
+                              }}
                               className="w-full h-full rounded-full object-cover bg-slate-900"
                             />
                           ) : (
@@ -3390,11 +3411,11 @@ export const VoiceRoomView: React.FC = () => {
         {/* ================================================================= */}
         {activeBottomDrawer === 'gift' && (
           <div
-            className="absolute inset-0 z-50 bg-black/60 backdrop-blur-[2px] flex flex-col justify-end"
+            className="absolute inset-0 z-50 bg-black/25 flex flex-col justify-end"
             onClick={() => setActiveBottomDrawer('none')}
           >
             <div
-              className="w-full bg-[#111522] border-t border-white/12 rounded-t-3xl px-4 pt-2.5 pb-4 text-white space-y-3 shadow-2xl"
+              className="w-full bg-[#0d1222]/55 backdrop-blur-2xl border-t border-white/20 rounded-t-3xl px-4 pt-2.5 pb-4 text-white space-y-3 shadow-[0_-16px_48px_rgba(0,0,0,0.55)]"
               onClick={(e) => e.stopPropagation()}
             >
               {/* Drag Handle */}
@@ -3550,10 +3571,10 @@ export const VoiceRoomView: React.FC = () => {
                       <button
                         key={g.id}
                         onClick={() => setSelectedGiftId(g.id)}
-                        className={`relative rounded-2xl p-2.5 flex flex-col items-center justify-between border transition-colors ${
+                        className={`relative rounded-2xl p-2.5 flex flex-col items-center justify-between border backdrop-blur-md transition-colors ${
                           isSelected
-                            ? 'bg-amber-400/14 border-amber-400/80'
-                            : 'bg-white/[0.03] border-white/6 hover:bg-white/[0.07]'
+                            ? 'bg-amber-400/20 border-amber-400/80'
+                            : 'bg-white/[0.07] border-white/12 hover:bg-white/[0.13]'
                         }`}
                       >
                         {giftDrawerTab === 'bag' && bagQty > 0 ? (
@@ -3619,7 +3640,7 @@ export const VoiceRoomView: React.FC = () => {
                   <select
                     value={giftCount}
                     onChange={(e) => setGiftCount(Number(e.target.value))}
-                    className="h-10 bg-[#181e30] text-white text-xs font-mono tabular-nums font-bold px-2.5 focus:outline-none"
+                    className="h-10 bg-white/10 backdrop-blur-md text-white text-xs font-mono tabular-nums font-bold px-2.5 focus:outline-none"
                   >
                     <option value={1}>× 1</option>
                     <option value={10}>× 10</option>
@@ -4637,11 +4658,11 @@ export const VoiceRoomView: React.FC = () => {
         {/* ================================================================= */}
         {activeBottomDrawer === 'emoji' && (
           <div
-            className="absolute inset-0 z-50 bg-black/55 flex flex-col justify-end"
+            className="absolute inset-0 z-50 bg-black/25 flex flex-col justify-end"
             onClick={() => setActiveBottomDrawer('none')}
           >
             <div
-              className="w-full max-h-[65dvh] flex flex-col bg-[#111522] border-t border-white/12 rounded-t-3xl p-4 text-white space-y-3"
+              className="w-full max-h-[65dvh] flex flex-col bg-[#0d1222]/55 backdrop-blur-2xl border-t border-white/20 rounded-t-3xl p-4 text-white space-y-3 shadow-[0_-16px_48px_rgba(0,0,0,0.55)]"
               onClick={(e) => e.stopPropagation()}
             >
               <div className="w-10 h-1 bg-white/20 rounded-full mx-auto shrink-0" />

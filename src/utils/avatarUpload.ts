@@ -9,9 +9,11 @@ export interface CompressedAvatarResult {
   error?: string;
 }
 
-const TARGET_AVATAR_DIMS = [256, 192, 160, 128];
-const MAX_COMPRESSED_DATA_URL_CHARS = 180_000; // ~135 KB binary max, well below 512 KB server cap
-const FALLBACK_INLINE_DATA_URL_CHARS = 110_000; // Compact fallback if Express endpoint is offline
+const COMPACT_DIMS = [128, 112, 96, 80, 64];
+const FALLBACK_LARGE_DIMS = [192, 160, 128];
+// Fits under Firestore 4096-char field rule AND stays self-contained across container restarts
+const COMPACT_INLINE_DATA_URL_CHARS = 3850;
+const MAX_COMPRESSED_DATA_URL_CHARS = 160_000;
 
 function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -51,7 +53,8 @@ async function decodeImageFile(file: File): Promise<HTMLImageElement> {
 
 function encodeSquareAvatarCanvas(
   img: HTMLImageElement,
-  dim: number
+  dim: number,
+  maxChars: number
 ): { dataUrl: string; formatLabel: string } | null {
   const srcW = img.naturalWidth || img.width || dim;
   const srcH = img.naturalHeight || img.height || dim;
@@ -65,7 +68,7 @@ function encodeSquareAvatarCanvas(
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // White/dark neutral backdrop avoids black artifacts when JPEG flattens transparent PNGs
+  // Neutral backdrop avoids black artifacts when JPEG/WebP flattens transparent PNGs
   ctx.fillStyle = '#18181b';
   ctx.fillRect(0, 0, dim, dim);
   ctx.imageSmoothingEnabled = true;
@@ -73,22 +76,23 @@ function encodeSquareAvatarCanvas(
   ctx.drawImage(img, sx, sy, side, side, 0, 0, dim, dim);
 
   const attempts: Array<{ mime: string; quality: number; label: string }> = [
-    { mime: 'image/webp', quality: 0.86, label: 'WEBP' },
-    { mime: 'image/webp', quality: 0.72, label: 'WEBP' },
-    { mime: 'image/webp', quality: 0.54, label: 'WEBP' },
-    { mime: 'image/jpeg', quality: 0.84, label: 'JPG' },
-    { mime: 'image/jpeg', quality: 0.68, label: 'JPG' },
-    { mime: 'image/jpeg', quality: 0.52, label: 'JPG' },
-    { mime: 'image/jpeg', quality: 0.4, label: 'JPG' },
+    { mime: 'image/webp', quality: 0.78, label: 'WEBP' },
+    { mime: 'image/webp', quality: 0.64, label: 'WEBP' },
+    { mime: 'image/webp', quality: 0.5, label: 'WEBP' },
+    { mime: 'image/webp', quality: 0.36, label: 'WEBP' },
+    { mime: 'image/jpeg', quality: 0.74, label: 'JPG' },
+    { mime: 'image/jpeg', quality: 0.58, label: 'JPG' },
+    { mime: 'image/jpeg', quality: 0.44, label: 'JPG' },
+    { mime: 'image/jpeg', quality: 0.32, label: 'JPG' },
+    { mime: 'image/jpeg', quality: 0.24, label: 'JPG' },
   ];
 
   for (const attempt of attempts) {
     const encoded = canvas.toDataURL(attempt.mime, attempt.quality);
-    // Reject Safari's silent PNG fallback when requesting WebP if JPEG will be much smaller
     if (
       encoded &&
       encoded.startsWith(`data:${attempt.mime}`) &&
-      encoded.length <= MAX_COMPRESSED_DATA_URL_CHARS
+      encoded.length <= maxChars
     ) {
       return { dataUrl: encoded, formatLabel: attempt.label };
     }
@@ -108,8 +112,9 @@ async function uploadToServerOnce(userId: string, imageDataUrl: string) {
 }
 
 /**
- * Center-crops and compresses any user avatar image to a server-friendly WebP/JPEG,
- * then uploads & persists it on the Express server (/api/user/avatar).
+ * Center-crops and compresses any user avatar image into a compact self-contained WebP/JPEG
+ * (<= 3850 chars so it syncs across both Express and Firestore and never breaks on container restarts),
+ * then persists it to the Express server (/api/user/avatar).
  */
 export async function compressAndUploadAvatar(
   file: File,
@@ -130,12 +135,23 @@ export async function compressAndUploadAvatar(
   try {
     const img = await decodeImageFile(file);
 
-    let usedDim = TARGET_AVATAR_DIMS[0];
+    let usedDim = COMPACT_DIMS[0];
     let compressed: { dataUrl: string; formatLabel: string } | null = null;
-    for (const dim of TARGET_AVATAR_DIMS) {
+
+    // Pass 1: Compact self-contained Data URL (<= 3850 chars for universal Express + Firestore sync)
+    for (const dim of COMPACT_DIMS) {
       usedDim = dim;
-      compressed = encodeSquareAvatarCanvas(img, dim);
+      compressed = encodeSquareAvatarCanvas(img, dim, COMPACT_INLINE_DATA_URL_CHARS);
       if (compressed) break;
+    }
+
+    // Pass 2: Higher size fallback only if Pass 1 couldn't compress under 3850 chars
+    if (!compressed) {
+      for (const dim of FALLBACK_LARGE_DIMS) {
+        usedDim = dim;
+        compressed = encodeSquareAvatarCanvas(img, dim, MAX_COMPRESSED_DATA_URL_CHARS);
+        if (compressed) break;
+      }
     }
 
     if (!compressed) {
@@ -145,7 +161,11 @@ export async function compressAndUploadAvatar(
       };
     }
 
+    const isCompactInline = compressed.dataUrl.length <= COMPACT_INLINE_DATA_URL_CHARS;
+    let savedOnServer = false;
+    let serverAvatarUrl = compressed.dataUrl;
     let lastServerError = '';
+
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         const res = await uploadToServerOnce(userId, compressed.dataUrl);
@@ -156,9 +176,12 @@ export async function compressAndUploadAvatar(
             sizeBytes?: number;
           };
           if (data.ok && data.avatarUrl) {
+            savedOnServer = true;
+            // Always prefer self-contained inline data URL when compact so it never 404s across restarts/instances
+            serverAvatarUrl = isCompactInline ? compressed.dataUrl : data.avatarUrl;
             return {
               ok: true,
-              avatarUrl: data.avatarUrl,
+              avatarUrl: serverAvatarUrl,
               sizeBytes: data.sizeBytes ?? Math.round((compressed.dataUrl.length * 3) / 4),
               width: usedDim,
               height: usedDim,
@@ -169,7 +192,6 @@ export async function compressAndUploadAvatar(
         } else {
           const errData = (await res.json().catch(() => ({}))) as { error?: string };
           lastServerError = errData.error || `HTTP ${res.status}`;
-          // Do not retry 4xx validation errors unless retry might help
           if (res.status >= 400 && res.status < 500 && res.status !== 408) {
             break;
           }
@@ -179,8 +201,7 @@ export async function compressAndUploadAvatar(
       }
     }
 
-    // If Express route is unreachable (e.g. static deployment), keep compressed avatar synced via profile patch
-    if (compressed.dataUrl.length <= FALLBACK_INLINE_DATA_URL_CHARS) {
+    if (isCompactInline || compressed.dataUrl.length <= MAX_COMPRESSED_DATA_URL_CHARS) {
       return {
         ok: true,
         avatarUrl: compressed.dataUrl,
@@ -188,7 +209,7 @@ export async function compressAndUploadAvatar(
         width: usedDim,
         height: usedDim,
         formatLabel: compressed.formatLabel,
-        savedOnServer: false,
+        savedOnServer,
       };
     }
 

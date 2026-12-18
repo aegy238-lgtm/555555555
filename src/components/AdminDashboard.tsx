@@ -179,6 +179,10 @@ export const AdminDashboard: React.FC = () => {
     adminGrantFullAdmin,
     adminRevokeFullAdmin,
     adminAuthStatus,
+    serverAdminSessionValid,
+    claimAdminEmailAccount,
+    loginAdminEmailAccount,
+    loginWithGoogle,
     updateAdminEmailCredentials,
     firebaseUser,
     firebaseStatus,
@@ -190,6 +194,13 @@ export const AdminDashboard: React.FC = () => {
     signOutCloud,
     purgeMockCatalogs,
   } = useApp();
+
+  const [reauthEmail, setReauthEmail] = useState(
+    adminSession?.email || adminAuthStatus?.emailHint || adminEmail || ''
+  );
+  const [reauthPassword, setReauthPassword] = useState('');
+  const [isReauthing, setIsReauthing] = useState(false);
+  const [reauthFeedback, setReauthFeedback] = useState<string | null>(null);
 
   const [activeTab, setActiveTab] = useState<
     | 'kpi'
@@ -1031,6 +1042,96 @@ export const AdminDashboard: React.FC = () => {
           </button>
         </div>
       </div>
+
+      {!serverAdminSessionValid && (
+        <div className="p-4 rounded-2xl bg-amber-500/12 border border-amber-400/40 text-amber-100 text-xs space-y-3 shadow-lg">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+            <div>
+              <div className="font-black text-amber-300">
+                ⚠️ يلزم تأكيد جلسة المدير لمزامنة الإيموشنات والهدايا على السيرفر لجميع المستخدمين
+              </div>
+              <p className="text-[11px] text-amber-100/80 mt-0.5">
+                {adminAuthStatus?.configured
+                  ? 'انتهت صلاحية توكن السيرفر المحلي — أدخل بريد وكلمة مرور المدير أو سجل الدخول عبر Google لتفعيل الحفظ على السيرفر.'
+                  : 'السيرفر في انتظار ربط حساب المدير — أدخل البريد الإلكتروني وكلمة المرور (6 أحرف+) أو سجل عبر Google لتفعيل الحفظ لجميع المستخدمين.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                setIsReauthing(true);
+                setReauthFeedback(null);
+                try {
+                  const ok = await loginWithGoogle();
+                  if (!ok) {
+                    setReauthFeedback('تعذر التحقق عبر Google — يمكنك استخدام البريد وكلمة المرور.');
+                  }
+                } finally {
+                  setIsReauthing(false);
+                }
+              }}
+              disabled={isReauthing}
+              className="px-3.5 py-2 rounded-xl bg-white text-slate-900 font-black text-[11px] hover:bg-slate-100 disabled:opacity-60 shrink-0"
+            >
+              تأكيد عبر Google
+            </button>
+          </div>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!reauthEmail.trim() || !reauthPassword) return;
+              setIsReauthing(true);
+              setReauthFeedback(null);
+              try {
+                const ok = adminAuthStatus?.configured
+                  ? await loginAdminEmailAccount(reauthEmail.trim(), reauthPassword)
+                  : await claimAdminEmailAccount({
+                      email: reauthEmail.trim(),
+                      password: reauthPassword,
+                      displayName: adminSession?.displayName || 'مدير التطبيق',
+                    });
+                if (ok) {
+                  setReauthPassword('');
+                  showAdminNotice('تم تفعيل جلسة السيرفر بنجاح! كل تعديل يُحفظ الآن لجميع المستخدمين.');
+                } else {
+                  setReauthFeedback('بيانات الدخول غير صحيحة أو تعذر التحقق مع السيرفر.');
+                }
+              } finally {
+                setIsReauthing(false);
+              }
+            }}
+            className="grid grid-cols-1 sm:grid-cols-12 gap-2"
+          >
+            <input
+              type="email"
+              dir="ltr"
+              required
+              value={reauthEmail}
+              onChange={(e) => setReauthEmail(e.target.value)}
+              placeholder={adminAuthStatus?.emailHint || 'admin@email.com'}
+              className="sm:col-span-5 min-h-[38px] bg-slate-950/90 border border-white/15 rounded-xl px-3 text-white text-left"
+            />
+            <input
+              type="password"
+              dir="ltr"
+              required
+              minLength={6}
+              value={reauthPassword}
+              onChange={(e) => setReauthPassword(e.target.value)}
+              placeholder="كلمة مرور المدير (6 أحرف+)"
+              className="sm:col-span-4 min-h-[38px] bg-slate-950/90 border border-white/15 rounded-xl px-3 text-white text-left"
+            />
+            <button
+              type="submit"
+              disabled={isReauthing}
+              className="sm:col-span-3 min-h-[38px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 font-black"
+            >
+              {isReauthing ? 'جاري التأكيد...' : 'تأكيد وحفظ الجلسة'}
+            </button>
+          </form>
+          {reauthFeedback && <p className="text-[11px] font-bold text-rose-300">{reauthFeedback}</p>}
+        </div>
+      )}
 
       {adminNotice && (
         <div className="px-4 py-3 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 text-emerald-200 text-xs font-bold text-right flex items-center gap-2">
@@ -3220,21 +3321,34 @@ export const AdminDashboard: React.FC = () => {
               e.preventDefault();
               if (!newEmoteUrl.trim() || isSavingEmotes) return;
               setIsSavingEmotes(true);
+              setEmoteUploadFeedback(null);
               try {
-                const created = adminCreateRoomEmote({
-                  nameAr: newEmoteName.trim() || `إيموشن #${roomEmotes.length + 1}`,
-                  url: newEmoteUrl.trim(),
-                  category: newEmoteCategory,
-                });
+                const created = adminCreateRoomEmote(
+                  {
+                    nameAr: newEmoteName.trim() || `إيموشن #${roomEmotes.length + 1}`,
+                    url: newEmoteUrl.trim(),
+                    category: newEmoteCategory,
+                  },
+                  { deferServerSync: true }
+                );
                 const updatedList = [created, ...roomEmotes.filter((em) => em.id !== created.id)];
-                await adminSaveRoomEmotes(updatedList);
-                setNewEmoteName('');
-                setNewEmoteUrl('');
-                setEmoteUploadFeedback({
-                  ok: true,
-                  text: `تم حفظ الإيموشن (${created.nameAr}) وتثبيته بنجاح.`,
-                });
-                showAdminNotice(`تم حفظ الإيموشن (${created.nameAr}) ويظهر الآن داخل جميع الغرف الصوتية!`);
+                const saveRes = await adminSaveRoomEmotes(updatedList);
+                if (saveRes.ok) {
+                  setNewEmoteName('');
+                  setNewEmoteUrl('');
+                  setEmoteUploadFeedback({
+                    ok: true,
+                    text: `تم حفظ الإيموشن (${created.nameAr}) على السيرفر ويظهر الآن لدى جميع المستخدمين ✅`,
+                  });
+                  showAdminNotice(`تم حفظ الإيموشن (${created.nameAr}) على السيرفر ويظهر الآن داخل جميع الغرف الصوتية!`);
+                } else {
+                  setEmoteUploadFeedback({
+                    ok: false,
+                    text:
+                      saveRes.error ||
+                      'تعذر حفظ الإيموشن على السيرفر — يرجى تأكيد جلسة المدير من الشريط بالأعلى.',
+                  });
+                }
               } finally {
                 setIsSavingEmotes(false);
               }
@@ -3365,13 +3479,25 @@ export const AdminDashboard: React.FC = () => {
                 disabled={isSavingEmotes}
                 onClick={async () => {
                   setIsSavingEmotes(true);
+                  setEmoteUploadFeedback(null);
                   try {
-                    const ok = await adminSaveRoomEmotes();
-                    showAdminNotice(
-                      ok
-                        ? `تم حفظ جميع الإيموشنات (${roomEmotes.length}) ومزامنتها في الخادم بنجاح!`
-                        : `تم حفظ جميع الإيموشنات (${roomEmotes.length}) محلياً بنجاح!`
-                    );
+                    const saveRes = await adminSaveRoomEmotes();
+                    if (saveRes.ok) {
+                      setEmoteUploadFeedback({
+                        ok: true,
+                        text: `تم حفظ جميع الإيموشنات (${roomEmotes.length}) على السيرفر ومزامنتها لجميع المستخدمين ✅`,
+                      });
+                      showAdminNotice(
+                        `تم حفظ جميع الإيموشنات (${roomEmotes.length}) ومزامنتها في الخادم بنجاح!`
+                      );
+                    } else {
+                      setEmoteUploadFeedback({
+                        ok: false,
+                        text:
+                          saveRes.error ||
+                          'تعذر حفظ الإيموشنات على السيرفر — يرجى تأكيد جلسة المدير من الشريط بالأعلى.',
+                      });
+                    }
                   } finally {
                     setIsSavingEmotes(false);
                   }

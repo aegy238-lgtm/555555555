@@ -41,7 +41,6 @@ import { InteractiveGamesHub } from './InteractiveGamesHub';
 import { SmartMediaView } from './SmartMediaView';
 import { getCpTierVisual } from '../utils/cpTiers';
 import {
-  getMediaFormatLabel,
   resolveEntranceStageMedia,
   resolveGiftStageMedia,
 } from '../utils/mediaFormats';
@@ -296,6 +295,7 @@ export const VoiceRoomView: React.FC = () => {
     consumeBagGift,
     evaluateLuckyGiftWin,
     roomBackgrounds,
+    roomEmotes,
     isRoomOwner,
     isRoomModerator,
     canManageRoom,
@@ -362,8 +362,6 @@ export const VoiceRoomView: React.FC = () => {
     errorMessage: null,
     requiresToken: false,
   });
-  const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
-  const [dismissedVoiceErrorKey, setDismissedVoiceErrorKey] = useState<string | null>(null);
   const [idCopied, setIdCopied] = useState(false);
   const [chatClearedBeforeTs, setChatClearedBeforeTs] = useState<number>(0);
 
@@ -483,10 +481,12 @@ export const VoiceRoomView: React.FC = () => {
   const [selectedRecipientSeats, setSelectedRecipientSeats] = useState<number[]>([]);
 
   // Emoji State
-  const [emojiCategory, setEmojiCategory] = useState<'faces' | 'gestures' | 'hearts' | 'fun'>(
-    'faces'
-  );
-  const [seatEmojis, setSeatEmojis] = useState<Record<number, string>>({});
+  const [emojiCategory, setEmojiCategory] = useState<
+    'custom' | 'faces' | 'gestures' | 'hearts' | 'fun'
+  >(roomEmotes.length > 0 ? 'custom' : 'faces');
+  const [seatEmojis, setSeatEmojis] = useState<
+    Record<number, { id: string; emoji?: string; emoteUrl?: string; emoteName?: string }>
+  >({});
 
   // Local seat heart overrides for "مسح النقاط"
   const [seatHeartsOverride, setSeatHeartsOverride] = useState<Record<number, number>>({});
@@ -649,8 +649,11 @@ export const VoiceRoomView: React.FC = () => {
         if (s.previewUrl) urls.push(s.previewUrl);
       }
     });
+    roomEmotes.forEach((em) => {
+      if (em.url) urls.push(em.url);
+    });
     preloadMediaAssets(urls);
-  }, [gifts, storeItems]);
+  }, [gifts, storeItems, roomEmotes]);
 
   // Prioritize warming currently selected gift media & audio as soon as drawer opens or selection changes
   useEffect(() => {
@@ -767,19 +770,11 @@ export const VoiceRoomView: React.FC = () => {
     const unsubStatus = agoraVoice.subscribeStatus((st) => {
       setAgoraStatus(st);
     });
-    let noticeTimer: number | null = null;
-    const unsubNotice = agoraVoice.subscribeNotices((msg) => {
-      setVoiceNotice(msg);
-      if (noticeTimer) window.clearTimeout(noticeTimer);
-      noticeTimer = window.setTimeout(() => setVoiceNotice(null), 7000);
-    });
 
     return () => {
       unsubVol();
       unsubMic();
       unsubStatus();
-      unsubNotice();
-      if (noticeTimer) window.clearTimeout(noticeTimer);
     };
   }, []);
 
@@ -787,7 +782,6 @@ export const VoiceRoomView: React.FC = () => {
     if (!activeRoom?.id || !currentUser.id) return;
     roomJoinedAtRef.current = Date.now();
     handledRoomEventIdsRef.current.clear();
-    setDismissedVoiceErrorKey(null);
     void agoraVoice.joinRoom(activeRoom.id, currentUser.id, currentUser.displayName);
     return () => {
       void agoraVoice.leaveRoom();
@@ -1570,18 +1564,27 @@ export const VoiceRoomView: React.FC = () => {
           time: nowTime,
         },
       ]);
-    } else if (ev.kind === 'seat_emoji' && typeof ev.seatIndex === 'number' && ev.emoji) {
+    } else if (
+      ev.kind === 'seat_emoji' &&
+      typeof ev.seatIndex === 'number' &&
+      (ev.emoji || ev.emoteUrl)
+    ) {
       const targetIdx = ev.seatIndex;
-      const emojiStr = ev.emoji;
-      setSeatEmojis((prev) => ({ ...prev, [targetIdx]: emojiStr }));
+      const emoteEntry = {
+        id: ev.id,
+        emoji: ev.emoji,
+        emoteUrl: ev.emoteUrl,
+        emoteName: ev.emoteName,
+      };
+      setSeatEmojis((prev) => ({ ...prev, [targetIdx]: emoteEntry }));
       setTimeout(() => {
         setSeatEmojis((prev) => {
-          if (prev[targetIdx] !== emojiStr) return prev;
+          if (prev[targetIdx]?.id !== ev.id) return prev;
           const copy = { ...prev };
           delete copy[targetIdx];
           return copy;
         });
-      }, 3500);
+      }, 3800);
     } else if (ev.kind === 'chat_message' && ev.text) {
       appendRoomMessage({
         id: ev.id,
@@ -1833,23 +1836,49 @@ export const VoiceRoomView: React.FC = () => {
       return 0;
     });
 
-  const handleSendEmojiToMySeat = (emoji: string) => {
+  const handleSendEmojiToMySeat = (
+    payload: string | { emoji?: string; emoteUrl?: string; emoteName?: string }
+  ) => {
+    const normalized = typeof payload === 'string' ? { emoji: payload } : payload;
     const mySeatIndex = seats8.findIndex((s) => s.userId === currentUser.id);
-    const targetIdx = mySeatIndex >= 0 ? mySeatIndex : 0;
-    if (mySeatIndex < 0) takeSeat(0);
+    let targetIdx = mySeatIndex;
+
+    if (targetIdx < 0) {
+      const firstOpen = seats8.find((s) => !s.userId && !s.isLocked);
+      if (firstOpen) {
+        takeSeat(firstOpen.index);
+        targetIdx = firstOpen.index;
+      }
+    }
+
+    setActiveBottomDrawer('none');
+
+    if (targetIdx < 0) {
+      const label = normalized.emoji || (normalized.emoteName ? `[${normalized.emoteName}]` : '✨');
+      sendRoomMessage(label);
+      return;
+    }
 
     const now = Date.now();
     const emojiEvId = `emoji_${now}_${Math.random().toString(36).slice(2, 6)}`;
     handledRoomEventIdsRef.current.add(emojiEvId);
-    setSeatEmojis((prev) => ({ ...prev, [targetIdx]: emoji }));
-    setActiveBottomDrawer('none');
+    setSeatEmojis((prev) => ({
+      ...prev,
+      [targetIdx]: {
+        id: emojiEvId,
+        emoji: normalized.emoji,
+        emoteUrl: normalized.emoteUrl,
+        emoteName: normalized.emoteName,
+      },
+    }));
     setTimeout(() => {
       setSeatEmojis((prev) => {
+        if (prev[targetIdx]?.id !== emojiEvId) return prev;
         const copy = { ...prev };
         delete copy[targetIdx];
         return copy;
       });
-    }, 3500);
+    }, 3800);
 
     const emojiEvent: RoomLiveEvent = {
       id: emojiEvId,
@@ -1862,7 +1891,9 @@ export const VoiceRoomView: React.FC = () => {
       senderLevel: currentUser.level,
       createdAt: now,
       seatIndex: targetIdx,
-      emoji,
+      emoji: normalized.emoji,
+      emoteUrl: normalized.emoteUrl,
+      emoteName: normalized.emoteName,
     };
     publishRoomLiveEvent(activeRoom.id, emojiEvent);
   };
@@ -1902,7 +1933,7 @@ export const VoiceRoomView: React.FC = () => {
     setShowChatInputBar(false);
   };
 
-  const emojiSets: Record<typeof emojiCategory, string[]> = {
+  const emojiSets: Record<'faces' | 'gestures' | 'hearts' | 'fun', string[]> = {
     faces: ['😊', '😂', '🥰', '😎', '🥳', '🤩', '😮', '😴', '🥺', '😤', '🤔', '🫡'],
     gestures: ['👏', '🔥', '👍', '🙌', '🫶', '🤝', '✌️', '👑', '💯', '🎉', '🎶', '🎙️'],
     hearts: ['❤️', '💖', '🌹', '💐', '💎', '💍', '✨', '🌙', '☕', '🥂', '🎁', '🏆'],
@@ -2158,18 +2189,18 @@ export const VoiceRoomView: React.FC = () => {
                 top: glide.phase === 'start' ? '92%' : `${glide.targetY}%`,
                 transform: glide.isLucky
                   ? glide.phase === 'start'
-                    ? 'translate(-50%, -50%) scale(0.7)'
-                    : 'translate(-50%, -50%) scale(0.95)'
+                    ? 'translate(-50%, -50%) scale(0.9)'
+                    : 'translate(-50%, -50%) scale(1.25)'
                   : glide.phase === 'start'
                   ? 'translate(-50%, -50%) scale(0.75)'
                   : 'translate(-50%, -50%) scale(1.1)',
-                opacity: glide.phase === 'start' ? 0.95 : 0.9,
+                opacity: glide.phase === 'start' ? 0.98 : 0.95,
                 transition:
                   'left 440ms cubic-bezier(0.16, 1, 0.3, 1), top 440ms cubic-bezier(0.16, 1, 0.3, 1), transform 440ms ease-out',
               }}
               className={
                 glide.isLucky
-                  ? 'w-7 h-7 bg-transparent border-0 shadow-none flex items-center justify-center text-lg'
+                  ? 'w-16 h-16 bg-transparent border-0 shadow-none flex items-center justify-center text-4xl'
                   : 'w-10 h-10 rounded-full bg-slate-950/70 backdrop-blur-sm border border-amber-400/50 flex items-center justify-center text-xl shadow-lg overflow-hidden'
               }
             >
@@ -2178,7 +2209,11 @@ export const VoiceRoomView: React.FC = () => {
                   mode="thumbnail"
                   url={glide.giftImageUrl}
                   alt=""
-                  className="w-7 h-7 object-contain"
+                  className={
+                    glide.isLucky
+                      ? 'w-14 h-14 object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]'
+                      : 'w-7 h-7 object-contain'
+                  }
                   fallback={<span>{glide.giftIcon}</span>}
                 />
               ) : (
@@ -2258,71 +2293,7 @@ export const VoiceRoomView: React.FC = () => {
           </div>
         )}
 
-        {(() => {
-          const rawBannerMsg = voiceNotice || agoraStatus.errorMessage || agoraStatus.micError;
-          const voiceErrorKey = `${agoraStatus.channel || ''}:${agoraStatus.errorMessage || agoraStatus.micError || ''}`;
-          const showErrorBanner =
-            Boolean(voiceNotice) ||
-            ((agoraStatus.state === 'error' || Boolean(agoraStatus.micError)) &&
-              dismissedVoiceErrorKey !== voiceErrorKey &&
-              Boolean(rawBannerMsg));
 
-          if (!agoraStatus.autoplayBlocked && !showErrorBanner) return null;
-
-          return (
-            <div className="absolute top-[112px] inset-x-4 z-50 flex justify-center">
-              {agoraStatus.autoplayBlocked ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    sound.unlockAudio();
-                    setIsRoomSoundMuted(false);
-                    agoraVoice.setRemoteAudioMuted(false);
-                    agoraVoice.resumeRemoteAudio(true);
-                    setVoiceNotice(null);
-                  }}
-                  className="px-4 py-2 rounded-2xl bg-emerald-600/95 hover:bg-emerald-500 border border-emerald-300/60 text-white text-xs font-black shadow-2xl backdrop-blur-md flex items-center gap-2 cursor-pointer"
-                >
-                  <Volume2 className="w-4 h-4 animate-pulse" />
-                  <span>اضغط هنا لتفعيل سماع الصوت المباشر</span>
-                </button>
-              ) : (
-                <div className="px-3 py-2 rounded-2xl bg-rose-950/95 border border-rose-400/50 text-rose-100 text-xs font-bold shadow-2xl backdrop-blur-md flex items-center gap-2 max-w-full">
-                  <span className="flex-1 leading-relaxed">{rawBannerMsg}</span>
-                  {(agoraStatus.state === 'error' || agoraStatus.micError) && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        sound.unlockAudio();
-                        setVoiceNotice(null);
-                        setDismissedVoiceErrorKey(null);
-                        if (agoraStatus.state === 'error') {
-                          void agoraVoice.reconnectActiveRoom();
-                        } else {
-                          void agoraVoice.retryMicPublish();
-                        }
-                      }}
-                      className="px-2.5 py-1 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-[11px] shrink-0 cursor-pointer"
-                    >
-                      {agoraStatus.state === 'error' ? 'إعادة ربط الصوت' : 'تفعيل المايك'}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setVoiceNotice(null);
-                      setDismissedVoiceErrorKey(voiceErrorKey);
-                    }}
-                    aria-label="إغلاق التنبيه"
-                    className="w-6 h-6 rounded-lg bg-white/10 hover:bg-white/20 text-rose-200 flex items-center justify-center shrink-0 cursor-pointer"
-                  >
-                    <X className="w-3.5 h-3.5" />
-                  </button>
-                </div>
-              )}
-            </div>
-          );
-        })()}
 
         {/* ================================================================= */}
         {/* 1. TOP ROOM HEADER BAR (Clean Flagship Voice Room Architecture)   */}
@@ -2478,7 +2449,6 @@ export const VoiceRoomView: React.FC = () => {
                     agoraVoice.primeFromUserGesture();
                     agoraVoice.resumeRemoteAudio(true);
                     if (agoraStatus.state === 'error') {
-                      setDismissedVoiceErrorKey(null);
                       void agoraVoice.reconnectActiveRoom();
                     }
                   }}
@@ -2608,27 +2578,20 @@ export const VoiceRoomView: React.FC = () => {
                   }}
                   className="relative flex flex-col items-center group focus:outline-none"
                 >
-                  {/* Floating Reaction Emoji over Mic */}
-                  {activeEmoji && (
-                    <div className="absolute -top-6 z-30 text-3xl animate-bounce pointer-events-none">
-                      {activeEmoji}
-                    </div>
-                  )}
-
                   {/* Subtle Gift Arrival Pulse (Small & edge-free for lucky gifts) */}
                   {seatPulse && (
                     seatPulse.isLucky ? (
-                      <div className="absolute -top-3 z-30 flex items-center gap-0.5 text-[11px] font-mono tabular-nums font-black text-amber-300 animate-combo-pop pointer-events-none">
+                      <div className="absolute -top-6 z-30 flex items-center gap-1 text-xs font-mono tabular-nums font-black text-amber-300 animate-combo-pop pointer-events-none">
                         {seatPulse.giftImageUrl ? (
                           <SmartMediaView
                             mode="thumbnail"
                             url={seatPulse.giftImageUrl}
                             alt=""
-                            className="w-5 h-5 object-contain"
-                            fallback={<span className="text-sm leading-none">{seatPulse.icon}</span>}
+                            className="w-9 h-9 object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.6)]"
+                            fallback={<span className="text-xl leading-none">{seatPulse.icon}</span>}
                           />
                         ) : (
-                          <span className="text-sm leading-none">{seatPulse.icon}</span>
+                          <span className="text-xl leading-none">{seatPulse.icon}</span>
                         )}
                         <span>+{seatPulse.count}</span>
                       </div>
@@ -2801,6 +2764,29 @@ export const VoiceRoomView: React.FC = () => {
                         </span>
                       );
                     })()}
+
+                    {/* Centered Reaction Emoji / Animated Emote inside Mic */}
+                    {activeEmoji && (
+                      <div className="absolute inset-0 z-30 pointer-events-none flex items-center justify-center">
+                        {activeEmoji.emoteUrl ? (
+                          <SmartMediaView
+                            mode="thumbnail"
+                            url={activeEmoji.emoteUrl}
+                            alt={activeEmoji.emoteName || 'emote'}
+                            className="w-14 h-14 object-contain drop-shadow-[0_4px_12px_rgba(0,0,0,0.85)]"
+                            fallback={
+                              <span className="text-4xl leading-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.85)]">
+                                {activeEmoji.emoji || '✨'}
+                              </span>
+                            }
+                          />
+                        ) : (
+                          <span className="text-4xl leading-none drop-shadow-[0_4px_10px_rgba(0,0,0,0.85)]">
+                            {activeEmoji.emoji}
+                          </span>
+                        )}
+                      </div>
+                    )}
 
                     {/* Locked Overlay on Occupied Seat */}
                     {isOccupied && seat.isLocked && (
@@ -3220,20 +3206,29 @@ export const VoiceRoomView: React.FC = () => {
             </form>
           ) : (
             <div className="flex items-center justify-between gap-2">
-              {/* Right in RTL: Chat Trigger Input Pill */}
-              <button
-                onClick={() => setShowChatInputBar(true)}
-                className="flex-1 h-11 rounded-xl bg-white/8 hover:bg-white/12 border border-white/10 px-3.5 flex items-center justify-between text-slate-300 text-xs transition-colors"
-              >
-                <span>قل شيئاً...</span>
-                <Smile
-                  onClick={(e) => {
-                    e.stopPropagation();
+              {/* Right in RTL: Chat Trigger Input Pill + Dedicated Emotes Button */}
+              <div className="flex-1 flex items-center gap-1.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setShowChatInputBar(true)}
+                  className="flex-1 h-11 rounded-xl bg-white/8 hover:bg-white/12 border border-white/10 px-3.5 flex items-center justify-start text-slate-300 text-xs transition-colors truncate"
+                >
+                  <span>قل شيئاً...</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (roomEmotes.length > 0) {
+                      setEmojiCategory('custom');
+                    }
                     setActiveBottomDrawer('emoji');
                   }}
-                  className="w-4 h-4 text-slate-300 hover:text-amber-300"
-                />
-              </button>
+                  title="الإيموشنات والتعابير"
+                  className="w-11 h-11 rounded-xl bg-white/8 hover:bg-white/12 border border-white/10 flex items-center justify-center text-amber-300 transition-colors shrink-0"
+                >
+                  <Smile className="w-5 h-5" />
+                </button>
+              </div>
 
               {/* Center-Left Action Icons (All >= 44px touch targets) */}
               <div className="flex items-center gap-1.5 shrink-0">
@@ -3575,19 +3570,13 @@ export const VoiceRoomView: React.FC = () => {
                           </span>
                         ) : null}
 
-                        {(g.videoUrl || g.imageUrl) && (
-                          <span className="absolute top-1.5 left-1.5 text-[8px] font-mono font-bold px-1 py-0.5 rounded bg-purple-500/30 text-purple-200">
-                            {getMediaFormatLabel(g.videoUrl || g.imageUrl)}
-                          </span>
-                        )}
-
                         {g.imageUrl || g.videoUrl ? (
                           <SmartMediaView
                             mode="thumbnail"
                             url={g.imageUrl || g.videoUrl}
                             preferVideo={!g.imageUrl && Boolean(g.videoUrl)}
                             alt={g.nameAr}
-                            className={isLucky ? 'w-10 h-10 object-contain my-1' : 'w-10 h-10 object-contain my-1 rounded-lg'}
+                            className={isLucky ? 'w-11 h-11 object-contain my-1' : 'w-10 h-10 object-contain my-1 rounded-lg'}
                             fallback={<div className="text-3xl my-1">{g.icon}</div>}
                           />
                         ) : (
@@ -4644,7 +4633,7 @@ export const VoiceRoomView: React.FC = () => {
         })()}
 
         {/* ================================================================= */}
-        {/* DRAWER 5: EMOJI SHEET                                             */}
+        {/* DRAWER 5: EMOJI & ANIMATED ROOM EMOTES SHEET                      */}
         {/* ================================================================= */}
         {activeBottomDrawer === 'emoji' && (
           <div
@@ -4652,12 +4641,13 @@ export const VoiceRoomView: React.FC = () => {
             onClick={() => setActiveBottomDrawer('none')}
           >
             <div
-              className="w-full bg-[#111522] border-t border-white/12 rounded-t-3xl p-4 text-white space-y-3"
+              className="w-full max-h-[65dvh] flex flex-col bg-[#111522] border-t border-white/12 rounded-t-3xl p-4 text-white space-y-3"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="w-10 h-1 bg-white/20 rounded-full mx-auto" />
-              <div className="flex items-center gap-4 border-b border-white/8 pb-2 text-xs">
+              <div className="w-10 h-1 bg-white/20 rounded-full mx-auto shrink-0" />
+              <div className="flex items-center gap-2.5 overflow-x-auto no-scrollbar border-b border-white/8 pb-2 text-xs shrink-0">
                 {[
+                  { id: 'custom', label: `متحركة (${roomEmotes.length})` },
                   { id: 'faces', label: 'تعابير' },
                   { id: 'gestures', label: 'تفاعل' },
                   { id: 'hearts', label: 'مشاعر' },
@@ -4665,27 +4655,75 @@ export const VoiceRoomView: React.FC = () => {
                 ].map((tab) => (
                   <button
                     key={tab.id}
+                    type="button"
                     onClick={() => setEmojiCategory(tab.id as typeof emojiCategory)}
-                    className={
+                    className={`whitespace-nowrap px-2.5 py-1 rounded-xl transition-colors ${
                       emojiCategory === tab.id
-                        ? 'text-amber-300 font-bold'
+                        ? 'bg-amber-400/20 text-amber-300 font-bold border border-amber-400/40'
                         : 'text-slate-400 hover:text-white'
-                    }
+                    }`}
                   >
                     {tab.label}
                   </button>
                 ))}
               </div>
-              <div className="grid grid-cols-4 gap-2.5 py-2">
-                {emojiSets[emojiCategory].map((emo, i) => (
-                  <button
-                    key={i}
-                    onClick={() => handleSendEmojiToMySeat(emo)}
-                    className="h-14 rounded-2xl bg-white/5 hover:bg-white/12 flex items-center justify-center text-3xl active:scale-90 transition-transform"
-                  >
-                    {emo}
-                  </button>
-                ))}
+
+              <div className="overflow-y-auto no-scrollbar py-1">
+                {emojiCategory === 'custom' ? (
+                  roomEmotes.length === 0 ? (
+                    <div className="py-8 text-center space-y-2">
+                      <div className="text-3xl">🎭</div>
+                      <div className="text-xs font-bold text-slate-300">
+                        لا توجد إيموشنات مخصصة مضافة بعد
+                      </div>
+                      <p className="text-[11px] text-slate-400">
+                        يمكن للمدير رفع إيموشنات متحركة (SVGA / GIF / APNG / PNG) من لوحة التحكم، أو يمكنك استخدام التعابير الجاهزة.
+                      </p>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-4 gap-2.5">
+                      {roomEmotes.map((emote) => (
+                        <button
+                          key={emote.id}
+                          type="button"
+                          onClick={() =>
+                            handleSendEmojiToMySeat({
+                              emoteUrl: emote.url,
+                              emoteName: emote.nameAr,
+                            })
+                          }
+                          className="p-2 rounded-2xl bg-white/5 hover:bg-white/12 border border-white/8 flex flex-col items-center justify-center gap-1 active:scale-90 transition-transform"
+                        >
+                          <div className="w-11 h-11 flex items-center justify-center overflow-hidden">
+                            <SmartMediaView
+                              mode="thumbnail"
+                              url={emote.url}
+                              alt={emote.nameAr}
+                              className="w-11 h-11 object-contain"
+                              fallback={<span className="text-2xl">✨</span>}
+                            />
+                          </div>
+                          <span className="text-[10px] font-bold text-slate-200 truncate w-full text-center">
+                            {emote.nameAr}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  )
+                ) : (
+                  <div className="grid grid-cols-4 gap-2.5">
+                    {emojiSets[emojiCategory].map((emo, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => handleSendEmojiToMySeat(emo)}
+                        className="h-14 rounded-2xl bg-white/5 hover:bg-white/12 flex items-center justify-center text-3xl active:scale-90 transition-transform"
+                      >
+                        {emo}
+                      </button>
+                    ))}
+                  </div>
+                )}
               </div>
             </div>
           </div>

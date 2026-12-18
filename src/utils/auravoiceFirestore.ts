@@ -181,7 +181,10 @@ export function sanitizeUserPayload(user: User): Record<string, unknown> {
     userCode: clampString(user.userCode, 32, '1000000'),
     username: clampString(user.username, 80, id),
     displayName: clampString(user.displayName, 80, 'مستخدم صوتي'),
-    avatar: clampString(user.avatar, 4096, ''),
+    avatar:
+      typeof user.avatar === 'string' && user.avatar.trim().startsWith('data:') && user.avatar.trim().length > 4096
+        ? undefined
+        : clampString(user.avatar, 4096, ''),
     coverImage: clampString(user.coverImage, 2048, ''),
     bio: clampString(user.bio, 400, ''),
     age: typeof user.age === 'number' ? clampNumber(user.age, 13, 99, 22) : 22,
@@ -725,6 +728,24 @@ export async function saveBettingGamesToFirestore(games: BettingGameConfig[]): P
               zeroMultiplier: clampNumber(g.rouletteConfig.zeroMultiplier, 5, 100, 36),
               dozenMultiplier: clampNumber(g.rouletteConfig.dozenMultiplier, 2, 20, 3),
               evenMoneyMultiplier: clampNumber(g.rouletteConfig.evenMoneyMultiplier, 2, 10, 2),
+            })
+          : undefined,
+        dynastyConfig: g.dynastyConfig
+          ? stripUndefined({
+              roundDurationSec: clampNumber(g.dynastyConfig.roundDurationSec, 10, 45, 20),
+              maxBetSlots: g.dynastyConfig.maxBetSlots === 1 ? 1 : 2,
+              multiplier: clampNumber(g.dynastyConfig.multiplier, 1.5, 20, 2.9),
+              minBet: clampNumber(g.dynastyConfig.minBet, 10, 1000000, 100),
+              maxBet: clampNumber(g.dynastyConfig.maxBet, 100, 50000000, 500000),
+              distributionMode:
+                g.dynastyConfig.distributionMode === 'split_three' ? 'split_three' : 'direct_global',
+              commanderRates: g.dynastyConfig.commanderRates
+                ? stripUndefined({
+                    cao_cao: clampNumber(g.dynastyConfig.commanderRates.cao_cao, 0, 100, 12),
+                    liu_bei: clampNumber(g.dynastyConfig.commanderRates.liu_bei, 0, 100, 12),
+                    sun_quan: clampNumber(g.dynastyConfig.commanderRates.sun_quan, 0, 100, 11),
+                  })
+                : undefined,
             })
           : undefined,
         createdAt: clampString(g.createdAt || new Date().toISOString().slice(0, 10), 64, ''),

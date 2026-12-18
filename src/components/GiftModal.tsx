@@ -3,7 +3,6 @@ import { useApp } from '../context/AppContext';
 import { GiftCategory } from '../types';
 import { X, Send, Coins, Users, Sparkles } from 'lucide-react';
 import { SmartMediaView } from './SmartMediaView';
-import { getMediaFormatLabel } from '../utils/mediaFormats';
 import { preloadMediaAssets } from '../utils/apngEngine';
 import { sound } from '../utils/audio';
 
@@ -205,11 +204,6 @@ export const GiftModal: React.FC<GiftModalProps> = ({ isOpen, onClose }) => {
                     حظ
                   </span>
                 ) : null}
-                {(gift.videoUrl || gift.imageUrl) && (
-                  <span className="absolute top-1.5 left-1.5 text-[9px] font-mono text-rose-300 flex items-center gap-0.5">
-                    {getMediaFormatLabel(gift.videoUrl || gift.imageUrl)}
-                  </span>
-                )}
 
                 {gift.imageUrl || gift.videoUrl ? (
                   <SmartMediaView

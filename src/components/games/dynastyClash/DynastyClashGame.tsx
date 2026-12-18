@@ -97,10 +97,12 @@ export const DynastyClashGame: React.FC<Props> = ({
   const phaseRef = useRef<GamePhase>('BETTING');
   const resolvingRef = useRef(false);
   const betsRef = useRef<Partial<Record<CommanderId, number>>>({});
+  const currentCoinsRef = useRef<number>(currentUser.coins);
   const roundTimersRef = useRef<number[]>([]);
 
   phaseRef.current = phase;
   betsRef.current = bets;
+  currentCoinsRef.current = currentUser.coins;
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -146,15 +148,15 @@ export const DynastyClashGame: React.FC<Props> = ({
     roundTimersRef.current.forEach((id) => window.clearTimeout(id));
     roundTimersRef.current = [];
 
-    const activeBetsSnapshot = { ...betsRef.current };
-    const totalBet = COMMANDER_ORDER.reduce((s, id) => s + (activeBetsSnapshot[id] ?? 0), 0);
+    let activeBetsSnapshot = { ...betsRef.current };
+    let totalBet = COMMANDER_ORDER.reduce((s, id) => s + (activeBetsSnapshot[id] ?? 0), 0);
 
-    if (totalBet > currentUser.coins) {
-      showToast('رصيدك غير كافٍ — يرجى شحن الرصيد أو تقليل الرهان');
+    if (totalBet > currentCoinsRef.current) {
+      showToast('رصيدك غير كافٍ — تم إلغاء الرهان لهذه الجولة');
+      activeBetsSnapshot = {};
+      totalBet = 0;
       setBets({});
       setBetHistoryStack([]);
-      resolvingRef.current = false;
-      return;
     }
 
     if (totalBet > 0) {
@@ -277,7 +279,7 @@ export const DynastyClashGame: React.FC<Props> = ({
 
       if (autoRebet) {
         const rebetTotal = COMMANDER_ORDER.reduce((s, id) => s + (activeBetsSnapshot[id] ?? 0), 0);
-        if (rebetTotal > 0 && rebetTotal <= currentUser.coins - totalBet + totalPayout) {
+        if (rebetTotal > 0 && rebetTotal <= currentCoinsRef.current) {
           setBets(activeBetsSnapshot);
         } else {
           setBets({});
@@ -287,7 +289,8 @@ export const DynastyClashGame: React.FC<Props> = ({
       }
 
       setShowStartSplash(true);
-      window.setTimeout(() => setShowStartSplash(false), 1100);
+      const splashTimer = window.setTimeout(() => setShowStartSplash(false), 1100);
+      roundTimersRef.current.push(splashTimer);
       resolvingRef.current = false;
     }, 5200);
 
@@ -296,7 +299,6 @@ export const DynastyClashGame: React.FC<Props> = ({
     roundNumber,
     resolvedConfig,
     nextSeed,
-    currentUser.coins,
     currentUser.id,
     currentUser.displayName,
     users,
@@ -307,18 +309,24 @@ export const DynastyClashGame: React.FC<Props> = ({
     showToast,
   ]);
 
-  // Countdown tick during BETTING phase
+  const resolveRoundRef = useRef(resolveRound);
+  resolveRoundRef.current = resolveRound;
+
+  // Stable 1-second countdown during BETTING phase (never canceled by parent re-renders)
   useEffect(() => {
     if (phase !== 'BETTING') return;
-    if (secondsLeft <= 0) {
-      void resolveRound();
-      return;
-    }
-    const timer = window.setTimeout(() => {
-      setSecondsLeft((s) => s - 1);
+    const intervalId = window.setInterval(() => {
+      setSecondsLeft((prev) => {
+        if (prev <= 1) {
+          window.clearInterval(intervalId);
+          void resolveRoundRef.current();
+          return 0;
+        }
+        return prev - 1;
+      });
     }, 1000);
-    return () => window.clearTimeout(timer);
-  }, [phase, secondsLeft, resolveRound]);
+    return () => window.clearInterval(intervalId);
+  }, [phase]);
 
   const handlePlaceBet = (commanderId: CommanderId) => {
     if (phase !== 'BETTING') return;

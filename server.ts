@@ -43,7 +43,7 @@ function resolveWritableDataDir(): string {
   if (envDir) return envDir;
   try {
     if (!fs.existsSync(WORKSPACE_DATA_DIR)) {
-      fs.mkdirSync(WORKSPACE_DATA_DIR, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(WORKSPACE_DATA_DIR, { recursive: true, mode: 0o755 });
     }
     fs.accessSync(WORKSPACE_DATA_DIR, fs.constants.W_OK);
     return WORKSPACE_DATA_DIR;
@@ -62,7 +62,7 @@ const MOMENTS_IMAGES_DIR = path.join(SERVER_DATA_DIR, "moments_images");
 function ensureServerDataDir(): void {
   try {
     if (!fs.existsSync(SERVER_DATA_DIR)) {
-      fs.mkdirSync(SERVER_DATA_DIR, { recursive: true, mode: 0o700 });
+      fs.mkdirSync(SERVER_DATA_DIR, { recursive: true, mode: 0o755 });
     }
     if (!fs.existsSync(AVATARS_DIR)) {
       fs.mkdirSync(AVATARS_DIR, { recursive: true, mode: 0o755 });
@@ -1334,7 +1334,7 @@ async function startServer() {
       catalogJsonParser(req, res, next);
       return;
     }
-    if (req.path === "/api/user/avatar" || req.path === "/api/moments/image") {
+    if (req.path === "/api/user/avatar" || req.path === "/api/moments/image" || req.path === "/api/user/sync" || req.path === "/api/moments") {
       avatarJsonParser(req, res, next);
       return;
     }
@@ -3188,7 +3188,7 @@ async function startServer() {
   app.post("/api/user/sync", (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const rawUserId = sanitizeShortString(body.userId, 128);
-    if (!rawUserId || !/^[a-zA-Z0-9_-]{1,128}$/.test(rawUserId)) {
+    if (!rawUserId || !/^[a-zA-Z0-9_.:@-]{1,128}$/.test(rawUserId)) {
       res.status(400).json({ error: "معرف المستخدم غير صالح." });
       return;
     }
@@ -3228,7 +3228,16 @@ async function startServer() {
         next.username = sanitizeShortString(profilePatch.username, 80);
       }
       if (typeof profilePatch.avatar === "string") {
-        next.avatar = profilePatch.avatar.trim().slice(0, 4096);
+        const cleanAvatar = profilePatch.avatar.trim();
+        if (!cleanAvatar) {
+          next.avatar = "";
+        } else if (cleanAvatar.startsWith("data:image/")) {
+          if (cleanAvatar.length <= 200_000) {
+            next.avatar = cleanAvatar;
+          }
+        } else {
+          next.avatar = cleanAvatar.slice(0, 4096);
+        }
       }
       if (typeof profilePatch.bio === "string") {
         next.bio = sanitizeShortString(profilePatch.bio, 400);
@@ -3465,7 +3474,12 @@ async function startServer() {
     res.setHeader("Content-Type", contentType);
     res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
     res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-    res.sendFile(existing);
+    try {
+      const fileBuf = fs.readFileSync(existing);
+      res.send(fileBuf);
+    } catch {
+      res.sendFile(existing);
+    }
   });
 
   // Upload & Serve Compressed Moment Post Photos on Server Disk
@@ -3503,11 +3517,28 @@ async function startServer() {
       const safeUserKey = rawUserId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 48) || "user";
       const hash8 = crypto.createHash("sha256").update(imgBuffer).digest("hex").slice(0, 8);
       const filename = `moment_${safeUserKey}_${Date.now()}_${hash8}.${ext}`;
-      const targetPath = path.join(MOMENTS_IMAGES_DIR, filename);
 
-      const tmpPath = `${targetPath}.${process.pid}.tmp`;
-      fs.writeFileSync(tmpPath, imgBuffer, { mode: 0o644 });
-      fs.renameSync(tmpPath, targetPath);
+      const writeMomentToDir = (dir: string): boolean => {
+        try {
+          if (!fs.existsSync(dir)) {
+            fs.mkdirSync(dir, { recursive: true, mode: 0o755 });
+          }
+          const targetPath = path.join(dir, filename);
+          const tmpPath = `${targetPath}.${process.pid}.tmp`;
+          fs.writeFileSync(tmpPath, imgBuffer, { mode: 0o644 });
+          fs.renameSync(tmpPath, targetPath);
+          return true;
+        } catch {
+          return false;
+        }
+      };
+
+      const saved =
+        writeMomentToDir(MOMENTS_IMAGES_DIR) ||
+        writeMomentToDir(path.join(TMP_RUNTIME_DATA_DIR, "moments_images"));
+      if (!saved) {
+        throw new Error("Could not write moment image to any writable directory");
+      }
 
       res.json({
         ok: true,
@@ -3560,7 +3591,7 @@ async function startServer() {
     const authorName = sanitizeShortString(body.authorName, 80);
     const content = sanitizeShortString(body.content, 800);
     const topic = sanitizeShortString(body.topic, 40);
-    const imageUrl = typeof body.imageUrl === "string" ? body.imageUrl.trim().slice(0, 220000) : "";
+    const imageUrl = typeof body.imageUrl === "string" ? body.imageUrl.trim().slice(0, 350000) : "";
     if (!authorId || !authorName || (!content && !imageUrl)) {
       res.status(400).json({ error: "يرجى كتابة نص أو إرفاق صورة للمنشور." });
       return;

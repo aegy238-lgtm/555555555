@@ -96,6 +96,12 @@ export const ProfileScreen: React.FC = () => {
   const [editAge, setEditAge] = useState<number>(currentUser.age || 24);
   const [editGender, setEditGender] = useState<'male' | 'female'>(currentUser.gender || 'male');
 
+  useEffect(() => {
+    if (subModal !== 'edit_profile' && currentUser.avatar) {
+      setEditAvatar(currentUser.avatar);
+    }
+  }, [currentUser.avatar, subModal]);
+
   // Badges state
   const [equippedBadges, setEquippedBadges] = useState<string[]>([
     'badge_vip5',
@@ -284,9 +290,17 @@ export const ProfileScreen: React.FC = () => {
                   }
                 >
                   <img
-                    src={currentUser.avatar}
+                    key={currentUser.avatar || 'avatar-main'}
+                    src={currentUser.avatar || '/logo.png'}
                     alt={currentUser.displayName}
                     referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      const img = e.currentTarget;
+                      if (!img.dataset.fallbackApplied) {
+                        img.dataset.fallbackApplied = '1';
+                        img.src = '/assets/games/lucky-77/avatar_player.png';
+                      }
+                    }}
                     className="w-full h-full rounded-full object-cover"
                   />
                 </div>
@@ -741,9 +755,17 @@ export const ProfileScreen: React.FC = () => {
                   <div className="flex items-center gap-3 pb-3">
                     <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#2EE6D0] shrink-0 bg-slate-900">
                       <img
-                        src={editAvatar || currentUser.avatar}
+                        key={editAvatar || currentUser.avatar || 'avatar-edit'}
+                        src={editAvatar || currentUser.avatar || '/logo.png'}
                         alt={editName}
                         referrerPolicy="no-referrer"
+                        onError={(e) => {
+                          const img = e.currentTarget;
+                          if (!img.dataset.fallbackApplied) {
+                            img.dataset.fallbackApplied = '1';
+                            img.src = '/assets/games/lucky-77/avatar_player.png';
+                          }
+                        }}
                         className="w-full h-full object-cover"
                       />
                     </div>

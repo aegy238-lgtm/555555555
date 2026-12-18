@@ -228,7 +228,10 @@ export const PWAInstallPromptBanner: React.FC = () => {
   } = usePWAInstall();
   const [dismissed, setDismissed] = useState<boolean>(() => {
     try {
-      return sessionStorage.getItem(DISMISS_SESSION_KEY) === '1';
+      return (
+        localStorage.getItem('fokashat_pwa_prompt_dismissed_v2') === '1' ||
+        sessionStorage.getItem(DISMISS_SESSION_KEY) === '1'
+      );
     } catch {
       return false;
     }
@@ -237,14 +240,12 @@ export const PWAInstallPromptBanner: React.FC = () => {
   const [showGuide, setShowGuide] = useState<boolean>(false);
   const [justInstalled, setJustInstalled] = useState<boolean>(false);
 
+  // Never auto-pop an unsolicited startup banner when opening or refreshing the app.
   useEffect(() => {
     if (isInstalled || dismissed) {
       setVisible(false);
-      return;
     }
-    const timer = window.setTimeout(() => setVisible(true), 700);
-    return () => window.clearTimeout(timer);
-  }, [isInstalled, dismissed, isInstallable]);
+  }, [isInstalled, dismissed]);
 
   if (isInstalled && !justInstalled) return null;
 
@@ -252,6 +253,7 @@ export const PWAInstallPromptBanner: React.FC = () => {
     setDismissed(true);
     setVisible(false);
     try {
+      localStorage.setItem('fokashat_pwa_prompt_dismissed_v2', '1');
       sessionStorage.setItem(DISMISS_SESSION_KEY, '1');
     } catch {
       // ignore storage errors

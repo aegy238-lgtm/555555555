@@ -342,6 +342,7 @@ interface AppContextType {
   adminCreateRoomBackground: (bg: { nameAr: string; imageUrl: string }) => RoomBackground;
   adminDeleteRoomBackground: (bgId: string) => void;
   adminCreateRoomEmote: (emote: { nameAr: string; url: string; category?: string }) => RoomEmote;
+  adminSaveRoomEmotes: (explicitList?: RoomEmote[]) => Promise<boolean>;
   adminDeleteRoomEmote: (emoteId: string) => void;
   adminCreateGift: (gift: GiftItem) => void;
   adminUpdateGift: (giftId: string, updates: Partial<GiftItem>) => void;
@@ -543,6 +544,93 @@ const LOCAL_ADMIN_SESSION_KEY = 'auravoice_admin_session_v1';
 const LOCAL_GUEST_SESSION_KEY = 'auravoice_guest_bypass_v1';
 const LOCAL_CURRENT_USER_KEY = 'auravoice_current_user_id_v1';
 const LOCAL_VIEW_KEY = 'auravoice_current_view_v1';
+const LOCAL_ACTIVE_USER_SNAPSHOT_KEY = 'auravoice_active_user_v1';
+const AUTH_COOKIE_NAME = 'fokashat_auth_v1';
+const ADMIN_COOKIE_NAME = 'fokashat_admin_v1';
+
+const DISPOSABLE_CACHE_KEYS = [
+  'auravoice_transactions',
+  'auravoice_store_items_v1',
+  'auravoice_gifts',
+  'auravoice_room_backgrounds_v1',
+  'auravoice_room_emotes_v1',
+  'auravoice_rooms_8mic_v4',
+];
+
+function safeStorageSet(key: string, value: string, critical = false): boolean {
+  try {
+    localStorage.setItem(key, value);
+    return true;
+  } catch {
+    if (!critical) return false;
+    try {
+      for (const cacheKey of DISPOSABLE_CACHE_KEYS) {
+        if (cacheKey !== key) {
+          localStorage.removeItem(cacheKey);
+        }
+      }
+      localStorage.setItem(key, value);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function setSessionCookie(name: string, value: string | null): void {
+  if (typeof document === 'undefined') return;
+  try {
+    if (!value) {
+      document.cookie = `${name}=; path=/; max-age=0; SameSite=Lax`;
+      return;
+    }
+    const encoded = encodeURIComponent(value);
+    if (encoded.length > 3800) return;
+    document.cookie = `${name}=${encoded}; path=/; max-age=31536000; SameSite=Lax`;
+  } catch {
+    // ignore cookie errors
+  }
+}
+
+function readSessionCookie(name: string): string | null {
+  if (typeof document === 'undefined') return null;
+  try {
+    const prefix = `${name}=`;
+    const parts = document.cookie.split(';');
+    for (const part of parts) {
+      const trimmed = part.trim();
+      if (trimmed.startsWith(prefix)) {
+        return decodeURIComponent(trimmed.slice(prefix.length));
+      }
+    }
+  } catch {
+    // ignore cookie errors
+  }
+  return null;
+}
+
+function isCustomUploadedAvatar(avatar: unknown): avatar is string {
+  if (typeof avatar !== 'string') return false;
+  const trimmed = avatar.trim();
+  if (!trimmed || trimmed === '/logo.png') return false;
+  if (trimmed.startsWith('data:image/svg+xml')) return false;
+  if (trimmed.startsWith('data:image/') && trimmed.length === 4096) return false;
+  return (
+    trimmed.startsWith('/api/avatars/') ||
+    trimmed.startsWith('http://') ||
+    trimmed.startsWith('https://') ||
+    (trimmed.startsWith('data:image/') && trimmed.length > 256)
+  );
+}
+
+function isBrokenOrFallbackAvatar(avatar: unknown): boolean {
+  if (typeof avatar !== 'string') return true;
+  const trimmed = avatar.trim();
+  if (!trimmed || trimmed === '/logo.png') return true;
+  if (trimmed.startsWith('data:image/svg+xml')) return true;
+  if (trimmed.startsWith('data:image/') && trimmed.length === 4096) return true;
+  return false;
+}
 
 interface StoredLocalAccount {
   uid: string;
@@ -555,7 +643,8 @@ interface StoredLocalAccount {
 
 function readSavedAdminSession(): AdminEmailSession | null {
   try {
-    const raw = localStorage.getItem(LOCAL_ADMIN_SESSION_KEY);
+    const raw =
+      localStorage.getItem(LOCAL_ADMIN_SESSION_KEY) || readSessionCookie(ADMIN_COOKIE_NAME);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<AdminEmailSession>;
     if (
@@ -568,7 +657,7 @@ function readSavedAdminSession(): AdminEmailSession | null {
       if (typeof parsed.expiresAt === 'number' && parsed.expiresAt > 0 && parsed.expiresAt < Date.now()) {
         return null;
       }
-      return {
+      const restored: AdminEmailSession = {
         token: parsed.token,
         email: parsed.email,
         displayName: typeof parsed.displayName === 'string' ? parsed.displayName : 'مدير التطبيق',
@@ -577,6 +666,8 @@ function readSavedAdminSession(): AdminEmailSession | null {
             ? parsed.expiresAt
             : Date.now() + 365 * 24 * 60 * 60 * 1000,
       };
+      safeStorageSet(LOCAL_ADMIN_SESSION_KEY, JSON.stringify(restored), true);
+      return restored;
     }
   } catch {
     // ignore
@@ -587,9 +678,12 @@ function readSavedAdminSession(): AdminEmailSession | null {
 function writeSavedAdminSession(session: AdminEmailSession | null): void {
   try {
     if (session) {
-      localStorage.setItem(LOCAL_ADMIN_SESSION_KEY, JSON.stringify(session));
+      const json = JSON.stringify(session);
+      safeStorageSet(LOCAL_ADMIN_SESSION_KEY, json, true);
+      setSessionCookie(ADMIN_COOKIE_NAME, json);
     } else {
       localStorage.removeItem(LOCAL_ADMIN_SESSION_KEY);
+      setSessionCookie(ADMIN_COOKIE_NAME, null);
     }
   } catch {
     // ignore
@@ -640,24 +734,39 @@ function readLocalAccounts(): StoredLocalAccount[] {
 }
 
 function writeLocalAccounts(accounts: StoredLocalAccount[]): void {
+  safeStorageSet(LOCAL_ACCOUNTS_KEY, JSON.stringify(accounts), true);
+}
+
+function persistSavedAuthSession(session: LocalAuthUser | null): void {
   try {
-    localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(accounts));
+    if (session) {
+      const json = JSON.stringify(session);
+      safeStorageSet(LOCAL_SESSION_KEY, json, true);
+      setSessionCookie(AUTH_COOKIE_NAME, json);
+      localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
+    } else {
+      localStorage.removeItem(LOCAL_SESSION_KEY);
+      setSessionCookie(AUTH_COOKIE_NAME, null);
+    }
   } catch {
-    // ignore storage quota errors
+    // ignore
   }
 }
 
 function readSavedAuthSession(): LocalAuthUser | null {
   try {
-    const raw = localStorage.getItem(LOCAL_SESSION_KEY);
+    const raw =
+      localStorage.getItem(LOCAL_SESSION_KEY) || readSessionCookie(AUTH_COOKIE_NAME);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<LocalAuthUser>;
     if (parsed && typeof parsed.uid === 'string' && typeof parsed.email === 'string') {
-      return {
+      const session: LocalAuthUser = {
         uid: parsed.uid,
         email: parsed.email,
         displayName: typeof parsed.displayName === 'string' ? parsed.displayName : 'مستخدم صوتي',
       };
+      safeStorageSet(LOCAL_SESSION_KEY, JSON.stringify(session), true);
+      return session;
     }
   } catch {
     // ignore
@@ -730,18 +839,50 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   
   // State loaded from localStorage or clean initial defaults
   const [users, setUsers] = useState<User[]>(() => {
-    const saved = localStorage.getItem('auravoice_users');
-    if (saved) {
-      try {
+    const byId = new Map<string, User>();
+    INITIAL_USERS.forEach((u) => {
+      const clean = stripLegacyMockCosmetics(u);
+      byId.set(clean.id, clean);
+    });
+    try {
+      const saved = localStorage.getItem('auravoice_users');
+      if (saved) {
         const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.some((u: User) => u.userCode === '2026091')) {
-          return parsed.map((u: User) => stripLegacyMockCosmetics(u));
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          parsed.forEach((raw: User) => {
+            if (raw && typeof raw.id === 'string') {
+              const clean = stripLegacyMockCosmetics(raw);
+              const existing = byId.get(clean.id);
+              if (existing && isBrokenOrFallbackAvatar(clean.avatar) && isCustomUploadedAvatar(existing.avatar)) {
+                byId.set(clean.id, { ...clean, avatar: existing.avatar });
+              } else {
+                byId.set(clean.id, clean);
+              }
+            }
+          });
         }
-      } catch (e) {
-        // ignore
       }
+      const snapRaw = localStorage.getItem(LOCAL_ACTIVE_USER_SNAPSHOT_KEY);
+      if (snapRaw) {
+        const snap = JSON.parse(snapRaw) as User;
+        if (snap && typeof snap.id === 'string' && snap.id !== 'guest_fallback') {
+          const cleanSnap = stripLegacyMockCosmetics(snap);
+          const existing = byId.get(cleanSnap.id);
+          if (existing) {
+            const avatar =
+              isBrokenOrFallbackAvatar(cleanSnap.avatar) && isCustomUploadedAvatar(existing.avatar)
+                ? existing.avatar
+                : cleanSnap.avatar;
+            byId.set(cleanSnap.id, { ...existing, ...cleanSnap, avatar });
+          } else {
+            byId.set(cleanSnap.id, cleanSnap);
+          }
+        }
+      }
+    } catch {
+      // ignore
     }
-    return INITIAL_USERS.map((u) => stripLegacyMockCosmetics(u));
+    return Array.from(byId.values());
   });
 
   const [currentUserId, setCurrentUserId] = useState<string>(() => {
@@ -761,12 +902,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   currentUserIdRef.current = currentUserId;
 
   useEffect(() => {
-    try {
-      if (currentUserId && currentUserId !== 'guest_fallback') {
-        localStorage.setItem(LOCAL_CURRENT_USER_KEY, currentUserId);
-      }
-    } catch {
-      // ignore
+    if (currentUserId && currentUserId !== 'guest_fallback') {
+      safeStorageSet(LOCAL_CURRENT_USER_KEY, currentUserId, true);
     }
   }, [currentUserId]);
 
@@ -1865,9 +2002,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       .replace(/^_|_$/g, '');
     const username = `${rawSlug || 'voice_user'}_${params.uid.slice(0, 5)}`;
     const userCode = String(Math.floor(1000000 + Math.random() * 8999999));
+    const rawAvatar = typeof params.avatar === 'string' ? params.avatar.trim() : '';
     const safeAvatar =
-      params.avatar && params.avatar.trim().length > 0 && params.avatar.trim().length <= 1024
-        ? params.avatar.trim()
+      rawAvatar &&
+      rawAvatar.length <= 200_000 &&
+      !(rawAvatar.startsWith('data:image/') && rawAvatar.length === 4096)
+        ? rawAvatar
         : buildVoiceAvatarSvg(params.gender, cleanName);
 
     return {
@@ -1929,36 +2069,41 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     : null;
   const t = translations[lang];
 
-  // Sync to localStorage
+  // Sync active user snapshot + collections safely to localStorage
   useEffect(() => {
-    localStorage.setItem('auravoice_users', JSON.stringify(users));
+    if (currentUser && currentUser.id && currentUser.id !== 'guest_fallback') {
+      safeStorageSet(LOCAL_ACTIVE_USER_SNAPSHOT_KEY, JSON.stringify(currentUser), true);
+    }
+  }, [currentUser]);
+  useEffect(() => {
+    safeStorageSet('auravoice_users', JSON.stringify(users));
   }, [users]);
   useEffect(() => {
-    localStorage.setItem('auravoice_rooms_8mic_v4', JSON.stringify(rooms));
+    safeStorageSet('auravoice_rooms_8mic_v4', JSON.stringify(rooms));
   }, [rooms]);
   useEffect(() => {
-    localStorage.setItem('auravoice_gifts', JSON.stringify(sanitizeRealGifts(gifts)));
+    safeStorageSet('auravoice_gifts', JSON.stringify(sanitizeRealGifts(gifts)));
   }, [gifts]);
   useEffect(() => {
-    localStorage.setItem('auravoice_agencies', JSON.stringify(agencies));
+    safeStorageSet('auravoice_agencies', JSON.stringify(agencies));
   }, [agencies]);
   useEffect(() => {
-    localStorage.setItem('auravoice_agents', JSON.stringify(agents));
+    safeStorageSet('auravoice_agents', JSON.stringify(agents));
   }, [agents]);
   useEffect(() => {
-    localStorage.setItem('auravoice_transactions', JSON.stringify(transactions));
+    safeStorageSet('auravoice_transactions', JSON.stringify(transactions));
   }, [transactions]);
   useEffect(() => {
-    localStorage.setItem('auravoice_lucky_config_v1', JSON.stringify(luckyConfig));
+    safeStorageSet('auravoice_lucky_config_v1', JSON.stringify(luckyConfig));
   }, [luckyConfig]);
   useEffect(() => {
-    localStorage.setItem('auravoice_rocket_levels_v1', JSON.stringify(rocketLevels));
+    safeStorageSet('auravoice_rocket_levels_v1', JSON.stringify(rocketLevels));
   }, [rocketLevels]);
   useEffect(() => {
-    localStorage.setItem('auravoice_bag_gifts_v1', JSON.stringify(bagGifts));
+    safeStorageSet('auravoice_bag_gifts_v1', JSON.stringify(bagGifts));
   }, [bagGifts]);
   useEffect(() => {
-    localStorage.setItem('auravoice_store_items_v1', JSON.stringify(storeItems));
+    safeStorageSet('auravoice_store_items_v1', JSON.stringify(storeItems));
   }, [storeItems]);
   useEffect(() => {
     try {
@@ -1968,11 +2113,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, [roomBackgrounds]);
   useEffect(() => {
-    try {
-      localStorage.setItem('auravoice_room_emotes_v1', JSON.stringify(roomEmotes));
-    } catch {
-      // ignore
-    }
+    safeStorageSet('auravoice_room_emotes_v1', JSON.stringify(roomEmotes), true);
   }, [roomEmotes]);
   useEffect(() => {
     try {
@@ -2025,7 +2166,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       adminSessionRef.current = savedAdmin;
       setGuestAccessBypass(false);
       if (!saved) {
-        setCurrentUserId((prevId) => (prevId && prevId !== 'guest_fallback' ? prevId : 'admin_email_owner'));
+        const adminUserId = 'admin_email_owner';
+        setUsers((prev) => {
+          if (prev.some((u) => u.id === adminUserId)) {
+            return prev.map((u) => (u.id === adminUserId ? { ...u, online: true } : u));
+          }
+          const created = {
+            ...buildAuthenticatedVoiceUser({
+              uid: adminUserId,
+              displayName: savedAdmin.displayName || 'مدير التطبيق',
+              country: 'مصر',
+              countryFlag: '🇪🇬',
+              age: 28,
+              gender: 'male',
+            }),
+            userCode: '1000001',
+            level: 50,
+            vipLevel: 10,
+            coins: 500000,
+            bio: 'الحساب الرسمي لمدير التطبيق 👑',
+          };
+          return [created, ...prev];
+        });
+        setCurrentUserId((prevId) => (prevId && prevId !== 'guest_fallback' ? prevId : adminUserId));
       }
     }
 
@@ -2040,12 +2203,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           displayName,
         };
         setAuthUser(sessionObj);
-        try {
-          localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionObj));
-          localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
-        } catch {
-          // ignore
-        }
+        persistSavedAuthSession(sessionObj);
         setUsers((prev) => {
           const existing = prev.find((u) => u.id === fbUser.uid);
           if (existing) {
@@ -2055,7 +2213,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     ...u,
                     online: true,
                     displayName: existing.displayName || displayName,
-                    avatar: existing.avatar || fbUser.photoURL || u.avatar,
+                    avatar:
+                      isCustomUploadedAvatar(existing.avatar)
+                        ? existing.avatar
+                        : existing.avatar || fbUser.photoURL || u.avatar,
                   }
                 : u
             );
@@ -2193,17 +2354,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (hasServer) {
       const deletedEmoteSet = new Set(serverCatalogRef.current.deletedEmoteIds);
-      const byId = new Map<string, RoomEmote>();
-      serverCatalogRef.current.roomEmotes.forEach((em) => {
-        if (!em?.id || deletedEmoteSet.has(em.id)) return;
-        const prev = byId.get(em.id);
-        if (!prev || (em.updatedAt || '') >= (prev.updatedAt || '')) {
-          byId.set(em.id, em);
-        }
+      setRoomEmotes((currentLocal) => {
+        const byId = new Map<string, RoomEmote>();
+        const pushEmote = (em: RoomEmote) => {
+          if (!em?.id || !em.url || deletedEmoteSet.has(em.id)) return;
+          const prev = byId.get(em.id);
+          if (!prev || (em.updatedAt || '') >= (prev.updatedAt || '')) {
+            byId.set(em.id, em);
+          }
+        };
+        currentLocal.forEach(pushEmote);
+        serverCatalogRef.current.roomEmotes.forEach(pushEmote);
+        return Array.from(byId.values()).sort((a, b) =>
+          (b.updatedAt || '').localeCompare(a.updatedAt || '')
+        );
       });
-      setRoomEmotes(
-        Array.from(byId.values()).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''))
-      );
     }
   }, []);
 
@@ -2325,7 +2490,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         });
         fbUsers.forEach((u) => {
           if (!deletedUserIdsRef.current.has(u.id)) {
-            byId.set(u.id, stripLegacyMockCosmetics(u));
+            const cleaned = stripLegacyMockCosmetics(u);
+            const existing = byId.get(u.id);
+            if (
+              existing &&
+              isCustomUploadedAvatar(existing.avatar) &&
+              isBrokenOrFallbackAvatar(cleaned.avatar)
+            ) {
+              byId.set(u.id, { ...cleaned, avatar: existing.avatar });
+            } else {
+              byId.set(u.id, cleaned);
+            }
           }
         });
         return Array.from(byId.values());
@@ -2747,12 +2922,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
       const delSet = deletedUserIdsRef.current;
       setUsers((prev) => prev.filter((u) => !delSet.has(u.id)));
-      if (delSet.has(currentUserId)) {
-        try {
-          localStorage.removeItem(LOCAL_SESSION_KEY);
-        } catch {
-          // ignore
-        }
+      if (delSet.has(currentUserIdRef.current)) {
+        persistSavedAuthSession(null);
         setAuthUser(null);
         setActiveRoomId(null);
         setGuestAccessBypass(false);
@@ -2826,7 +2997,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ...(typeof patch.userCode === 'string' && patch.userCode.trim()
                 ? { userCode: patch.userCode }
                 : {}),
-              ...(typeof patch.avatar === 'string' && patch.avatar.trim()
+              ...(typeof patch.avatar === 'string' &&
+              patch.avatar.trim() &&
+              !isBrokenOrFallbackAvatar(patch.avatar)
                 ? { avatar: patch.avatar }
                 : {}),
               ...(typeof patch.bio === 'string' ? { bio: patch.bio } : {}),
@@ -3379,12 +3552,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ),
             }))
         );
-        if (userId === currentUserId) {
-          try {
-            localStorage.removeItem(LOCAL_SESSION_KEY);
-          } catch {
-            // ignore
-          }
+        if (userId === currentUserIdRef.current) {
+          persistSavedAuthSession(null);
           setAuthUser(null);
           setActiveRoomId(null);
           setGuestAccessBypass(false);
@@ -3892,11 +4061,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         displayName: newUser.displayName,
       };
       setAuthUser(sessionUser);
-      try {
-        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
-      } catch {
-        // ignore
-      }
+      persistSavedAuthSession(sessionUser);
       setGuestAccessBypass(false);
       setCloudMessage('تم إنشاء حسابك في الدردشة الصوتية ومزامنته مع Firebase بنجاح.');
       return true;
@@ -4005,11 +4170,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         displayName: resolvedProfile.displayName,
       };
       setAuthUser(sessionUser);
-      try {
-        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(sessionUser));
-      } catch {
-        // ignore
-      }
+      persistSavedAuthSession(sessionUser);
       setGuestAccessBypass(false);
       setCloudMessage('مرحباً بعودتك! تم تسجيل الدخول ومزامنة حسابك مع Firebase.');
       return true;
@@ -4054,12 +4215,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         displayName: profile.displayName,
       };
       setAuthUser(googleSessionUser);
-      try {
-        localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(googleSessionUser));
-        localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
-      } catch {
-        // ignore
-      }
+      persistSavedAuthSession(googleSessionUser);
       setGuestAccessBypass(false);
       if (cleanEmail && ADMIN_EMAILS.has(cleanEmail)) {
         void exchangeFirebaseForServerAdminSession();
@@ -4114,12 +4270,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       displayName: adminUserProfile.displayName,
     };
     setAuthUser(adminAuthUser);
-    try {
-      localStorage.setItem(LOCAL_SESSION_KEY, JSON.stringify(adminAuthUser));
-      localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
-    } catch {
-      // ignore
-    }
+    persistSavedAuthSession(adminAuthUser);
     setGuestAccessBypass(false);
     setCurrentViewRaw('admin_dashboard');
     setCloudMessage(`مرحباً ${session.displayName}! تم فتح لوحة تحكم المدير بنجاح.`);
@@ -4424,12 +4575,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // ignore if not signed into firebase auth
     }
+    persistSavedAuthSession(null);
+    writeSavedAdminSession(null);
     try {
-      localStorage.removeItem(LOCAL_SESSION_KEY);
-      localStorage.removeItem(LOCAL_ADMIN_SESSION_KEY);
       localStorage.removeItem(LOCAL_GUEST_SESSION_KEY);
       localStorage.removeItem(LOCAL_CURRENT_USER_KEY);
       localStorage.removeItem(LOCAL_VIEW_KEY);
+      localStorage.removeItem(LOCAL_ACTIVE_USER_SNAPSHOT_KEY);
     } catch {
       // ignore
     }
@@ -7178,6 +7330,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
   };
 
+  const roomEmotesRef = React.useRef<RoomEmote[]>(roomEmotes);
+  roomEmotesRef.current = roomEmotes;
+
+  const adminSaveRoomEmotes = async (explicitList?: RoomEmote[]): Promise<boolean> => {
+    const listToSave = explicitList ?? roomEmotesRef.current;
+    safeStorageSet('auravoice_room_emotes_v1', JSON.stringify(listToSave), true);
+    serverCatalogRef.current = {
+      ...serverCatalogRef.current,
+      roomEmotes: listToSave,
+    };
+    const res = await sendAdminCatalogMutation('/api/admin/catalog/sync', 'POST', {
+      roomEmotes: listToSave,
+    });
+    if (res.ok && res.data) {
+      handleServerCatalogPayload(res.data as Parameters<typeof handleServerCatalogPayload>[0]);
+    }
+    return res.ok;
+  };
+
   const adminCreateRoomEmote = (emote: {
     nameAr: string;
     url: string;
@@ -7192,23 +7363,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: nowIso.slice(0, 10),
       updatedAt: nowIso,
     };
+    const nextList = [newEmote, ...roomEmotesRef.current.filter((e) => e.id !== newEmote.id)];
+    roomEmotesRef.current = nextList;
+    safeStorageSet('auravoice_room_emotes_v1', JSON.stringify(nextList), true);
     serverCatalogRef.current = {
       ...serverCatalogRef.current,
       deletedEmoteIds: serverCatalogRef.current.deletedEmoteIds.filter((id) => id !== newEmote.id),
       roomEmotes: [newEmote, ...serverCatalogRef.current.roomEmotes.filter((e) => e.id !== newEmote.id)],
     };
-    setRoomEmotes((prev) => [newEmote, ...prev.filter((e) => e.id !== newEmote.id)]);
+    setRoomEmotes(nextList);
     void sendAdminCatalogMutation('/api/admin/catalog/emotes', 'POST', newEmote);
     return newEmote;
   };
 
   const adminDeleteRoomEmote = (emoteId: string) => {
+    const nextList = roomEmotesRef.current.filter((e) => e.id !== emoteId);
+    roomEmotesRef.current = nextList;
+    safeStorageSet('auravoice_room_emotes_v1', JSON.stringify(nextList), true);
     serverCatalogRef.current = {
       ...serverCatalogRef.current,
       deletedEmoteIds: Array.from(new Set([emoteId, ...serverCatalogRef.current.deletedEmoteIds])),
       roomEmotes: serverCatalogRef.current.roomEmotes.filter((e) => e.id !== emoteId),
     };
-    setRoomEmotes((prev) => prev.filter((e) => e.id !== emoteId));
+    setRoomEmotes(nextList);
     void sendAdminCatalogMutation(`/api/admin/catalog/emotes/${encodeURIComponent(emoteId)}`, 'DELETE');
   };
 
@@ -8136,6 +8313,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         adminCreateRoomBackground,
         adminDeleteRoomBackground,
         adminCreateRoomEmote,
+        adminSaveRoomEmotes,
         adminDeleteRoomEmote,
         adminCreateGift,
         adminUpdateGift,

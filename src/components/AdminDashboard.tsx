@@ -45,6 +45,8 @@ import {
   ArrowDown,
   Eye,
   RotateCcw,
+  Smile,
+  Save,
 } from 'lucide-react';
 import {
   BannerActionTarget,
@@ -115,6 +117,7 @@ export const AdminDashboard: React.FC = () => {
     users,
     rooms,
     roomBackgrounds,
+    roomEmotes,
     gifts,
     vipTiers,
     heroBanners,
@@ -144,6 +147,9 @@ export const AdminDashboard: React.FC = () => {
     adminCloseRoom,
     adminCreateRoomBackground,
     adminDeleteRoomBackground,
+    adminCreateRoomEmote,
+    adminSaveRoomEmotes,
+    adminDeleteRoomEmote,
     adminToggleRoomModerator,
     adminCreateGift,
     adminUpdateGift,
@@ -189,6 +195,7 @@ export const AdminDashboard: React.FC = () => {
     | 'kpi'
     | 'users'
     | 'rooms'
+    | 'emotes'
     | 'gifts'
     | 'store'
     | 'vip'
@@ -369,6 +376,43 @@ export const AdminDashboard: React.FC = () => {
   const [newBgName, setNewBgName] = useState('');
   const [newBgUrl, setNewBgUrl] = useState('');
   const [roomModTargetUserByRoom, setRoomModTargetUserByRoom] = useState<Record<string, string>>({});
+
+  // Room Emotes Uploader & Management
+  const [newEmoteName, setNewEmoteName] = useState('');
+  const [newEmoteUrl, setNewEmoteUrl] = useState('');
+  const [newEmoteCategory, setNewEmoteCategory] = useState('متحرك');
+  const [uploadingEmoteFile, setUploadingEmoteFile] = useState(false);
+  const [isSavingEmotes, setIsSavingEmotes] = useState(false);
+  const [emoteUploadFeedback, setEmoteUploadFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
+  const handleEmoteFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingEmoteFile(true);
+    setEmoteUploadFeedback(null);
+    try {
+      const result = await processGiftImageFile(file, { maxDim: 256 });
+      if (result.ok && result.dataUrl) {
+        setNewEmoteUrl(result.dataUrl);
+        if (!newEmoteName.trim()) {
+          const cleanName = file.name.replace(/\.[^.]+$/, '').slice(0, 30).trim();
+          if (cleanName) setNewEmoteName(cleanName);
+        }
+        setEmoteUploadFeedback({
+          ok: true,
+          text: `تم تجهيز ملف الإيموشن (${result.formatLabel || 'IMG'}) — اضغط زر "حفظ" بالأسفل لتثبيته وعدم ضياعه.`,
+        });
+      } else {
+        setEmoteUploadFeedback({
+          ok: false,
+          text: result.error || 'تعذر قراءة ملف الإيموشن.',
+        });
+      }
+    } finally {
+      setUploadingEmoteFile(false);
+    }
+  };
 
   // Full Admin Grant Search & Account Picker
   const [adminGrantSearch, setAdminGrantSearch] = useState('');
@@ -941,6 +985,7 @@ export const AdminDashboard: React.FC = () => {
     { id: 'games', label: 'ألعاب الرهان', icon: <Gamepad2 className="w-4 h-4" /> },
     { id: 'users', label: 'المستخدمون', icon: <Users className="w-4 h-4" /> },
     { id: 'rooms', label: 'الغرف والخلفيات', icon: <Radio className="w-4 h-4" /> },
+    { id: 'emotes', label: 'إيموشنات الغرف', icon: <Smile className="w-4 h-4" /> },
     { id: 'agents', label: 'وكلاء الشحن', icon: <CreditCard className="w-4 h-4" /> },
     { id: 'agencies', label: 'الوكالات', icon: <Briefcase className="w-4 h-4" /> },
     { id: 'staff', label: 'الصلاحيات', icon: <Shield className="w-4 h-4" /> },
@@ -3167,6 +3212,224 @@ export const AdminDashboard: React.FC = () => {
         </div>
       )}
 
+      {/* TAB 4B: ANIMATED & CUSTOM ROOM EMOTES MANAGEMENT */}
+      {activeTab === 'emotes' && (
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!newEmoteUrl.trim() || isSavingEmotes) return;
+              setIsSavingEmotes(true);
+              try {
+                const created = adminCreateRoomEmote({
+                  nameAr: newEmoteName.trim() || `إيموشن #${roomEmotes.length + 1}`,
+                  url: newEmoteUrl.trim(),
+                  category: newEmoteCategory,
+                });
+                const updatedList = [created, ...roomEmotes.filter((em) => em.id !== created.id)];
+                await adminSaveRoomEmotes(updatedList);
+                setNewEmoteName('');
+                setNewEmoteUrl('');
+                setEmoteUploadFeedback({
+                  ok: true,
+                  text: `تم حفظ الإيموشن (${created.nameAr}) وتثبيته بنجاح.`,
+                });
+                showAdminNotice(`تم حفظ الإيموشن (${created.nameAr}) ويظهر الآن داخل جميع الغرف الصوتية!`);
+              } finally {
+                setIsSavingEmotes(false);
+              }
+            }}
+            className="lg:col-span-5 bg-[#101524] border border-amber-400/25 rounded-3xl p-4 sm:p-5 space-y-3.5 shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="font-black text-sm sm:text-base text-amber-300 flex items-center gap-2">
+                <Smile className="w-4 h-4" />
+                <span>إضافة وحفظ إيموشن للغرف</span>
+              </h3>
+              <span className="text-[11px] text-emerald-300 font-bold">SVGA · GIF · APNG · PNG</span>
+            </div>
+
+            <div className="space-y-3 text-xs">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-slate-300 mb-1 font-semibold">اسم الإيموشن:</label>
+                  <input
+                    type="text"
+                    required
+                    value={newEmoteName}
+                    onChange={(e) => setNewEmoteName(e.target.value)}
+                    placeholder="مثال: ضحكة / قلب / تصفيق"
+                    className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+                <div>
+                  <label className="block text-slate-300 mb-1 font-semibold">الفئة:</label>
+                  <select
+                    value={newEmoteCategory}
+                    onChange={(e) => setNewEmoteCategory(e.target.value)}
+                    className="w-full min-h-[40px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white focus:outline-none focus:border-amber-400"
+                  >
+                    <option value="متحرك">متحرك</option>
+                    <option value="تعابير">تعابير</option>
+                    <option value="تفاعل">تفاعل</option>
+                    <option value="مشاعر">مشاعر</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="flex items-center justify-between text-slate-300 mb-1 font-semibold">
+                  <span className="flex items-center gap-1.5">
+                    <Link2 className="w-3.5 h-3.5 text-sky-400" />
+                    <span>رابط الإيموشن أو ارفع ملف من جهازك:</span>
+                  </span>
+                  <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-400/40 text-sky-200 cursor-pointer text-[11px] font-bold">
+                    <Upload className="w-3 h-3" />
+                    <span>{uploadingEmoteFile ? 'جاري الرفع...' : 'رفع ملف'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,.svga,.apng,.gif,.webp,.png"
+                      className="hidden"
+                      onChange={handleEmoteFileSelect}
+                    />
+                  </label>
+                </label>
+                <input
+                  type="text"
+                  required
+                  dir="ltr"
+                  value={newEmoteUrl}
+                  onChange={(e) => setNewEmoteUrl(e.target.value)}
+                  placeholder="https://example.com/emote.svga أو gif/png"
+                  className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-sky-300 font-mono text-left focus:outline-none focus:border-sky-400"
+                />
+              </div>
+
+              {emoteUploadFeedback && (
+                <div
+                  className={`px-3 py-2 rounded-xl text-[11px] font-bold border ${
+                    emoteUploadFeedback.ok
+                      ? 'bg-emerald-500/15 border-emerald-400/35 text-emerald-200'
+                      : 'bg-rose-500/15 border-rose-400/35 text-rose-200'
+                  }`}
+                >
+                  {emoteUploadFeedback.text}
+                </div>
+              )}
+
+              {newEmoteUrl.trim() && (
+                <div className="p-3 rounded-2xl border border-white/12 bg-slate-950 flex items-center gap-3">
+                  <div className="w-16 h-16 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
+                    <SmartMediaView
+                      mode="thumbnail"
+                      url={newEmoteUrl.trim()}
+                      alt={newEmoteName || 'معاينة'}
+                      className="w-14 h-14 object-contain"
+                      fallback={<span className="text-2xl">✨</span>}
+                    />
+                  </div>
+                  <div className="min-w-0 text-right flex-1">
+                    <div className="text-xs font-bold text-white truncate">
+                      {newEmoteName.trim() || 'معاينة الإيموشن'}
+                    </div>
+                    <div className="text-[10px] text-emerald-300 font-semibold mt-0.5">
+                      اضغط "حفظ" لتثبيته في جميع الغرف
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              <button
+                type="submit"
+                disabled={isSavingEmotes || !newEmoteUrl.trim()}
+                className="w-full min-h-[44px] py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-60 text-slate-950 font-black text-xs shadow-md transition-colors flex items-center justify-center gap-1.5"
+              >
+                <Save className="w-4 h-4" />
+                <span>{isSavingEmotes ? 'جاري الحفظ...' : 'حفظ الإيموشن'}</span>
+              </button>
+            </div>
+          </form>
+
+          <div className="lg:col-span-7 bg-[#101524] border border-white/10 rounded-3xl p-4 sm:p-5 shadow-xl space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-bold text-sm text-white">
+                  إيموشنات الغرف المحفوظة ({roomEmotes.length})
+                </h3>
+                <span className="text-[11px] text-slate-400">
+                  تظهر مباشرة في قائمة الإيموشنات داخل كل غرفة
+                </span>
+              </div>
+              <button
+                type="button"
+                disabled={isSavingEmotes}
+                onClick={async () => {
+                  setIsSavingEmotes(true);
+                  try {
+                    const ok = await adminSaveRoomEmotes();
+                    showAdminNotice(
+                      ok
+                        ? `تم حفظ جميع الإيموشنات (${roomEmotes.length}) ومزامنتها في الخادم بنجاح!`
+                        : `تم حفظ جميع الإيموشنات (${roomEmotes.length}) محلياً بنجاح!`
+                    );
+                  } finally {
+                    setIsSavingEmotes(false);
+                  }
+                }}
+                className="min-h-[38px] px-4 py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:opacity-60 text-slate-950 font-black text-xs flex items-center gap-1.5 shadow transition-colors"
+              >
+                <Save className="w-3.5 h-3.5" />
+                <span>{isSavingEmotes ? 'جاري الحفظ...' : 'حفظ'}</span>
+              </button>
+            </div>
+
+            {roomEmotes.length === 0 ? (
+              <div className="py-12 rounded-2xl bg-slate-950/70 border border-white/8 text-center space-y-2">
+                <div className="text-3xl opacity-80">🎭</div>
+                <p className="text-xs text-slate-400">
+                  لم تتم إضافة إيموشنات مخصصة بعد — أضف رابط أو ملف إيموشن متحرك ليظهر فوراً في الغرف.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3 max-h-[380px] overflow-y-auto pr-0.5">
+                {roomEmotes.map((em) => (
+                  <div
+                    key={em.id}
+                    className="relative rounded-2xl border border-white/12 bg-slate-950 p-3 flex flex-col items-center gap-2 text-center"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => {
+                        adminDeleteRoomEmote(em.id);
+                        showAdminNotice(`تم حذف الإيموشن (${em.nameAr}).`);
+                      }}
+                      className="absolute top-2 left-2 w-7 h-7 rounded-xl bg-rose-600/85 hover:bg-rose-500 text-white flex items-center justify-center shadow transition-colors"
+                      title="حذف الإيموشن"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+
+                    <div className="w-14 h-14 rounded-xl bg-white/5 border border-white/8 flex items-center justify-center overflow-hidden mt-1">
+                      <SmartMediaView
+                        mode="thumbnail"
+                        url={em.url}
+                        alt={em.nameAr}
+                        className="w-12 h-12 object-contain"
+                        fallback={<span className="text-2xl">✨</span>}
+                      />
+                    </div>
+                    <div className="w-full">
+                      <div className="text-xs font-bold text-white truncate">{em.nameAr}</div>
+                      <div className="text-[10px] text-amber-300/80">{em.category || 'متحرك'}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* TAB 5: RECHARGE AGENTS MANAGEMENT (ID-Based Assignment) */}
       {activeTab === 'agents' && (
         <div className="space-y-5">
@@ -3354,6 +3617,7 @@ export const AdminDashboard: React.FC = () => {
                     { id: 'world_cup_arena' as const, label: '🏆 كأس العالم', rate: 35, activeCls: 'bg-teal-500/20 border-teal-400 text-teal-200' },
                     { id: 'lucky_fruit_wheel_77' as const, label: '👑 عجلة الحظ 77 HD', rate: 35, activeCls: 'bg-violet-500/20 border-violet-400 text-violet-200' },
                     { id: 'royal_roulette' as const, label: '🎡 الروليت الملكي', rate: 35, activeCls: 'bg-amber-500/20 border-amber-400 text-amber-200' },
+                    { id: 'dynasty_clash' as const, label: '⚔️ صراع الممالك', rate: 35, activeCls: 'bg-rose-500/20 border-rose-400 text-rose-200' },
                   ].map((eng) => (
                     <button
                       key={eng.id}
@@ -3394,6 +3658,8 @@ export const AdminDashboard: React.FC = () => {
                       ? 'مثال: عجلة الحظ 77 الملكية'
                       : newGameEngine === 'royal_roulette'
                       ? 'مثال: الروليت الملكي'
+                      : newGameEngine === 'dynasty_clash'
+                      ? 'مثال: صراع الممالك'
                       : 'مثال: عجلة الفواكه 77 الملكية'
                   }
                   className="w-full min-h-[42px] bg-slate-950 border border-white/12 rounded-xl px-3 text-white focus:outline-none focus:border-purple-400"
@@ -3551,6 +3817,12 @@ export const AdminDashboard: React.FC = () => {
                             className="w-full h-full object-contain"
                           />
                         </div>
+                      ) : game.engine === 'dynasty_clash' ? (
+                        <img
+                          src="/assets/games/dynasty-clash/commander_cao_cao_1797602665313.jpg"
+                          alt={game.nameAr}
+                          className="w-full h-full object-cover object-top"
+                        />
                       ) : (
                         <span className="text-2xl">
                           {game.engine === 'fish_hunter' ? '🐠' : '🎰'}
@@ -3572,6 +3844,8 @@ export const AdminDashboard: React.FC = () => {
                           ? 'عجلة الحظ 77 الملكية'
                           : game.engine === 'royal_roulette'
                           ? 'الروليت الملكي'
+                          : game.engine === 'dynasty_clash'
+                          ? 'صراع الممالك'
                           : 'عجلة الفواكه 77'}{' '}
                         · نسبة الربح: {game.winRatePercent}%
                       </div>
@@ -3671,7 +3945,8 @@ export const AdminDashboard: React.FC = () => {
                 {(game.engine === 'fruit_jackpot_arcade' ||
                   game.engine === 'world_cup_arena' ||
                   game.engine === 'lucky_fruit_wheel_77' ||
-                  game.engine === 'royal_roulette') && (
+                  game.engine === 'royal_roulette' ||
+                  game.engine === 'dynasty_clash') && (
                   <BettingGameAdminControls
                     game={game}
                     onUpdate={(updates) => adminUpdateBettingGame(game.id, updates)}

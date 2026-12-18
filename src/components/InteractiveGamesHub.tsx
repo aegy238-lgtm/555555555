@@ -1,14 +1,37 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useApp } from '../context/AppContext';
 import { sound } from '../utils/audio';
 import { BettingGameConfig } from '../types';
 import { Trophy, Coins, X } from 'lucide-react';
-import { FishHunterGame } from './FishHunterGame';
-import { GoldenFoodWheelGame } from './foodWheel/GoldenFoodWheelGame';
-import { FruitJackpotGame } from './games/fruitJackpot/FruitJackpotGame';
-import { WorldCupGame } from './games/worldCup/WorldCupGame';
-import { Lucky77HDGame } from './games/lucky77/Lucky77HDGame';
-import { RoyalRouletteGame } from './games/royalRoulette/RoyalRouletteGame';
+
+const FishHunterGame = lazy(() =>
+  import('./FishHunterGame').then((m) => ({ default: m.FishHunterGame }))
+);
+const GoldenFoodWheelGame = lazy(() =>
+  import('./foodWheel/GoldenFoodWheelGame').then((m) => ({ default: m.GoldenFoodWheelGame }))
+);
+const FruitJackpotGame = lazy(() =>
+  import('./games/fruitJackpot/FruitJackpotGame').then((m) => ({ default: m.FruitJackpotGame }))
+);
+const WorldCupGame = lazy(() =>
+  import('./games/worldCup/WorldCupGame').then((m) => ({ default: m.WorldCupGame }))
+);
+const Lucky77HDGame = lazy(() =>
+  import('./games/lucky77/Lucky77HDGame').then((m) => ({ default: m.Lucky77HDGame }))
+);
+const RoyalRouletteGame = lazy(() =>
+  import('./games/royalRoulette/RoyalRouletteGame').then((m) => ({ default: m.RoyalRouletteGame }))
+);
+const DynastyClashGame = lazy(() =>
+  import('./games/dynastyClash/DynastyClashGame').then((m) => ({ default: m.DynastyClashGame }))
+);
+
+const GameChunkFallback: React.FC = () => (
+  <div className="w-full min-h-[380px] flex flex-col items-center justify-center gap-3 rounded-2xl bg-[#0d1222] text-amber-300">
+    <div className="w-8 h-8 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
+    <span className="text-xs font-bold">جاري تحميل اللعبة...</span>
+  </div>
+);
 
 type SymbolType = 'watermelon' | 'plum' | '77';
 
@@ -349,6 +372,25 @@ export const InteractiveGamesHub: React.FC<{
   soundEnabledRef.current = soundEnabled;
   const onWinAnnouncementRef = useRef(onWinAnnouncement);
   onWinAnnouncementRef.current = onWinAnnouncement;
+  const onOpenWalletRef = useRef(onOpenWallet);
+  onOpenWalletRef.current = onOpenWallet;
+  const handleStableOpenWallet = useCallback(() => {
+    if (onOpenWalletRef.current) onOpenWalletRef.current();
+    else setActiveModal('wallet');
+  }, [setActiveModal]);
+  const handleStableWinAnnouncement = useCallback(
+    (gameName: string, icon: string, amountWon: number, mult: number) => {
+      onWinAnnouncementRef.current?.(gameName, icon, amountWon, mult);
+    },
+    []
+  );
+  const handleDynastyWinAnnouncement = useCallback(
+    (amountWon: number, gameName: string) => {
+      const mult = activeGameRef.current?.dynastyConfig?.multiplier || 2.9;
+      onWinAnnouncementRef.current?.(gameName, '👑', amountWon, mult);
+    },
+    []
+  );
   const applyResultRef = useRef(applyGameRoundResult);
   applyResultRef.current = applyGameRoundResult;
   const phaseRef = useRef(phase);
@@ -727,6 +769,8 @@ export const InteractiveGamesHub: React.FC<{
           ? 'bg-gradient-to-br from-[#ec4899] via-[#9333ea] to-[#3b0764]'
           : g.engine === 'royal_roulette'
           ? 'bg-gradient-to-br from-[#22c55e] via-[#15803d] to-[#052e16]'
+          : g.engine === 'dynasty_clash'
+          ? 'bg-gradient-to-br from-[#dc2626] via-[#991b1b] to-[#450a0a]'
           : 'bg-gradient-to-br from-[#f59e0b] via-[#b45309] to-[#451a03]';
 
       return (
@@ -802,6 +846,14 @@ export const InteractiveGamesHub: React.FC<{
                 src="/assets/games/royal-roulette/wheel_outer.png"
                 alt={g.nameAr}
                 className="w-[86%] h-[86%] object-contain drop-shadow-[0_4px_10px_rgba(0,0,0,0.65)]"
+              />
+            </div>
+          ) : g.engine === 'dynasty_clash' ? (
+            <div className="w-full h-full relative">
+              <img
+                src="/assets/games/dynasty-clash/commander_cao_cao_1797602665313.jpg"
+                alt={g.nameAr}
+                className="w-full h-full object-cover object-top"
               />
             </div>
           ) : (
@@ -1069,42 +1121,46 @@ export const InteractiveGamesHub: React.FC<{
 
   if (activeGame?.engine === 'fish_hunter') {
     return (
-      <FishHunterGame
-        gameConfig={activeGame}
-        onOpenWallet={onOpenWallet}
-        onWinAnnouncement={onWinAnnouncement}
-        onExit={() => {
-          if (enabledGames.length > 1) {
-            setSelectedGameId(null);
-          } else if (onExitGame) {
-            onExitGame();
-          } else {
-            setActiveModal('none');
-            if (!compact) setActiveTab('room');
-          }
-        }}
-      />
+      <Suspense fallback={<GameChunkFallback />}>
+        <FishHunterGame
+          gameConfig={activeGame}
+          onOpenWallet={onOpenWallet}
+          onWinAnnouncement={onWinAnnouncement}
+          onExit={() => {
+            if (enabledGames.length > 1) {
+              setSelectedGameId(null);
+            } else if (onExitGame) {
+              onExitGame();
+            } else {
+              setActiveModal('none');
+              if (!compact) setActiveTab('room');
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
   if (activeGame?.engine === 'golden_food_wheel') {
     return (
-      <GoldenFoodWheelGame
-        gameConfig={activeGame}
-        compact={compact}
-        onOpenWallet={onOpenWallet}
-        onWinAnnouncement={onWinAnnouncement}
-        onExit={() => {
-          if (enabledGames.length > 1) {
-            setSelectedGameId(null);
-          } else if (onExitGame) {
-            onExitGame();
-          } else {
-            setActiveModal('none');
-            if (!compact) setActiveTab('room');
-          }
-        }}
-      />
+      <Suspense fallback={<GameChunkFallback />}>
+        <GoldenFoodWheelGame
+          gameConfig={activeGame}
+          compact={compact}
+          onOpenWallet={onOpenWallet}
+          onWinAnnouncement={onWinAnnouncement}
+          onExit={() => {
+            if (enabledGames.length > 1) {
+              setSelectedGameId(null);
+            } else if (onExitGame) {
+              onExitGame();
+            } else {
+              setActiveModal('none');
+              if (!compact) setActiveTab('room');
+            }
+          }}
+        />
+      </Suspense>
     );
   }
 
@@ -1121,45 +1177,66 @@ export const InteractiveGamesHub: React.FC<{
 
   if (activeGame?.engine === 'fruit_jackpot_arcade') {
     return (
-      <FruitJackpotGame
-        gameConfig={activeGame}
-        onOpenWallet={onOpenWallet}
-        onWinAnnouncement={onWinAnnouncement}
-        onExit={handleExitActiveGame}
-      />
+      <Suspense fallback={<GameChunkFallback />}>
+        <FruitJackpotGame
+          gameConfig={activeGame}
+          onOpenWallet={onOpenWallet}
+          onWinAnnouncement={onWinAnnouncement}
+          onExit={handleExitActiveGame}
+        />
+      </Suspense>
     );
   }
 
   if (activeGame?.engine === 'world_cup_arena') {
     return (
-      <WorldCupGame
-        gameConfig={activeGame}
-        onOpenWallet={onOpenWallet}
-        onWinAnnouncement={onWinAnnouncement}
-        onExit={handleExitActiveGame}
-      />
+      <Suspense fallback={<GameChunkFallback />}>
+        <WorldCupGame
+          gameConfig={activeGame}
+          onOpenWallet={onOpenWallet}
+          onWinAnnouncement={onWinAnnouncement}
+          onExit={handleExitActiveGame}
+        />
+      </Suspense>
     );
   }
 
   if (activeGame?.engine === 'lucky_fruit_wheel_77') {
     return (
-      <Lucky77HDGame
-        gameConfig={activeGame}
-        onOpenWallet={onOpenWallet}
-        onWinAnnouncement={onWinAnnouncement}
-        onExit={handleExitActiveGame}
-      />
+      <Suspense fallback={<GameChunkFallback />}>
+        <Lucky77HDGame
+          gameConfig={activeGame}
+          onOpenWallet={onOpenWallet}
+          onWinAnnouncement={onWinAnnouncement}
+          onExit={handleExitActiveGame}
+        />
+      </Suspense>
     );
   }
 
   if (activeGame?.engine === 'royal_roulette') {
     return (
-      <RoyalRouletteGame
-        gameConfig={activeGame}
-        onOpenWallet={onOpenWallet}
-        onWinAnnouncement={onWinAnnouncement}
-        onExit={handleExitActiveGame}
-      />
+      <Suspense fallback={<GameChunkFallback />}>
+        <RoyalRouletteGame
+          gameConfig={activeGame}
+          onOpenWallet={onOpenWallet}
+          onWinAnnouncement={onWinAnnouncement}
+          onExit={handleExitActiveGame}
+        />
+      </Suspense>
+    );
+  }
+
+  if (activeGame?.engine === 'dynasty_clash') {
+    return (
+      <Suspense fallback={<GameChunkFallback />}>
+        <DynastyClashGame
+          gameConfig={activeGame}
+          onOpenWallet={handleStableOpenWallet}
+          onWinAnnouncement={handleDynastyWinAnnouncement}
+          onExit={handleExitActiveGame}
+        />
+      </Suspense>
     );
   }
 

@@ -630,5 +630,275 @@ export const BettingGameAdminControls: React.FC<BettingGameAdminControlsProps> =
     );
   }
 
+  // =========================================================================
+  // 5. Dynasty Clash Control Panel (صراع الممالك)
+  // =========================================================================
+  if (game.engine === 'dynasty_clash') {
+    const dc = game.dynastyConfig || {};
+    const cfg = {
+      roundDurationSec: dc.roundDurationSec ?? 20,
+      maxBetSlots: (dc.maxBetSlots === 1 ? 1 : 2) as 1 | 2,
+      multiplier: dc.multiplier ?? 2.9,
+      minBet: dc.minBet ?? 100,
+      maxBet: dc.maxBet ?? 500000,
+      distributionMode: (dc.distributionMode === 'split_three' ? 'split_three' : 'direct_global') as
+        | 'direct_global'
+        | 'split_three',
+      commanderRates: {
+        cao_cao: dc.commanderRates?.cao_cao ?? 12,
+        liu_bei: dc.commanderRates?.liu_bei ?? 12,
+        sun_quan: dc.commanderRates?.sun_quan ?? 11,
+      },
+    };
+
+    const patch = (next: Partial<typeof cfg>) => {
+      onUpdate({
+        dynastyConfig: {
+          ...cfg,
+          ...next,
+          commanderRates: {
+            ...cfg.commanderRates,
+            ...(next.commanderRates || {}),
+          },
+        },
+      });
+    };
+
+    const commandersMeta = [
+      {
+        id: 'cao_cao' as const,
+        name: 'تساو تساو (مملكة وي)',
+        img: '/assets/games/dynasty-clash/commander_cao_cao_1797602665313.jpg',
+        accent: 'text-sky-300 accent-sky-400',
+      },
+      {
+        id: 'liu_bei' as const,
+        name: 'ليو باي (مملكة شو)',
+        img: '/assets/games/dynasty-clash/commander_liu_bei_1797602667323.jpg',
+        accent: 'text-emerald-300 accent-emerald-400',
+      },
+      {
+        id: 'sun_quan' as const,
+        name: 'سون تشوان (مملكة وو)',
+        img: '/assets/games/dynasty-clash/commander_sun_quan_1797602668606.jpg',
+        accent: 'text-rose-300 accent-rose-400',
+      },
+    ];
+
+    return (
+      <div className="rounded-2xl bg-gradient-to-b from-rose-950/45 to-slate-950/90 border border-rose-400/25 overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-right hover:bg-rose-500/10 transition-colors cursor-pointer"
+        >
+          <div className="flex items-center gap-2">
+            <div className="w-7 h-7 rounded-xl bg-rose-500/20 border border-rose-400/35 flex items-center justify-center">
+              <Sliders className="w-3.5 h-3.5 text-rose-300" />
+            </div>
+            <div>
+              <div className="text-xs font-black text-rose-300">لوحة تحكم صراع الممالك</div>
+              <div className="text-[10px] text-slate-400">
+                مدة الجولة، المضاعف، حدود الرهان، وتوزيع نسبة الفوز لكل قائد
+              </div>
+            </div>
+          </div>
+          <span className="text-[11px] font-bold text-rose-300 px-2.5 py-1 rounded-lg bg-rose-500/15 border border-rose-400/30">
+            {expanded ? 'إغلاق ▲' : 'تخصيص ▼'}
+          </span>
+        </button>
+
+        {expanded && (
+          <div className="p-3.5 pt-2 border-t border-rose-400/15 space-y-3 text-xs">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-300">مدة الجولة</span>
+                  <span className="font-mono font-black text-rose-300 tabular-nums">
+                    {cfg.roundDurationSec} ث
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  min={10}
+                  max={45}
+                  step={1}
+                  value={cfg.roundDurationSec}
+                  onChange={(e) => patch({ roundDurationSec: Number(e.target.value) })}
+                  className="w-full accent-rose-400 cursor-pointer"
+                />
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 space-y-1">
+                <label className="block text-[10px] font-bold text-amber-300">مضاعف الفوز</label>
+                <div className="flex items-center gap-1">
+                  <span className="text-xs text-amber-400 font-bold">×</span>
+                  <input
+                    type="number"
+                    min={1.5}
+                    max={20}
+                    step={0.1}
+                    value={cfg.multiplier}
+                    onChange={(e) =>
+                      patch({
+                        multiplier: Math.max(1.5, Math.min(20, Number(e.target.value) || 2.9)),
+                      })
+                    }
+                    className="w-full h-8 bg-slate-900 border border-white/12 rounded-lg px-2 text-amber-300 font-mono font-bold tabular-nums focus:outline-none focus:border-amber-400"
+                  />
+                </div>
+              </div>
+
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 space-y-1">
+                <label className="block text-[10px] font-bold text-sky-300">الحد الأقصى للرهانات</label>
+                <div className="grid grid-cols-2 gap-1.5">
+                  {([1, 2] as const).map((slots) => (
+                    <button
+                      key={slots}
+                      type="button"
+                      onClick={() => patch({ maxBetSlots: slots })}
+                      className={`h-8 rounded-lg font-bold text-xs border transition-colors ${
+                        cfg.maxBetSlots === slots
+                          ? 'bg-sky-500/25 border-sky-400 text-sky-200'
+                          : 'bg-slate-900 border-white/10 text-slate-400'
+                      }`}
+                    >
+                      {slots === 1 ? 'قائد واحد' : 'قائدان'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 space-y-1">
+                <label className="block text-[10px] font-bold text-slate-300">الحد الأدنى للرهان</label>
+                <input
+                  type="number"
+                  min={10}
+                  max={1000000}
+                  value={cfg.minBet}
+                  onChange={(e) =>
+                    patch({ minBet: Math.max(10, Math.min(1000000, Number(e.target.value) || 100)) })
+                  }
+                  className="w-full h-8 bg-slate-900 border border-white/12 rounded-lg px-2 text-white font-mono font-bold tabular-nums focus:outline-none focus:border-rose-400"
+                />
+              </div>
+              <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 space-y-1">
+                <label className="block text-[10px] font-bold text-slate-300">الحد الأقصى للرهان</label>
+                <input
+                  type="number"
+                  min={100}
+                  max={50000000}
+                  value={cfg.maxBet}
+                  onChange={(e) =>
+                    patch({ maxBet: Math.max(100, Math.min(50000000, Number(e.target.value) || 500000)) })
+                  }
+                  className="w-full h-8 bg-slate-900 border border-white/12 rounded-lg px-2 text-white font-mono font-bold tabular-nums focus:outline-none focus:border-rose-400"
+                />
+              </div>
+            </div>
+
+            <div className="p-2.5 rounded-xl bg-slate-950/80 border border-white/10 space-y-2">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-bold text-slate-200">أسلوب حساب نسبة الربح:</span>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => patch({ distributionMode: 'direct_global' })}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                      cfg.distributionMode === 'direct_global'
+                        ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+                        : 'bg-slate-900 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    النسبة العامة مباشرة
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => patch({ distributionMode: 'split_three' })}
+                    className={`px-2.5 py-1 rounded-lg text-[10px] font-bold border ${
+                      cfg.distributionMode === 'split_three'
+                        ? 'bg-amber-500/25 border-amber-400 text-amber-200'
+                        : 'bg-slate-900 border-white/10 text-slate-400'
+                    }`}
+                  >
+                    نسب مخصصة لكل قائد
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                {commandersMeta.map((cmd) => (
+                  <div key={cmd.id} className="p-2 rounded-xl bg-slate-900/90 border border-white/8 space-y-1">
+                    <div className="flex items-center gap-1.5">
+                      <img
+                        src={cmd.img}
+                        alt={cmd.name}
+                        className="w-6 h-6 rounded-full object-cover object-top border border-amber-400/50"
+                      />
+                      <span className="text-[10px] font-bold text-slate-200 truncate">{cmd.name}</span>
+                    </div>
+                    <div className="flex items-center justify-between text-[10px]">
+                      <span className="text-slate-400">احتمال الفوز:</span>
+                      <span className={`font-mono font-bold tabular-nums ${cmd.accent.split(' ')[0]}`}>
+                        {cfg.commanderRates[cmd.id]}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={cfg.commanderRates[cmd.id]}
+                      onChange={(e) =>
+                        patch({
+                          distributionMode: 'split_three',
+                          commanderRates: {
+                            ...cfg.commanderRates,
+                            [cmd.id]: Number(e.target.value),
+                          },
+                        })
+                      }
+                      className={`w-full cursor-pointer ${cmd.accent.split(' ')[1]}`}
+                    />
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="flex items-center justify-between gap-2 pt-1">
+              <span className="text-[10px] text-rose-200/80">
+                تُحفظ الإعدادات تلقائياً في Firebase وتنطبق مباشرة على جميع اللاعبين.
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdate({
+                    winRatePercent: 35,
+                    dynastyConfig: {
+                      roundDurationSec: 20,
+                      maxBetSlots: 2,
+                      multiplier: 2.9,
+                      minBet: 100,
+                      maxBet: 500000,
+                      distributionMode: 'direct_global',
+                      commanderRates: { cao_cao: 12, liu_bei: 12, sun_quan: 11 },
+                    },
+                  });
+                  onNotice?.('تمت استعادة الإعدادات الافتراضية للعبة صراع الممالك.');
+                }}
+                className="px-3 py-1.5 rounded-xl bg-white/8 hover:bg-white/15 border border-white/15 text-slate-200 text-[11px] font-bold flex items-center gap-1.5 shrink-0 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>استعادة الافتراضي</span>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return null;
 };

@@ -22,6 +22,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
   const deletedBackgroundIds = Array.isArray(serverCatalogSnapshot.deletedBackgroundIds)
     ? serverCatalogSnapshot.deletedBackgroundIds.map(String)
     : [];
+  const snapRecord = serverCatalogSnapshot as Record<string, unknown>;
+  const deletedEmoteIds = Array.isArray(snapRecord.deletedEmoteIds)
+    ? snapRecord.deletedEmoteIds.map(String)
+    : [];
+  const roomEmotes = Array.isArray(snapRecord.roomEmotes) ? snapRecord.roomEmotes : [];
 
   res.statusCode = 200;
   res.end(
@@ -30,9 +35,11 @@ export default async function handler(req: IncomingMessage, res: ServerResponse)
       gifts: serverCatalogSnapshot.gifts || [],
       storeItems: serverCatalogSnapshot.storeItems || [],
       roomBackgrounds: serverCatalogSnapshot.roomBackgrounds || [],
+      roomEmotes,
       deletedGiftIds,
       deletedStoreIds,
       deletedBackgroundIds,
+      deletedEmoteIds,
       updatedAt: serverCatalogSnapshot.updatedAt || Date.now(),
     })
   );

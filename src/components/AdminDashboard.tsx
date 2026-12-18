@@ -118,6 +118,8 @@ export const AdminDashboard: React.FC = () => {
     gifts,
     vipTiers,
     heroBanners,
+    cpConfig,
+    setDesignatedCpGift,
     agencies,
     agents,
     staff,
@@ -1456,53 +1458,81 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Dedicated CP Exclusive SVGA Gift Shortcut */}
-          <div className="p-4 rounded-2xl bg-gradient-to-l from-pink-950/60 via-[#191224] to-[#101524] border border-pink-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-pink-500/20 border border-pink-400/40 flex items-center justify-center overflow-hidden shrink-0">
-                <SmartMediaView
-                  mode="thumbnail"
-                  url={
-                    gifts.find((g) => g.id === CP_EXCLUSIVE_GIFT_ID)?.imageUrl ||
-                    CP_EXCLUSIVE_GIFT.imageUrl
-                  }
-                  alt="هدية CP"
-                  className="w-10 h-10 object-contain"
-                  fallback={<span className="text-2xl">💑</span>}
-                />
-              </div>
-              <div className="text-xs space-y-0.5">
-                <div className="font-black text-pink-200">تخصيص هدية السي بي الملكية (CP SVGA)</div>
-                <div className="text-[11px] text-slate-300 font-mono truncate max-w-[260px] sm:max-w-md" dir="ltr">
-                  {gifts.find((g) => g.id === CP_EXCLUSIVE_GIFT_ID)?.videoUrl ||
-                    CP_EXCLUSIVE_GIFT.videoUrl}
+          {/* Dedicated CP Exclusive SVGA Gift Shortcut + Official CP Trigger Selector */}
+          <div className="p-4 rounded-2xl bg-gradient-to-l from-pink-950/60 via-[#191224] to-[#101524] border border-pink-500/35 space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-12 h-12 rounded-2xl bg-pink-500/20 border border-pink-400/40 flex items-center justify-center overflow-hidden shrink-0">
+                  <SmartMediaView
+                    mode="thumbnail"
+                    url={
+                      gifts.find((g) => g.id === cpConfig.designatedGiftId)?.imageUrl ||
+                      gifts.find((g) => g.id === CP_EXCLUSIVE_GIFT_ID)?.imageUrl ||
+                      CP_EXCLUSIVE_GIFT.imageUrl
+                    }
+                    alt="هدية CP"
+                    className="w-10 h-10 object-contain"
+                    fallback={<span className="text-2xl">💑</span>}
+                  />
+                </div>
+                <div className="text-xs space-y-0.5">
+                  <div className="font-black text-pink-200">تخصيص هدية السي بي المعتمدة (إنشاء CP تلقائي عند الإرسال)</div>
+                  <div className="text-[11px] text-slate-300 font-mono truncate max-w-[260px] sm:max-w-md" dir="ltr">
+                    {gifts.find((g) => g.id === cpConfig.designatedGiftId)?.videoUrl ||
+                      gifts.find((g) => g.id === cpConfig.designatedGiftId)?.imageUrl ||
+                      gifts.find((g) => g.id === CP_EXCLUSIVE_GIFT_ID)?.videoUrl ||
+                      CP_EXCLUSIVE_GIFT.videoUrl}
+                  </div>
                 </div>
               </div>
+              <button
+                type="button"
+                onClick={() => {
+                  const targetCpGift =
+                    gifts.find((g) => g.id === cpConfig.designatedGiftId) ||
+                    gifts.find((g) => g.id === CP_EXCLUSIVE_GIFT_ID);
+                  if (targetCpGift) {
+                    openEditGiftModal(targetCpGift);
+                  } else {
+                    setNewGiftName(CP_EXCLUSIVE_GIFT.nameAr);
+                    setNewGiftPriceInput(String(CP_EXCLUSIVE_GIFT.coinPrice));
+                    setNewGiftDiamondsInput(String(CP_EXCLUSIVE_GIFT.diamondReward));
+                    setNewGiftIcon('💑');
+                    setNewGiftCat('cp');
+                    setNewGiftImageUrl(CP_EXCLUSIVE_GIFT.imageUrl || '');
+                    setNewGiftVideoUrl(CP_EXCLUSIVE_GIFT.videoUrl || '');
+                    setNewGiftDurationSec(String(CP_EXCLUSIVE_GIFT.effectDurationSec || 8));
+                    showAdminNotice('تم تعبئة بيانات هدية CP الملكية (SVGA) في النموذج — اضغط إضافة لحفظها.');
+                  }
+                }}
+                className="min-h-[38px] px-4 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 hover:opacity-95 text-white font-black text-xs shrink-0"
+              >
+                {gifts.some((g) => g.id === cpConfig.designatedGiftId || g.id === CP_EXCLUSIVE_GIFT_ID)
+                  ? 'تخصيص وتعديل هدية CP'
+                  : 'استعادة / إضافة هدية CP'}
+              </button>
             </div>
-            <button
-              type="button"
-              onClick={() => {
-                const existingCp = gifts.find((g) => g.id === CP_EXCLUSIVE_GIFT_ID);
-                if (existingCp) {
-                  openEditGiftModal(existingCp);
-                } else {
-                  setNewGiftName(CP_EXCLUSIVE_GIFT.nameAr);
-                  setNewGiftPriceInput(String(CP_EXCLUSIVE_GIFT.coinPrice));
-                  setNewGiftDiamondsInput(String(CP_EXCLUSIVE_GIFT.diamondReward));
-                  setNewGiftIcon('💑');
-                  setNewGiftCat('cp');
-                  setNewGiftImageUrl(CP_EXCLUSIVE_GIFT.imageUrl || '');
-                  setNewGiftVideoUrl(CP_EXCLUSIVE_GIFT.videoUrl || '');
-                  setNewGiftDurationSec(String(CP_EXCLUSIVE_GIFT.effectDurationSec || 8));
-                  showAdminNotice('تم تعبئة بيانات هدية CP الملكية (SVGA) في النموذج — اضغط إضافة لحفظها.');
-                }
-              }}
-              className="min-h-[38px] px-4 rounded-xl bg-gradient-to-r from-pink-500 to-rose-500 hover:opacity-95 text-white font-black text-xs shrink-0"
-            >
-              {gifts.some((g) => g.id === CP_EXCLUSIVE_GIFT_ID)
-                ? 'تخصيص وتعديل هدية CP'
-                : 'استعادة / إضافة هدية CP'}
-            </button>
+
+            <div className="flex flex-col sm:flex-row sm:items-center gap-2 pt-2 border-t border-pink-500/20 text-xs">
+              <span className="font-bold text-pink-200 shrink-0">
+                تحديد هدية السي بي من صندوق الهدايا:
+              </span>
+              <select
+                value={cpConfig.designatedGiftId}
+                onChange={(e) => {
+                  setDesignatedCpGift(e.target.value);
+                  showAdminNotice('تم تحديد هدية السي بي المعتمدة — عند رميها سيتم إنشاء علاقة CP وظهور صور الطرفين.');
+                }}
+                className="flex-1 min-h-[38px] rounded-xl bg-slate-950/90 border border-pink-400/35 px-3 text-white font-bold focus:outline-none focus:border-pink-400"
+              >
+                {gifts.map((g) => (
+                  <option key={g.id} value={g.id} className="bg-slate-950 text-white">
+                    {g.id === cpConfig.designatedGiftId ? '💑 [معتمدة حالياً] ' : ''}
+                    {g.nameAr || g.name} ({g.coinPrice.toLocaleString()} كوينز)
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

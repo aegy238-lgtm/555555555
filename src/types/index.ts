@@ -468,7 +468,10 @@ export interface RoomLiveEvent {
   // gift_throw fields
   gift?: RoomLiveEventGiftSnapshot;
   targetSeats?: number[];
+  targetIds?: string[];
   targetNames?: string;
+  targetAvatars?: string[];
+  isCpGift?: boolean;
   count?: number;
   comboHits?: number;
   isLucky?: boolean;
@@ -490,6 +493,30 @@ export interface RoomLiveEvent {
   text?: string;
   isSystem?: boolean;
   timestamp?: string;
+}
+
+export interface CpBond {
+  id: string;
+  user1Id: string;
+  user1Name: string;
+  user1Avatar: string;
+  user2Id: string;
+  user2Name: string;
+  user2Avatar: string;
+  giftId: string;
+  giftName: string;
+  giftIcon?: string;
+  giftImageUrl?: string;
+  points: number;
+  level: number;
+  roomTitle?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CpCenterConfig {
+  designatedGiftId: string;
+  updatedAt?: string;
 }
 
 export interface SocialPostComment {
@@ -525,5 +552,6 @@ export interface CustomEmojiItem {
   name: string;
   category?: string;
 }
+
 
 

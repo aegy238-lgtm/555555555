@@ -22,6 +22,7 @@ import {
   Edit3,
 } from 'lucide-react';
 import { VOICE_COUNTRIES } from '../utils/voiceProfileOptions';
+import { compressAndUploadAvatar } from '../utils/avatarUpload';
 import { ProfileInstallButton } from './PWAInstallManager';
 
 type ProfileSubModal =
@@ -67,6 +68,8 @@ export const ProfileScreen: React.FC = () => {
   const [recordsFilter, setRecordsFilter] = useState<'all' | 'lucky_win' | 'recharge' | 'gift'>('all');
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [showAvatarMenu, setShowAvatarMenu] = useState(false);
+  const [isUploadingAvatar, setIsUploadingAvatar] = useState(false);
+  const [avatarUploadNote, setAvatarUploadNote] = useState<string | null>(null);
 
   useEffect(() => {
     if (subModal !== 'none') {
@@ -144,16 +147,30 @@ export const ProfileScreen: React.FC = () => {
     showToast('تم حفظ تعديلات الملف الشخصي بنجاح ✨');
   };
 
-  const handleAvatarFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handleAvatarFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        setEditAvatar(reader.result);
+
+    setIsUploadingAvatar(true);
+    setAvatarUploadNote(null);
+    try {
+      const res = await compressAndUploadAvatar(file, currentUser.id);
+      if (res.ok && res.avatarUrl) {
+        setEditAvatar(res.avatarUrl);
+        updateUserProfile({ avatar: res.avatarUrl });
+        const kbLabel = res.sizeBytes ? `${Math.max(1, Math.round(res.sizeBytes / 1024))} KB` : '';
+        const info = `تم ضغط الصورة (${res.formatLabel || 'WEBP'}${kbLabel ? ` · ${kbLabel}` : ''}) وحفظها على السيرفر ✅`;
+        setAvatarUploadNote(info);
+        showToast(info);
+      } else {
+        const errText = res.error || 'تعذر ضغط أو رفع الصورة الشخصية.';
+        setAvatarUploadNote(errText);
+        showToast(errText);
       }
-    };
-    reader.readAsDataURL(file);
+    } finally {
+      setIsUploadingAvatar(false);
+    }
   };
 
   const avatarPresets = [
@@ -202,6 +219,7 @@ export const ProfileScreen: React.FC = () => {
     setEditCountry(currentUser.country || 'السعودية');
     setEditAge(currentUser.age || 24);
     setEditGender(currentUser.gender || 'male');
+    setAvatarUploadNote(null);
     setSubModal('edit_profile');
   };
 
@@ -715,16 +733,47 @@ export const ProfileScreen: React.FC = () => {
             {subModal === 'edit_profile' && (
               <form onSubmit={handleSaveProfile} className="space-y-3.5 text-right">
                 <div>
-                  <label className="block text-xs font-bold text-slate-300 mb-1.5">
-                    اختر صورة رمزية أو ضع رابط صورة:
+                  <label className="block text-xs font-bold text-slate-300 mb-2">
+                    الصورة الشخصية الحالية (تُضغط وتُحفظ تلقائياً على السيرفر):
                   </label>
-                  <div className="flex items-center justify-start gap-2 pb-2">
+                  <div className="flex items-center gap-3 pb-3">
+                    <div className="w-16 h-16 rounded-full overflow-hidden border-2 border-[#2EE6D0] shrink-0 bg-slate-900">
+                      <img
+                        src={editAvatar || currentUser.avatar}
+                        alt={editName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="flex-1 space-y-1.5">
+                      <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-300 text-xs font-black cursor-pointer transition">
+                        <span>
+                          {isUploadingAvatar
+                            ? '⏳ جاري ضغط الصورة وحفظها على السيرفر...'
+                            : '📁 رفع صورة جديدة من جهازك'}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/*"
+                          disabled={isUploadingAvatar}
+                          className="hidden"
+                          onChange={(e) => void handleAvatarFileUpload(e)}
+                        />
+                      </label>
+                      {avatarUploadNote && (
+                        <p className="text-[11px] font-bold text-[#2EE6D0] leading-snug">
+                          {avatarUploadNote}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-start gap-2 pb-1">
                     {avatarPresets.map((av, i) => (
                       <button
                         type="button"
                         key={i}
                         onClick={() => setEditAvatar(av)}
-                        className={`w-12 h-12 rounded-full overflow-hidden border-2 transition-transform ${
+                        className={`w-11 h-11 rounded-full overflow-hidden border-2 transition-transform ${
                           editAvatar === av ? 'border-amber-400 scale-110' : 'border-white/20 opacity-70'
                         }`}
                       >
@@ -736,17 +785,6 @@ export const ProfileScreen: React.FC = () => {
                         />
                       </button>
                     ))}
-                  </div>
-                  <div className="pt-1">
-                    <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-300 text-xs font-black cursor-pointer transition">
-                      <span>📁 رفع صورة شخصية جديدة من جهازك</span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={handleAvatarFileUpload}
-                      />
-                    </label>
                   </div>
                 </div>
 

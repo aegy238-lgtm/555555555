@@ -77,6 +77,7 @@ export const HomeScreen: React.FC = () => {
     users,
     roomBackgrounds,
     heroBanners,
+    cpBonds,
     currentUser,
     joinRoom,
     setActiveModal,
@@ -511,14 +512,24 @@ export const HomeScreen: React.FC = () => {
                   className="w-full h-full object-cover"
                 />
                 <img
-                  src={top1User.avatar}
-                  alt={top1User.displayName}
+                  src={
+                    (cpBonds[0] &&
+                      (users.find((u) => u.id === cpBonds[0].user1Id)?.avatar ||
+                        cpBonds[0].user1Avatar)) ||
+                    top1User.avatar
+                  }
+                  alt={cpBonds[0]?.user1Name || top1User.displayName}
                   referrerPolicy="no-referrer"
                   className="absolute top-[63%] left-[35%] -translate-x-1/2 -translate-y-1/2 w-[23%] aspect-square rounded-full object-cover ring-[1.5px] ring-amber-200 shadow"
                 />
                 <img
-                  src={top2User.avatar}
-                  alt={top2User.displayName}
+                  src={
+                    (cpBonds[0] &&
+                      (users.find((u) => u.id === cpBonds[0].user2Id)?.avatar ||
+                        cpBonds[0].user2Avatar)) ||
+                    top2User.avatar
+                  }
+                  alt={cpBonds[0]?.user2Name || top2User.displayName}
                   referrerPolicy="no-referrer"
                   className="absolute top-[63%] left-[65%] -translate-x-1/2 -translate-y-1/2 w-[23%] aspect-square rounded-full object-cover ring-[1.5px] ring-amber-200 shadow"
                 />

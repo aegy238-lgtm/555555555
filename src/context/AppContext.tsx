@@ -24,6 +24,8 @@ import {
   RocketLevelConfig,
   SocialPost,
   HeroBannerItem,
+  CpBond,
+  CpCenterConfig,
 } from '../types';
 import { translations, Translations } from '../utils/i18n';
 import {
@@ -194,6 +196,19 @@ interface AppContextType {
   gifts: GiftItem[];
   vipTiers: VipTier[];
   heroBanners: HeroBannerItem[];
+  cpConfig: CpCenterConfig;
+  cpBonds: CpBond[];
+  isCpTriggerGift: (gift: Pick<GiftItem, 'id' | 'category'> | null | undefined) => boolean;
+  setDesignatedCpGift: (giftId: string) => void;
+  upsertCpBond: (params: {
+    partnerId?: string;
+    partnerName: string;
+    partnerAvatar?: string;
+    gift: GiftItem;
+    addPoints: number;
+    roomTitle?: string;
+  }) => CpBond | null;
+  dissolveCpBond: (bondId: string) => void;
   storeItems: StoreItem[];
   agencies: Agency[];
   agents: RechargeAgent[];
@@ -889,6 +904,83 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     return DEFAULT_HERO_BANNERS;
   });
+
+  const normalizeCpBonds = React.useCallback((raw: unknown): CpBond[] => {
+    if (!Array.isArray(raw)) return [];
+    return raw
+      .filter((b): b is Record<string, unknown> => Boolean(b && typeof b === 'object'))
+      .map((b) => {
+        const points = Math.max(0, Number(b.points) || 0);
+        return {
+          id: String(b.id || `cp_${Date.now()}`),
+          user1Id: String(b.user1Id || ''),
+          user1Name: String(b.user1Name || 'مستخدم'),
+          user1Avatar: String(b.user1Avatar || ''),
+          user2Id: String(b.user2Id || ''),
+          user2Name: String(b.user2Name || 'الشريك'),
+          user2Avatar: String(b.user2Avatar || ''),
+          giftId: String(b.giftId || CP_EXCLUSIVE_GIFT_ID),
+          giftName: String(b.giftName || 'هدية السي بي'),
+          giftIcon: typeof b.giftIcon === 'string' ? b.giftIcon : '💑',
+          giftImageUrl: typeof b.giftImageUrl === 'string' ? b.giftImageUrl : undefined,
+          points,
+          level: Math.max(1, Number(b.level) || Math.floor(Math.sqrt(points / 1000)) + 1),
+          roomTitle: typeof b.roomTitle === 'string' ? b.roomTitle : undefined,
+          createdAt: String(b.createdAt || new Date().toISOString()),
+          updatedAt: String(b.updatedAt || new Date().toISOString()),
+        };
+      })
+      .filter((b) => b.user1Id && b.user2Id && b.user1Id !== b.user2Id)
+      .sort((a, b) => b.points - a.points)
+      .slice(0, 100);
+  }, []);
+
+  const [cpConfig, setCpConfig] = useState<CpCenterConfig>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_cp_config_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved) as Partial<CpCenterConfig>;
+        if (parsed && typeof parsed.designatedGiftId === 'string' && parsed.designatedGiftId.trim()) {
+          return {
+            designatedGiftId: parsed.designatedGiftId.trim(),
+            updatedAt: parsed.updatedAt,
+          };
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return { designatedGiftId: CP_EXCLUSIVE_GIFT_ID };
+  });
+
+  const [cpBonds, setCpBonds] = useState<CpBond[]>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_cp_bonds_v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore
+    }
+    return [];
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_cp_config_v1', JSON.stringify(cpConfig));
+    } catch {
+      // ignore
+    }
+  }, [cpConfig]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_cp_bonds_v1', JSON.stringify(cpBonds));
+    } catch {
+      // ignore
+    }
+  }, [cpBonds]);
   const [storeItems, setStoreItems] = useState<StoreItem[]>(() => {
     try {
       const saved = localStorage.getItem('auravoice_store_items_v1');
@@ -2347,10 +2439,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setDailyCheckInDays(0);
     setLastCheckInDate('');
     setGlobalJackpotBanner(null);
+    setCpBonds([]);
     try {
       localStorage.removeItem('auravoice_inbox_messages_v1');
       localStorage.removeItem('auravoice_dm_messages_v1');
       localStorage.removeItem('auravoice_cp_bond_v1');
+      localStorage.setItem('auravoice_cp_bonds_v1', '[]');
       localStorage.setItem('auravoice_bag_gifts_v1', '{}');
       localStorage.setItem('auravoice_owned_store_inventory_v1', '{}');
       localStorage.setItem('auravoice_transactions', '[]');
@@ -2466,6 +2560,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (Array.isArray(state.heroBanners)) {
       setHeroBanners(normalizeHeroBanners(state.heroBanners));
+    }
+
+    if (state.cpConfig && typeof state.cpConfig === 'object' && !Array.isArray(state.cpConfig)) {
+      const cfg = state.cpConfig as Record<string, unknown>;
+      if (typeof cfg.designatedGiftId === 'string' && cfg.designatedGiftId.trim()) {
+        setCpConfig({
+          designatedGiftId: cfg.designatedGiftId.trim(),
+          updatedAt: typeof cfg.updatedAt === 'string' ? cfg.updatedAt : undefined,
+        });
+      }
+    }
+
+    if (Array.isArray(state.cpBonds)) {
+      setCpBonds(normalizeCpBonds(state.cpBonds));
     }
 
     if (Array.isArray(state.adminUserIds)) {
@@ -2999,6 +3107,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } else if (cmdType === 'UPDATE_HERO_BANNERS') {
       if (Array.isArray(payload.banners)) {
         setHeroBanners(normalizeHeroBanners(payload.banners));
+      }
+    } else if (cmdType === 'SET_CP_CONFIG') {
+      const designatedGiftId =
+        typeof payload.designatedGiftId === 'string' ? payload.designatedGiftId.trim() : '';
+      if (designatedGiftId) {
+        setCpConfig({
+          designatedGiftId,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+    } else if (cmdType === 'SYNC_CP_BONDS') {
+      if (Array.isArray(payload.cpBonds)) {
+        setCpBonds(normalizeCpBonds(payload.cpBonds));
+      }
+    } else if (cmdType === 'REMOVE_CP_BOND') {
+      const bondId = typeof payload.bondId === 'string' ? payload.bondId : '';
+      if (bondId) {
+        setCpBonds((prev) => prev.filter((b) => b.id !== bondId));
       }
     } else if (cmdType === 'AGENT_RECHARGE_USER') {
       const agent =
@@ -5050,10 +5176,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // 1. INSTANT LIVE BROADCAST FIRST (before heavier state/DB writes so ALL users see & hear simultaneously!)
     const now = Date.now();
-    const targetLabelJoined = targets.map((t) => t.name).join(' & ');
-    const targetSeatIndices = targets
+    const resolvedTargets = targets.map((t) => {
+      const seatObj = t.seatIndex !== undefined ? activeRoom.seats[t.seatIndex] : undefined;
+      const usrObj = users.find((u) => u.id === t.id);
+      return {
+        ...t,
+        avatar: seatObj?.userAvatar || usrObj?.avatar || '',
+      };
+    });
+    const targetLabelJoined = resolvedTargets.map((t) => t.name).join(' & ');
+    const targetSeatIndices = resolvedTargets
       .map((t) => t.seatIndex)
       .filter((x): x is number => x !== undefined);
+    const giftIsCpTrigger = gift.id === cpConfig.designatedGiftId || gift.category === 'cp';
     const giftLiveEvent: RoomLiveEvent | undefined = options?.skipLiveBroadcast
       ? undefined
       : {
@@ -5084,7 +5219,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             isLucky: gift.isLucky,
           },
           targetSeats: targetSeatIndices,
+          targetIds: resolvedTargets.map((t) => t.id),
           targetNames: targetLabelJoined,
+          targetAvatars: resolvedTargets.map((t) => t.avatar),
+          isCpGift: giftIsCpTrigger,
           count,
           comboHits: 1,
           isLucky: Boolean(gift.isLucky || gift.category === 'lucky'),
@@ -5096,6 +5234,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // Trigger Flying Gift Banner Animation immediately
     triggerFlyingGift(gift, count, targets.map((t) => t.name).join(', '));
+
+    // Automatically establish / upgrade official CP Bond when designated CP gift is thrown
+    if (giftIsCpTrigger && resolvedTargets.length > 0) {
+      const primaryTarget = resolvedTargets[0];
+      if (primaryTarget && primaryTarget.id && primaryTarget.id !== currentUser.id) {
+        upsertCpBond({
+          partnerId: primaryTarget.id,
+          partnerName: primaryTarget.name,
+          partnerAvatar: primaryTarget.avatar,
+          gift,
+          addPoints: Math.max(1, gift.coinPrice * count),
+          roomTitle: activeRoom.title,
+        });
+      }
+    }
 
     // 2. FAST IN-MEMORY BALANCE & ROOM STATE UPDATE + BACKGROUND CLOUD SYNC
     const effectiveDiamondPerUnit = gift.diamondReward > 0 ? gift.diamondReward : gift.coinPrice;
@@ -5953,6 +6106,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return u;
       })
     );
+    if (typeof updates.displayName === 'string' || typeof updates.avatar === 'string') {
+      setRooms((prev) =>
+        prev.map((room) => ({
+          ...room,
+          seats: room.seats.map((seat) =>
+            seat.userId === currentUser.id
+              ? {
+                  ...seat,
+                  ...(typeof updates.displayName === 'string' && updates.displayName.trim()
+                    ? { userName: updates.displayName.trim() }
+                    : {}),
+                  ...(typeof updates.avatar === 'string' && updates.avatar.trim()
+                    ? { userAvatar: updates.avatar.trim() }
+                    : {}),
+                }
+              : seat
+          ),
+        }))
+      );
+    }
   };
 
   // Social Moments Actions (Server-Persisted)
@@ -6254,6 +6427,157 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void saveHeroBannersToFirestore(DEFAULT_HERO_BANNERS);
     void sendAdminCommand('UPDATE_HERO_BANNERS', { banners: DEFAULT_HERO_BANNERS });
     setCloudMessage('تم استعادة البنرات الإعلانية الافتراضية بنجاح.');
+  };
+
+  const isCpTriggerGift = React.useCallback(
+    (gift: Pick<GiftItem, 'id' | 'category'> | null | undefined): boolean => {
+      if (!gift) return false;
+      return gift.id === cpConfig.designatedGiftId || gift.category === 'cp';
+    },
+    [cpConfig.designatedGiftId]
+  );
+
+  const setDesignatedCpGift = (giftId: string) => {
+    const cleanId = giftId.trim();
+    if (!cleanId) return;
+    const nextCfg: CpCenterConfig = {
+      designatedGiftId: cleanId,
+      updatedAt: new Date().toISOString(),
+    };
+    setCpConfig(nextCfg);
+    void sendAdminCommand('SET_CP_CONFIG', { designatedGiftId: cleanId });
+    setCloudMessage('تم تعيين هدية السي بي المعتمدة ومزامنتها لجميع الغرف ومركز السي بي.');
+  };
+
+  const upsertCpBond = (params: {
+    partnerId?: string;
+    partnerName: string;
+    partnerAvatar?: string;
+    gift: GiftItem;
+    addPoints: number;
+    roomTitle?: string;
+  }): CpBond | null => {
+    const targetName = params.partnerName.trim();
+    if (!targetName) return null;
+    const matchedUser =
+      (params.partnerId ? users.find((u) => u.id === params.partnerId) : undefined) ||
+      users.find(
+        (u) =>
+          u.id !== currentUser.id &&
+          (u.displayName.trim().toLowerCase() === targetName.toLowerCase() ||
+            u.userCode === targetName ||
+            u.username.toLowerCase() === targetName.toLowerCase())
+      );
+    const partnerId = params.partnerId || matchedUser?.id || `cp_partner_${targetName.replace(/\s+/g, '_')}`;
+    if (partnerId === currentUser.id) return null;
+    const partnerAvatar = params.partnerAvatar || matchedUser?.avatar || '';
+    const resolvedName = matchedUser?.displayName || targetName;
+    const nowIso = new Date().toISOString();
+    const safeAdd = Math.max(0, Math.round(params.addPoints || 0));
+
+    let createdOrUpdated: CpBond | null = null;
+    setCpBonds((prev) => {
+      const existingIdx = prev.findIndex(
+        (b) =>
+          (b.user1Id === currentUser.id && b.user2Id === partnerId) ||
+          (b.user1Id === partnerId && b.user2Id === currentUser.id)
+      );
+      let nextList: CpBond[];
+      if (existingIdx >= 0) {
+        const existing = prev[existingIdx];
+        const nextPoints = existing.points + safeAdd;
+        const nextLevel = Math.max(1, Math.min(99, Math.floor(Math.sqrt(nextPoints / 1000)) + 1));
+        createdOrUpdated = {
+          ...existing,
+          user1Name: existing.user1Id === currentUser.id ? currentUser.displayName : resolvedName,
+          user1Avatar: existing.user1Id === currentUser.id ? currentUser.avatar : partnerAvatar || existing.user1Avatar,
+          user2Name: existing.user2Id === partnerId ? resolvedName : currentUser.displayName,
+          user2Avatar: existing.user2Id === partnerId ? partnerAvatar || existing.user2Avatar : currentUser.avatar,
+          giftId: params.gift.id,
+          giftName: params.gift.nameAr || params.gift.name,
+          giftIcon: params.gift.icon,
+          giftImageUrl: params.gift.imageUrl || params.gift.videoUrl,
+          roomTitle: params.roomTitle || existing.roomTitle,
+          points: nextPoints,
+          level: nextLevel,
+          updatedAt: nowIso,
+        };
+        nextList = [...prev];
+        nextList[existingIdx] = createdOrUpdated;
+      } else {
+        const initialPoints = Math.max(1, safeAdd);
+        const nextLevel = Math.max(1, Math.min(99, Math.floor(Math.sqrt(initialPoints / 1000)) + 1));
+        createdOrUpdated = {
+          id: `cp_${[currentUser.id, partnerId].sort().join('_')}`,
+          user1Id: currentUser.id,
+          user1Name: currentUser.displayName,
+          user1Avatar: currentUser.avatar,
+          user2Id: partnerId,
+          user2Name: resolvedName,
+          user2Avatar: partnerAvatar,
+          giftId: params.gift.id,
+          giftName: params.gift.nameAr || params.gift.name,
+          giftIcon: params.gift.icon,
+          giftImageUrl: params.gift.imageUrl || params.gift.videoUrl,
+          roomTitle: params.roomTitle,
+          points: initialPoints,
+          level: nextLevel,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        nextList = [createdOrUpdated, ...prev];
+      }
+      return nextList.sort((a, b) => b.points - a.points).slice(0, 100);
+    });
+
+    // Authoritative multi-user server sync
+    void fetch('/api/cp/bond', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'upsert',
+        user1Id: currentUser.id,
+        user1Name: currentUser.displayName,
+        user1Avatar: currentUser.avatar,
+        user2Id: partnerId,
+        user2Name: resolvedName,
+        user2Avatar: partnerAvatar,
+        giftId: params.gift.id,
+        giftName: params.gift.nameAr || params.gift.name,
+        giftIcon: params.gift.icon,
+        giftImageUrl: params.gift.imageUrl || params.gift.videoUrl || '',
+        addPoints: safeAdd,
+        roomTitle: params.roomTitle || '',
+      }),
+    })
+      .then(async (res) => {
+        if (res.ok) {
+          const data = (await res.json().catch(() => null)) as { cpBonds?: unknown } | null;
+          if (data?.cpBonds && Array.isArray(data.cpBonds)) {
+            setCpBonds(normalizeCpBonds(data.cpBonds));
+          }
+        }
+      })
+      .catch(() => {
+        // fallback persisted locally
+      });
+
+    return createdOrUpdated;
+  };
+
+  const dissolveCpBond = (bondId: string) => {
+    setCpBonds((prev) => prev.filter((b) => b.id !== bondId));
+    void fetch('/api/cp/bond', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'remove',
+        bondId,
+        userId: currentUser.id,
+      }),
+    }).catch(() => {
+      // ignore
+    });
   };
 
   const deleteVoiceRoom = (roomId: string) => {
@@ -7226,6 +7550,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         gifts,
         vipTiers,
         heroBanners,
+        cpConfig,
+        cpBonds,
+        isCpTriggerGift,
+        setDesignatedCpGift,
+        upsertCpBond,
+        dissolveCpBond,
         storeItems: storeItemsWithVip,
         agencies,
         agents,

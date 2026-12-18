@@ -56,11 +56,15 @@ const SERVER_DATA_DIR = resolveWritableDataDir();
 const ADMIN_AUTH_FILE = path.join(SERVER_DATA_DIR, "admin-auth.json");
 const CATALOG_FILE = path.join(SERVER_DATA_DIR, "catalog.json");
 const DASHBOARD_STATE_FILE = path.join(SERVER_DATA_DIR, "dashboard-state.json");
+const AVATARS_DIR = path.join(SERVER_DATA_DIR, "avatars");
 
 function ensureServerDataDir(): void {
   try {
     if (!fs.existsSync(SERVER_DATA_DIR)) {
       fs.mkdirSync(SERVER_DATA_DIR, { recursive: true, mode: 0o700 });
+    }
+    if (!fs.existsSync(AVATARS_DIR)) {
+      fs.mkdirSync(AVATARS_DIR, { recursive: true, mode: 0o755 });
     }
   } catch (err) {
     console.warn("Could not ensure server data directory:", err);
@@ -362,6 +366,8 @@ interface ServerDashboardState {
   rocketLevels: Record<string, unknown>[];
   vipTiers: Record<string, unknown>[];
   heroBanners: Record<string, unknown>[];
+  cpConfig: { designatedGiftId: string; updatedAt?: string } | null;
+  cpBonds: Record<string, unknown>[];
   closedRoomIds: string[];
   customRooms: Record<string, unknown>[];
   roomModOverrides: Record<string, { moderators: string[]; bannedUserIds?: string[]; updatedAt: string }>;
@@ -734,6 +740,20 @@ function loadServerDashboardState(): ServerDashboardState {
             heroBanners: Array.isArray(parsed.heroBanners)
               ? parsed.heroBanners.slice(0, 30)
               : [],
+            cpConfig:
+              parsed.cpConfig && typeof parsed.cpConfig === "object"
+                ? {
+                    designatedGiftId:
+                      typeof parsed.cpConfig.designatedGiftId === "string"
+                        ? parsed.cpConfig.designatedGiftId
+                        : "gift_cp_exclusive_svga",
+                    updatedAt:
+                      typeof parsed.cpConfig.updatedAt === "string"
+                        ? parsed.cpConfig.updatedAt
+                        : undefined,
+                  }
+                : null,
+            cpBonds: Array.isArray(parsed.cpBonds) ? parsed.cpBonds.slice(0, 100) : [],
             closedRoomIds: Array.isArray(parsed.closedRoomIds)
               ? parsed.closedRoomIds.map(String).slice(-300)
               : [],
@@ -786,6 +806,8 @@ function loadServerDashboardState(): ServerDashboardState {
     rocketLevels: [],
     vipTiers: [],
     heroBanners: [],
+    cpConfig: null,
+    cpBonds: [],
     closedRoomIds: [],
     customRooms: [],
     roomModOverrides: {},
@@ -1271,9 +1293,14 @@ async function startServer() {
   const app = express();
   app.set("trust proxy", 1);
   const catalogJsonParser = express.json({ limit: "25mb" });
+  const avatarJsonParser = express.json({ limit: "1mb" });
   app.use((req, res, next) => {
     if (req.path.startsWith("/api/admin/catalog")) {
       catalogJsonParser(req, res, next);
+      return;
+    }
+    if (req.path === "/api/user/avatar") {
+      avatarJsonParser(req, res, next);
       return;
     }
     express.json({ limit: "256kb" })(req, res, next);
@@ -2487,6 +2514,7 @@ async function startServer() {
       serverDashboardState.userInventories = {};
       serverDashboardState.socialPosts = [];
       serverDashboardState.adminTransactions = [];
+      serverDashboardState.cpBonds = [];
       serverDashboardState.customRooms = serverDashboardState.customRooms.map((r) => ({
         ...r,
         totalDiamondsEarned: 0,
@@ -2598,6 +2626,21 @@ async function startServer() {
       if (Array.isArray(payload.banners)) {
         serverDashboardState.heroBanners = (payload.banners as Record<string, unknown>[]).slice(0, 30);
       }
+    } else if (cmdType === "SET_CP_CONFIG") {
+      const designatedGiftId = sanitizeShortString(payload.designatedGiftId, 128);
+      if (designatedGiftId) {
+        serverDashboardState.cpConfig = {
+          designatedGiftId,
+          updatedAt: nowIso,
+        };
+      }
+    } else if (cmdType === "REMOVE_CP_BOND") {
+      const bondId = sanitizeShortString(payload.bondId, 160);
+      if (bondId) {
+        serverDashboardState.cpBonds = serverDashboardState.cpBonds.filter(
+          (b) => String(b.id) !== bondId
+        );
+      }
     }
 
     const command: ServerDashboardCommand = {
@@ -2609,6 +2652,123 @@ async function startServer() {
     };
     persistDashboardState(command);
     res.json({ ok: true, command, version: serverDashboardState.version });
+  });
+
+  // Live CP Center Relationship Sync Endpoint (accessible by users on gift throw or CP Center bind)
+  app.post("/api/cp/bond", (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const action = sanitizeShortString(body.action, 24) || "upsert";
+    const nowIso = new Date().toISOString();
+    const cmdId = `cp_${Date.now()}_${crypto.randomBytes(3).toString("hex")}`;
+
+    if (action === "remove") {
+      const bondId = sanitizeShortString(body.bondId, 160);
+      const userId = sanitizeShortString(body.userId, 128);
+      if (bondId) {
+        serverDashboardState.cpBonds = serverDashboardState.cpBonds.filter(
+          (b) => String(b.id) !== bondId
+        );
+      } else if (userId) {
+        serverDashboardState.cpBonds = serverDashboardState.cpBonds.filter(
+          (b) => String(b.user1Id) !== userId && String(b.user2Id) !== userId
+        );
+      }
+      persistDashboardState({
+        id: cmdId,
+        type: "SYNC_CP_BONDS",
+        payload: { cpBonds: serverDashboardState.cpBonds },
+        issuedBy: userId || "system",
+        createdAt: Date.now(),
+      });
+      res.json({ ok: true, cpBonds: serverDashboardState.cpBonds, version: serverDashboardState.version });
+      return;
+    }
+
+    const user1Id = sanitizeShortString(body.user1Id, 128);
+    const user2Id = sanitizeShortString(body.user2Id, 128);
+    const user1Name = sanitizeShortString(body.user1Name, 80);
+    const user2Name = sanitizeShortString(body.user2Name, 80);
+    if (!user1Id || !user2Id || !user1Name || !user2Name || user1Id === user2Id) {
+      res.status(400).json({ ok: false, error: "بيانات طرفي السي بي غير مكتملة." });
+      return;
+    }
+
+    const user1Avatar = sanitizeShortString(body.user1Avatar, 512);
+    const user2Avatar = sanitizeShortString(body.user2Avatar, 512);
+    const giftId = sanitizeShortString(body.giftId, 128) || "gift_cp_exclusive_svga";
+    const giftName = sanitizeShortString(body.giftName, 80) || "هدية السي بي";
+    const giftIcon = sanitizeShortString(body.giftIcon, 16) || "💑";
+    const giftImageUrl = sanitizeShortString(body.giftImageUrl, 512);
+    const roomTitle = sanitizeShortString(body.roomTitle, 80);
+    const addPointsRaw = Number(body.addPoints);
+    const addPoints = Number.isFinite(addPointsRaw) && addPointsRaw > 0 ? Math.min(1000000000, Math.round(addPointsRaw)) : 0;
+
+    const existingIdx = serverDashboardState.cpBonds.findIndex((b) => {
+      const b1 = String(b.user1Id || "");
+      const b2 = String(b.user2Id || "");
+      return (b1 === user1Id && b2 === user2Id) || (b1 === user2Id && b2 === user1Id);
+    });
+
+    if (existingIdx >= 0) {
+      const existing = serverDashboardState.cpBonds[existingIdx];
+      const nextPoints = Math.max(0, Number(existing.points || 0)) + addPoints;
+      const nextLevel = Math.max(1, Math.min(99, Math.floor(Math.sqrt(nextPoints / 1000)) + 1));
+      serverDashboardState.cpBonds[existingIdx] = {
+        ...existing,
+        user1Name: String(existing.user1Id) === user1Id ? user1Name : user2Name,
+        user1Avatar:
+          String(existing.user1Id) === user1Id
+            ? user1Avatar || String(existing.user1Avatar || "")
+            : user2Avatar || String(existing.user1Avatar || ""),
+        user2Name: String(existing.user2Id) === user2Id ? user2Name : user1Name,
+        user2Avatar:
+          String(existing.user2Id) === user2Id
+            ? user2Avatar || String(existing.user2Avatar || "")
+            : user1Avatar || String(existing.user2Avatar || ""),
+        giftId,
+        giftName,
+        giftIcon,
+        ...(giftImageUrl ? { giftImageUrl } : {}),
+        ...(roomTitle ? { roomTitle } : {}),
+        points: nextPoints,
+        level: nextLevel,
+        updatedAt: nowIso,
+      };
+    } else {
+      const initialPoints = Math.max(1, addPoints);
+      const nextLevel = Math.max(1, Math.min(99, Math.floor(Math.sqrt(initialPoints / 1000)) + 1));
+      serverDashboardState.cpBonds.unshift({
+        id: `cp_${[user1Id, user2Id].sort().join("_")}`.slice(0, 140),
+        user1Id,
+        user1Name,
+        user1Avatar,
+        user2Id,
+        user2Name,
+        user2Avatar,
+        giftId,
+        giftName,
+        giftIcon,
+        ...(giftImageUrl ? { giftImageUrl } : {}),
+        ...(roomTitle ? { roomTitle } : {}),
+        points: initialPoints,
+        level: nextLevel,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    }
+
+    serverDashboardState.cpBonds = serverDashboardState.cpBonds
+      .sort((a, b) => Number(b.points || 0) - Number(a.points || 0))
+      .slice(0, 100);
+
+    persistDashboardState({
+      id: cmdId,
+      type: "SYNC_CP_BONDS",
+      payload: { cpBonds: serverDashboardState.cpBonds },
+      issuedBy: user1Id,
+      createdAt: Date.now(),
+    });
+    res.json({ ok: true, cpBonds: serverDashboardState.cpBonds, version: serverDashboardState.version });
   });
 
   // Room Owner / Admin Lifecycle Endpoint (Create, Lock on Owner Leave, Unlock, Delete Outside)
@@ -2997,6 +3157,128 @@ async function startServer() {
       override: serverDashboardState.userOverrides[rawUserId] || null,
       inventory: serverDashboardState.userInventories[rawUserId] || null,
     });
+  });
+
+  // Upload, Validate & Persist Compressed User Avatar on Server Disk
+  app.post("/api/user/avatar", (req, res) => {
+    const body = (req.body || {}) as Record<string, unknown>;
+    const rawUserId = sanitizeShortString(body.userId, 128);
+    if (!rawUserId || !/^[a-zA-Z0-9_-]{1,128}$/.test(rawUserId)) {
+      res.status(400).json({ error: "معرف المستخدم غير صالح." });
+      return;
+    }
+    if (serverDashboardState.deletedUserIds.includes(rawUserId)) {
+      res.status(403).json({ error: "هذا الحساب محذوف." });
+      return;
+    }
+
+    const imageDataUrl = typeof body.imageDataUrl === "string" ? body.imageDataUrl.trim() : "";
+    const match = imageDataUrl.match(
+      /^data:image\/(webp|jpeg|jpg|png|gif);base64,([A-Za-z0-9+/=]+)$/i
+    );
+    if (!match) {
+      res.status(400).json({ error: "صيغة الصورة غير صالحة أو غير مدعومة." });
+      return;
+    }
+
+    const rawMimeSub = match[1].toLowerCase();
+    const ext = rawMimeSub === "jpeg" ? "jpg" : rawMimeSub;
+    let imgBuffer: Buffer;
+    try {
+      imgBuffer = Buffer.from(match[2], "base64");
+    } catch {
+      res.status(400).json({ error: "تعذر فك تشفير بيانات الصورة." });
+      return;
+    }
+
+    if (imgBuffer.length === 0 || imgBuffer.length > 350 * 1024) {
+      res.status(413).json({
+        error: "حجم الصورة بعد الضغط ما زال أكبر من الحد المسموح (350KB).",
+      });
+      return;
+    }
+
+    try {
+      ensureServerDataDir();
+      const safeUserKey = rawUserId.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64);
+      const hash8 = crypto.createHash("sha256").update(imgBuffer).digest("hex").slice(0, 8);
+      const filename = `avatar_${safeUserKey}_${Date.now()}_${hash8}.${ext}`;
+      const targetPath = path.join(AVATARS_DIR, filename);
+
+      // Clean up older avatar files for the same user so disk stays compact
+      try {
+        const existingFiles = fs.readdirSync(AVATARS_DIR);
+        const prefix = `avatar_${safeUserKey}_`;
+        for (const f of existingFiles) {
+          if (f.startsWith(prefix) && f !== filename) {
+            try {
+              fs.unlinkSync(path.join(AVATARS_DIR, f));
+            } catch {
+              // ignore cleanup errors
+            }
+          }
+        }
+      } catch {
+        // ignore directory scan errors
+      }
+
+      const tmpPath = `${targetPath}.${process.pid}.tmp`;
+      fs.writeFileSync(tmpPath, imgBuffer, { mode: 0o644 });
+      fs.renameSync(tmpPath, targetPath);
+
+      const avatarUrl = `/api/avatars/${filename}`;
+      const prev = serverDashboardState.userOverrides[rawUserId] || {};
+      serverDashboardState.userOverrides[rawUserId] = {
+        ...prev,
+        id: rawUserId,
+        avatar: avatarUrl,
+        updatedAt: new Date().toISOString(),
+      };
+      persistDashboardState();
+
+      res.json({
+        ok: true,
+        avatarUrl,
+        sizeBytes: imgBuffer.length,
+        version: serverDashboardState.version,
+      });
+    } catch (err) {
+      console.error("Failed to save user avatar:", err);
+      res.status(500).json({ error: "حدث خطأ أثناء حفظ الصورة على السيرفر." });
+    }
+  });
+
+  app.get("/api/avatars/:filename", (req, res) => {
+    const filename = String(req.params.filename || "").trim();
+    if (!/^avatar_[a-zA-Z0-9_-]+_[0-9]+_[a-f0-9]+\.(webp|jpg|png|gif)$/.test(filename)) {
+      res.status(400).end();
+      return;
+    }
+
+    const candidates = [
+      path.join(AVATARS_DIR, filename),
+      path.join(TMP_RUNTIME_DATA_DIR, "avatars", filename),
+    ];
+    const existing = candidates.find((p) => fs.existsSync(p));
+    if (!existing) {
+      res.status(404).end();
+      return;
+    }
+
+    const ext = path.extname(filename).toLowerCase();
+    const contentType =
+      ext === ".webp"
+        ? "image/webp"
+        : ext === ".png"
+        ? "image/png"
+        : ext === ".gif"
+        ? "image/gif"
+        : "image/jpeg";
+
+    res.setHeader("Content-Type", contentType);
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    res.sendFile(existing);
   });
 
   // Social Moments Posts API (Real Server-Persisted Feed)

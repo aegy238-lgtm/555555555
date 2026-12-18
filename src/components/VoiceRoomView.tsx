@@ -34,6 +34,7 @@ import {
   UserMinus,
   Search,
   UserCheck,
+  Sparkles,
 } from 'lucide-react';
 import { RoomSeat, GiftItem, VoiceRoom, RoomLiveEvent, RoomLiveEventGiftSnapshot } from '../types';
 import { InteractiveGamesHub } from './InteractiveGamesHub';
@@ -282,6 +283,10 @@ export const VoiceRoomView: React.FC = () => {
     storeItems,
     vipTiers,
     users,
+    cpConfig,
+    cpBonds,
+    isCpTriggerGift,
+    upsertCpBond,
     setActiveModal,
     setViewingProfileUser,
     bagGifts,
@@ -444,6 +449,16 @@ export const VoiceRoomView: React.FC = () => {
 
   // Active Full-Room Gift Overlay (MP4, WebM, GIF, WebP, PNG)
   const [activeStageGift, setActiveStageGift] = useState<ActiveStageGift | null>(null);
+  const [cpUnionOverlay, setCpUnionOverlay] = useState<{
+    id: string;
+    senderName: string;
+    senderAvatar: string;
+    targetName: string;
+    targetAvatar: string;
+    giftName: string;
+    pointsAdded: number;
+  } | null>(null);
+  const cpUnionTimerRef = useRef<number | null>(null);
   const lastLocalGiftThrowTsRef = useRef<number>(0);
   const lastHandledFlyingIdRef = useRef<string | null>(null);
   const lastPlayedStageSoundKeyRef = useRef<number | null>(null);
@@ -1276,6 +1291,7 @@ export const VoiceRoomView: React.FC = () => {
     senderLevel: number;
     targetSeats: number[];
     targetLabel: string;
+    targetAvatars?: string[];
     count: number;
     comboHits: number;
     isLucky: boolean;
@@ -1292,6 +1308,7 @@ export const VoiceRoomView: React.FC = () => {
       senderLevel,
       targetSeats,
       targetLabel,
+      targetAvatars,
       count,
       comboHits,
       isLucky,
@@ -1306,6 +1323,7 @@ export const VoiceRoomView: React.FC = () => {
         gift.category === 'lucky' ||
         gift.animationType === 'lollipop_matrix'
     );
+    const isCpGiftHit = isCpTriggerGift(gift);
 
     // 1. Subtle single gift glide directly onto target mic(s)
     if (targetSeats.length > 0) {
@@ -1322,15 +1340,38 @@ export const VoiceRoomView: React.FC = () => {
       }
     }
     const stageMedia = resolveGiftStageMedia(gift);
+    const firstTargetSeat =
+      targetSeats.length > 0
+        ? activeRoom?.seats.find((s) => s.index === targetSeats[0])
+        : undefined;
+    const resolvedTargetName = firstTargetSeat?.userName || targetLabel || undefined;
+    const resolvedTargetAvatar =
+      targetAvatars?.[0] ||
+      firstTargetSeat?.userAvatar ||
+      (firstTargetSeat?.userId
+        ? users.find((u) => u.id === firstTargetSeat.userId)?.avatar
+        : undefined) ||
+      undefined;
+
+    if (isCpGiftHit && resolvedTargetName) {
+      setCpUnionOverlay({
+        id: `cp_union_${now}_${pulseKey}`,
+        senderName,
+        senderAvatar,
+        targetName: resolvedTargetName,
+        targetAvatar: resolvedTargetAvatar || '',
+        giftName: gift.nameAr || gift.name,
+        pointsAdded: Math.max(1, gift.coinPrice * count),
+      });
+      if (cpUnionTimerRef.current) window.clearTimeout(cpUnionTimerRef.current);
+      cpUnionTimerRef.current = window.setTimeout(
+        () => setCpUnionOverlay(null),
+        Math.max(5500, stageMedia.durationMs || 6500)
+      );
+    }
+
     if (!isGiftLucky && stageMedia.mediaUrl) {
       const mediaUrl = stageMedia.mediaUrl;
-      const firstTargetSeat =
-        targetSeats.length > 0
-          ? activeRoom?.seats.find((s) => s.index === targetSeats[0])
-          : undefined;
-      const resolvedTargetName = firstTargetSeat?.userName || targetLabel || undefined;
-      const resolvedTargetAvatar = firstTargetSeat?.userAvatar || undefined;
-
       setActiveStageGift((prev) => {
         if (prev && prev.mediaUrl === mediaUrl) {
           return {
@@ -1473,6 +1514,7 @@ export const VoiceRoomView: React.FC = () => {
         senderLevel: ev.senderLevel || 1,
         targetSeats: validTargetSeats,
         targetLabel,
+        targetAvatars: ev.targetAvatars,
         count: Math.max(1, ev.count || 1),
         comboHits: Math.max(1, ev.comboHits || 1),
         isLucky: Boolean(ev.isLucky || resolvedGift.isLucky || resolvedGift.category === 'lucky'),
@@ -1592,6 +1634,15 @@ export const VoiceRoomView: React.FC = () => {
     }
 
     // 3. SIMULTANEOUS INSTANT BROADCAST TO EVERY USER IN THE ROOM FIRST!
+    const targetIds = finalTargets
+      .map((sIdx) => seats8[sIdx]?.userId)
+      .filter((x): x is string => Boolean(x));
+    const targetAvatars = finalTargets.map((sIdx) => {
+      const st = seats8[sIdx];
+      const u = st?.userId ? users.find((usr) => usr.id === st.userId) : undefined;
+      return st?.userAvatar || u?.avatar || '';
+    });
+    const isCpTrigger = isCpTriggerGift(gift);
     const eventId = `gift_${now}_${Math.random().toString(36).slice(2, 7)}`;
     handledRoomEventIdsRef.current.add(eventId);
     const liveEvent: RoomLiveEvent = {
@@ -1606,7 +1657,10 @@ export const VoiceRoomView: React.FC = () => {
       createdAt: now,
       gift: buildGiftSnapshot(gift),
       targetSeats: finalTargets,
+      targetIds,
       targetNames: targetLabel,
+      targetAvatars,
+      isCpGift: isCpTrigger,
       count,
       comboHits,
       isLucky: isLuckyGift,
@@ -1625,6 +1679,7 @@ export const VoiceRoomView: React.FC = () => {
       senderLevel: currentUser.level,
       targetSeats: finalTargets,
       targetLabel,
+      targetAvatars,
       count,
       comboHits,
       isLucky: isLuckyGift,
@@ -1640,6 +1695,19 @@ export const VoiceRoomView: React.FC = () => {
         const deductCount = Math.min(ownedCount, totalNeededCount);
         if (deductCount > 0) {
           consumeBagGift(gift.id, deductCount);
+        }
+        if (isCpTrigger && finalTargets[0] !== undefined) {
+          const primarySeat = seats8[finalTargets[0]];
+          if (primarySeat?.userId && primarySeat.userId !== currentUser.id) {
+            upsertCpBond({
+              partnerId: primarySeat.userId,
+              partnerName: primarySeat.userName || targetLabel,
+              partnerAvatar: targetAvatars[0] || primarySeat.userAvatar || '',
+              gift,
+              addPoints: Math.max(1, gift.coinPrice * count),
+              roomTitle: activeRoom.title,
+            });
+          }
         }
       } else {
         sendGift(gift.id, count, 'seat', finalTargets[0], finalTargets, {
@@ -1907,6 +1975,94 @@ export const VoiceRoomView: React.FC = () => {
               setActiveStageGift(null);
             }}
           />
+        )}
+
+        {/* ================================================================= */}
+        {/* DUAL-AVATAR CP RELATIONSHIP UNION OVERLAY (ON CP GIFT THROW)      */}
+        {/* ================================================================= */}
+        {cpUnionOverlay && (
+          <div className="pointer-events-none absolute top-20 inset-x-3 z-[62] flex justify-center animate-in fade-in zoom-in-95 duration-300">
+            <div
+              className="w-full max-w-[340px] rounded-[26px] border-2 border-[#f3c363] px-4 py-3 shadow-[0_14px_45px_rgba(236,72,153,0.6)] flex flex-col items-center gap-1.5"
+              style={{
+                background:
+                  'linear-gradient(135deg, rgba(76,29,149,0.92) 0%, rgba(190,24,93,0.92) 50%, rgba(91,33,182,0.92) 100%)',
+              }}
+            >
+              <div className="flex items-center gap-1.5 text-[11px] font-black text-amber-200 tracking-wide">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                <span>العهد الأبدي • علاقة سي بي ملكية</span>
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              </div>
+
+              <div className="flex items-center justify-center gap-3 py-1">
+                <div className="flex flex-col items-center gap-1 w-24">
+                  <div
+                    className="w-14 h-14 rounded-full p-[3px] shadow-[0_0_16px_rgba(251,191,36,0.65)]"
+                    style={{
+                      background:
+                        'conic-gradient(from 15deg, #fff6c9, #e5a93c, #9b6011, #fbe18f, #d38d22, #fff4bd)',
+                    }}
+                  >
+                    {cpUnionOverlay.senderAvatar ? (
+                      <img
+                        src={cpUnionOverlay.senderAvatar}
+                        alt={cpUnionOverlay.senderName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full rounded-full object-cover bg-slate-900"
+                      />
+                    ) : (
+                      <div className="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-sm font-black text-amber-300">
+                        {cpUnionOverlay.senderName.slice(0, 1)}
+                      </div>
+                    )}
+                  </div>
+                  <span className="text-[11px] font-black text-white truncate max-w-full">
+                    {cpUnionOverlay.senderName}
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-center gap-0.5">
+                  <span className="text-3xl animate-pulse drop-shadow-[0_0_12px_rgba(244,114,182,0.95)]">
+                    💗
+                  </span>
+                  <span className="px-2 py-0.5 rounded-full bg-white/15 border border-pink-300/40 text-[9px] font-black text-pink-100 tabular-nums">
+                    +{cpUnionOverlay.pointsAdded.toLocaleString()} CP
+                  </span>
+                </div>
+
+                <div className="flex flex-col items-center gap-1 w-24">
+                  <div
+                    className="w-14 h-14 rounded-full p-[3px] shadow-[0_0_16px_rgba(251,191,36,0.65)]"
+                    style={{
+                      background:
+                        'conic-gradient(from 15deg, #fff6c9, #e5a93c, #9b6011, #fbe18f, #d38d22, #fff4bd)',
+                    }}
+                  >
+                    {cpUnionOverlay.targetAvatar ? (
+                      <img
+                        src={cpUnionOverlay.targetAvatar}
+                        alt={cpUnionOverlay.targetName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full rounded-full object-cover bg-slate-900"
+                      />
+                    ) : (
+                      <div className="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-sm font-black text-pink-300">
+                        {cpUnionOverlay.targetName.slice(0, 1)}
+                      </div>
+                    )}
+                  </div>
+                  <span className="text-[11px] font-black text-white truncate max-w-full">
+                    {cpUnionOverlay.targetName}
+                  </span>
+                </div>
+              </div>
+
+              <div className="text-[10px] font-bold text-pink-100/90 truncate max-w-full">
+                تم توثيق علاقتهما بهدية {cpUnionOverlay.giftName}
+              </div>
+            </div>
+          </div>
         )}
 
         {/* ================================================================= */}
@@ -2387,6 +2543,18 @@ export const VoiceRoomView: React.FC = () => {
                 ? storeItems.find((i) => i.type === 'frame' && i.id === activeSeatFrameId)
                 : undefined;
               const hasUploadedFrame = isOccupied && Boolean(seatFrame?.previewUrl);
+              const seatCpBond =
+                isOccupied && seat.userId
+                  ? cpBonds.find((b) => b.user1Id === seat.userId || b.user2Id === seat.userId)
+                  : undefined;
+              const seatCpPartnerId = seatCpBond
+                ? seatCpBond.user1Id === seat.userId
+                  ? seatCpBond.user2Id
+                  : seatCpBond.user1Id
+                : null;
+              const isCpPartnerAlsoInRoom = Boolean(
+                seatCpPartnerId && seats8.some((s) => s.userId === seatCpPartnerId)
+              );
 
               return (
                 <button
@@ -2440,6 +2608,17 @@ export const VoiceRoomView: React.FC = () => {
                           style={{ animationDelay: '0.55s' }}
                         />
                       </>
+                    )}
+
+                    {/* CP Couple Connection Aura when seated with active CP bond */}
+                    {seatCpBond && (
+                      <span
+                        className={`absolute inset-0 rounded-full pointer-events-none z-10 ${
+                          isCpPartnerAlsoInRoom
+                            ? 'ring-2 ring-pink-400/90 shadow-[0_0_18px_rgba(244,114,182,0.7)] animate-pulse'
+                            : 'ring-1 ring-pink-400/55 shadow-[0_0_10px_rgba(244,114,182,0.35)]'
+                        }`}
+                      />
                     )}
 
                     {/* Subtle Gift Receive Ring (Skipped for lucky gifts so mic stays borderless) */}
@@ -2559,6 +2738,21 @@ export const VoiceRoomView: React.FC = () => {
                           <ShieldCheck className="w-2.5 h-2.5 text-slate-950" />
                         </span>
                       )}
+
+                    {/* CP Active Bond Heart Marker on Seat */}
+                    {seatCpBond && (
+                      <span
+                        className={`absolute -bottom-1 left-1/2 -translate-x-1/2 z-30 px-1.5 py-0.5 rounded-full text-[8px] font-black tracking-wide flex items-center gap-0.5 shadow-md ${
+                          isCpPartnerAlsoInRoom
+                            ? 'bg-gradient-to-r from-pink-500 to-rose-500 text-white animate-pulse'
+                            : 'bg-pink-950/90 border border-pink-400/70 text-pink-200'
+                        }`}
+                        title="علاقة CP نشطة"
+                      >
+                        <span>{isCpPartnerAlsoInRoom ? '💞' : '💗'}</span>
+                        <span>CP</span>
+                      </span>
+                    )}
 
                     {/* Locked Overlay on Occupied Seat */}
                     {isOccupied && seat.isLocked && (

@@ -142,7 +142,19 @@ class SoundEngine {
   }
 
   public playGiftHitAudio(
-    fallbackType: 'chime' | 'fanfare' | 'roar' | 'magic' | 'laser' | 'applause' | 'slot' | 'dice',
+    fallbackType:
+      | 'chime'
+      | 'fanfare'
+      | 'roar'
+      | 'magic'
+      | 'laser'
+      | 'applause'
+      | 'slot'
+      | 'dice'
+      | 'oud'
+      | 'coin'
+      | 'custom'
+      | 'none',
     customSoundUrl?: string,
     forceMuted = false
   ): void {
@@ -254,8 +266,22 @@ class SoundEngine {
   }
 
   // Gift sounds
-  public playGiftSound(type: 'chime' | 'fanfare' | 'roar' | 'magic' | 'laser' | 'applause' | 'slot' | 'dice') {
-    if (this.isMuted) return;
+  public playGiftSound(
+    type:
+      | 'chime'
+      | 'fanfare'
+      | 'roar'
+      | 'magic'
+      | 'laser'
+      | 'applause'
+      | 'slot'
+      | 'dice'
+      | 'oud'
+      | 'coin'
+      | 'custom'
+      | 'none'
+  ) {
+    if (this.isMuted || type === 'none') return;
     const ctx = this.getContext();
     if (!ctx) return;
 

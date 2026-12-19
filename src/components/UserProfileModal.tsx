@@ -35,6 +35,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     viewingProfileUser,
     currentUser,
     storeItems,
+    vipTiers,
     users,
     setActiveModal,
     activeRoom,
@@ -76,6 +77,9 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
 
   const isMe = liveUser.id === currentUser.id;
 
+  const liveVipTier =
+    liveUser.vipLevel > 0 ? vipTiers.find((t) => t.level === liveUser.vipLevel) : undefined;
+
   const userProfileCard = liveUser.activeProfileCardId
     ? storeItems.find((i) => i.type === 'profile_card' && i.id === liveUser.activeProfileCardId)
     : undefined;
@@ -83,6 +87,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
   const userFrame = liveUser.activeFrameId
     ? storeItems.find((i) => i.type === 'frame' && i.id === liveUser.activeFrameId)
     : undefined;
+
+  const resolvedProfileCardUrl =
+    userProfileCard?.previewUrl?.trim() ||
+    (liveUser.activeProfileCardId !== '' ? liveVipTier?.profileBgUrl?.trim() || '' : '');
+  const resolvedFrameUrl =
+    userFrame?.previewUrl?.trim() ||
+    (liveUser.activeFrameId !== '' ? liveVipTier?.frameUrl?.trim() || '' : '');
 
   const equippedBadgeIds = Array.from(
     new Set([
@@ -166,7 +177,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
     setActiveShowcase((prev) => (prev === sec ? 'none' : sec));
   };
 
-  const hasCustomProfileCard = Boolean(userProfileCard?.previewUrl);
+  const hasCustomProfileCard = Boolean(resolvedProfileCardUrl);
 
   return (
     <>
@@ -187,7 +198,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
             <div className="pointer-events-none absolute top-0 inset-x-0 z-30 flex items-center justify-center">
               <div className="relative w-48 h-32 flex items-center justify-center">
                 {/* Imperial Golden Wings Emblem only on default card */}
-                {!userFrame?.previewUrl && (
+                {!resolvedFrameUrl && (
                   <svg
                     viewBox="0 0 260 140"
                     className="absolute inset-0 w-full h-full drop-shadow-[0_6px_16px_rgba(120,53,15,0.65)]"
@@ -246,25 +257,25 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                 {/* Circular User Avatar */}
                 <div
                   className={
-                    userFrame?.previewUrl
+                    resolvedFrameUrl
                       ? 'relative z-20 w-[78px] h-[78px] rounded-full overflow-hidden shadow-[0_8px_24px_rgba(0,0,0,0.55)]'
                       : 'relative z-20 w-[84px] h-[84px] rounded-full p-[2.5px] bg-gradient-to-b from-white/95 via-amber-200/85 to-amber-500/80 shadow-[0_8px_24px_rgba(0,0,0,0.55)]'
                   }
                 >
-                  <img
-                    src={liveUser.avatar}
+                  <SmartMediaView
+                    mode="thumbnail"
+                    url={liveUser.avatar}
                     alt={liveUser.displayName}
-                    referrerPolicy="no-referrer"
                     className="w-full h-full rounded-full object-cover bg-slate-900"
                   />
                 </div>
 
-                {/* Equipped Custom Avatar Frame Overlay */}
-                {userFrame?.previewUrl && (
+                {/* Equipped Custom Avatar Frame Overlay (Store or VIP) */}
+                {resolvedFrameUrl && (
                   <SmartMediaView
                     mode="thumbnail"
-                    url={userFrame.previewUrl}
-                    alt={userFrame.nameAr}
+                    url={resolvedFrameUrl}
+                    alt={userFrame?.nameAr || `VIP ${liveUser.vipLevel}`}
                     className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[128px] h-[128px] object-contain z-30 drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
                     fallback={null}
                   />
@@ -281,13 +292,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
                 : 'rounded-t-[30px] sm:rounded-[30px] shadow-[0_-12px_45px_rgba(0,0,0,0.68)]'
             }`}
           >
-            {/* Layer 1: Background Image (Custom Uploaded Profile Card Theme OR Royal Golden Imperial Paper) */}
-            {hasCustomProfileCard && userProfileCard?.previewUrl ? (
+            {/* Layer 1: Background Image (Custom Uploaded Profile Card / VIP Theme OR Royal Golden Imperial Paper) */}
+            {hasCustomProfileCard && resolvedProfileCardUrl ? (
               <div className="absolute inset-0 z-0 pointer-events-none select-none">
                 <SmartMediaView
                   mode="thumbnail"
-                  url={userProfileCard.previewUrl}
-                  alt={userProfileCard.nameAr}
+                  url={resolvedProfileCardUrl}
+                  alt={userProfileCard?.nameAr || liveVipTier?.nameAr || 'خلفية الملف الشخصي'}
                   className="w-full h-full object-cover object-top"
                   fallback={null}
                 />
@@ -381,19 +392,19 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
 
                     {/* Centered User Avatar Sitting Cleanly Lower Over Profile Card */}
                     <div className="relative w-28 h-[88px] flex items-center justify-center">
-                      <div className="relative z-20 w-[82px] h-[82px] rounded-full p-[2.5px] bg-gradient-to-b from-white/95 via-amber-200/85 to-amber-500/80 shadow-[0_8px_24px_rgba(0,0,0,0.6)]">
-                        <img
-                          src={liveUser.avatar}
+                      <div className="relative z-20 w-[82px] h-[82px] rounded-full p-[2.5px] bg-gradient-to-b from-white/95 via-amber-200/85 to-amber-500/80 shadow-[0_8px_24px_rgba(0,0,0,0.6)] overflow-hidden">
+                        <SmartMediaView
+                          mode="thumbnail"
+                          url={liveUser.avatar}
                           alt={liveUser.displayName}
-                          referrerPolicy="no-referrer"
                           className="w-full h-full rounded-full object-cover bg-slate-900"
                         />
                       </div>
-                      {userFrame?.previewUrl && (
+                      {resolvedFrameUrl && (
                         <SmartMediaView
                           mode="thumbnail"
-                          url={userFrame.previewUrl}
-                          alt={userFrame.nameAr}
+                          url={resolvedFrameUrl}
+                          alt={userFrame?.nameAr || `VIP ${liveUser.vipLevel}`}
                           className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[120px] h-[120px] object-contain z-30 drop-shadow-[0_4px_14px_rgba(0,0,0,0.5)]"
                           fallback={null}
                         />
@@ -472,11 +483,26 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({ isOpen, onCl
 
               {/* Medals, VIP & Level Badges Strip (الأوسمة والشارات) */}
               <div className="flex items-center justify-center gap-1.5 flex-wrap">
-                {/* VIP Level Shield */}
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#3a0f08] via-[#7c1d10] to-[#3a0f08] border border-amber-300/80 text-[11px] font-black font-mono text-amber-200 shadow-md">
-                  <span>👑</span>
-                  <span>VIP{liveUser.vipLevel}</span>
-                </span>
+                {/* VIP Level Shield / Custom VIP Badge */}
+                {liveVipTier?.badgeUrl?.trim() ? (
+                  <SmartMediaView
+                    mode="thumbnail"
+                    url={liveVipTier.badgeUrl.trim()}
+                    alt={`VIP${liveUser.vipLevel}`}
+                    className="h-6 w-auto max-w-[68px] object-contain drop-shadow"
+                    fallback={
+                      <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#3a0f08] via-[#7c1d10] to-[#3a0f08] border border-amber-300/80 text-[11px] font-black font-mono text-amber-200 shadow-md">
+                        <span>👑</span>
+                        <span>VIP{liveUser.vipLevel}</span>
+                      </span>
+                    }
+                  />
+                ) : (
+                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#3a0f08] via-[#7c1d10] to-[#3a0f08] border border-amber-300/80 text-[11px] font-black font-mono text-amber-200 shadow-md">
+                    <span>👑</span>
+                    <span>VIP{liveUser.vipLevel}</span>
+                  </span>
+                )}
 
                 {/* Wealth / User Level Shield */}
                 <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-lg bg-gradient-to-r from-[#1e3a8a] to-[#3730a3] border border-amber-300/70 text-[11px] font-black font-mono tabular-nums text-white shadow-md">

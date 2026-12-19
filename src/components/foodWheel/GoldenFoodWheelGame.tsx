@@ -265,7 +265,7 @@ export const GoldenFoodWheelGame: React.FC<GoldenFoodWheelGameProps> = ({
           const totalStaked = Object.values(currentBets).reduce((acc, v) => acc + (v || 0), 0);
           const totalWon = calculatePayout(currentBets, outcome, activeSettings.multipliers);
 
-          // Settle against real user wallet in AppContext + Firestore ledger
+          // Settle against real user wallet in AppContext + Supabase ledger
           if (totalStaked > 0) {
             applyGameRoundResultRef.current({
               betCoins: totalStaked,

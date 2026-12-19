@@ -12,6 +12,7 @@ import { Readable } from "stream";
 import { fileURLToPath } from "url";
 import { WebSocketServer, WebSocket } from "ws";
 import agoraTokenPkg from "agora-token";
+import { createClient } from "@supabase/supabase-js";
 
 const { RtcRole, RtcTokenBuilder } = agoraTokenPkg;
 
@@ -976,8 +977,19 @@ let runtimeAgoraCertificate = isValidHex32(process.env.AGORA_APP_CERTIFICATE || 
   ? (process.env.AGORA_APP_CERTIFICATE || "").trim()
   : "";
 
-const FIREBASE_PUBLIC_WEB_API_KEY =
-  (process.env.VITE_FIREBASE_API_KEY || "AIzaSyA9CA6-Djxuq4yog2N8svUa54odS0flMSY").trim();
+const SUPABASE_PROJECT_ID =
+  (process.env.SUPABASE_PROJECT_ID || process.env.VITE_SUPABASE_PROJECT_ID || "rujxqwdeedpktdtqkapn").trim();
+const SUPABASE_URL =
+  (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || `https://${SUPABASE_PROJECT_ID}.supabase.co`).trim();
+const SUPABASE_SERVER_KEY =
+  (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || "").trim();
+const supabaseServerClient =
+  SUPABASE_URL && SUPABASE_SERVER_KEY
+    ? createClient(SUPABASE_URL, SUPABASE_SERVER_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false },
+      })
+    : null;
+
 const SERVER_ADMIN_EMAIL_ALLOWLIST = new Set(
   [
     DEFAULT_OWNER_ADMIN_EMAIL,
@@ -988,9 +1000,9 @@ const SERVER_ADMIN_EMAIL_ALLOWLIST = new Set(
     (process.env.VITE_ADMIN_EMAIL || "").trim().toLowerCase(),
   ].filter(Boolean)
 );
-const firebaseTokenCache = new Map<string, { email: string; uid: string; expMs: number }>();
+const supabaseTokenCache = new Map<string, { email: string; uid: string; expMs: number }>();
 
-function isFirebasePrincipalAuthorized(cleanEmail: string, cleanUid: string): boolean {
+function isSupabasePrincipalAuthorized(cleanEmail: string, cleanUid: string): boolean {
   if (cleanUid && serverDashboardState.deletedUserIds.includes(cleanUid)) {
     return false;
   }
@@ -1006,47 +1018,40 @@ function isFirebasePrincipalAuthorized(cleanEmail: string, cleanUid: string): bo
   return allowedByEmail || allowedByPromotedUid;
 }
 
-async function verifyFirebaseAdminIdToken(
-  idToken: string
+async function verifySupabaseAdminAccessToken(
+  accessToken: string
 ): Promise<{ ok: boolean; email?: string; uid?: string }> {
-  if (!idToken || idToken.length < 40 || idToken.length > 8192) return { ok: false };
+  if (!supabaseServerClient || !accessToken || accessToken.length < 40 || accessToken.length > 8192) {
+    return { ok: false };
+  }
   const now = Date.now();
-  const cached = firebaseTokenCache.get(idToken);
+  const cached = supabaseTokenCache.get(accessToken);
   if (cached && cached.expMs > now) {
-    if (!isFirebasePrincipalAuthorized(cached.email, cached.uid)) {
-      firebaseTokenCache.delete(idToken);
+    if (!isSupabasePrincipalAuthorized(cached.email, cached.uid)) {
+      supabaseTokenCache.delete(accessToken);
       return { ok: false };
     }
     return { ok: true, email: cached.email || cached.uid, uid: cached.uid };
   }
   try {
-    const res = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(
-        FIREBASE_PUBLIC_WEB_API_KEY
-      )}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken }),
-      }
-    );
-    if (!res.ok) return { ok: false };
-    const data = (await res.json()) as {
-      users?: Array<{ localId?: string; email?: string; emailVerified?: boolean; disabled?: boolean }>;
-    };
-    const fbUser = data.users?.[0];
-    const cleanEmail = (fbUser?.email || "").trim().toLowerCase();
-    const cleanUid = (fbUser?.localId || "").trim();
-    if ((!cleanEmail && !cleanUid) || fbUser?.disabled) return { ok: false };
+    const { data, error } = await supabaseServerClient.auth.getUser(accessToken);
+    if (error || !data?.user) return { ok: false };
+    const cleanEmail = (data.user.email || "").trim().toLowerCase();
+    const cleanUid = (data.user.id || "").trim();
+    if (!cleanEmail && !cleanUid) return { ok: false };
 
-    if (!isFirebasePrincipalAuthorized(cleanEmail, cleanUid)) {
+    if (!isSupabasePrincipalAuthorized(cleanEmail, cleanUid)) {
       return { ok: false };
     }
 
-    if (firebaseTokenCache.size > 100) {
-      firebaseTokenCache.clear();
+    if (supabaseTokenCache.size > 100) {
+      supabaseTokenCache.clear();
     }
-    firebaseTokenCache.set(idToken, { email: cleanEmail, uid: cleanUid, expMs: now + 5 * 60 * 1000 });
+    supabaseTokenCache.set(accessToken, {
+      email: cleanEmail,
+      uid: cleanUid,
+      expMs: now + 5 * 60 * 1000,
+    });
     return { ok: true, email: cleanEmail || cleanUid, uid: cleanUid };
   } catch {
     return { ok: false };
@@ -1068,10 +1073,10 @@ async function verifyAdminAuthToken(
       return { ok: false, error: "جلسة المدير منتهية أو غير صالحة." };
     }
 
-    // Also accept Firebase Auth ID tokens for verified admin emails (qweee3-cafb0)
-    const fbCheck = await verifyFirebaseAdminIdToken(bearerToken);
-    if (fbCheck.ok) {
-      return { ok: true, email: fbCheck.email };
+    // Also accept Supabase Auth access tokens for verified admin emails (rujxqwdeedpktdtqkapn)
+    const sbCheck = await verifySupabaseAdminAccessToken(bearerToken);
+    if (sbCheck.ok) {
+      return { ok: true, email: sbCheck.email };
     }
   }
 
@@ -1337,7 +1342,7 @@ async function startServer() {
   const catalogJsonParser = express.json({ limit: "25mb" });
   const avatarJsonParser = express.json({ limit: "1mb" });
   app.use((req, res, next) => {
-    if (req.path.startsWith("/api/admin/catalog")) {
+    if (req.path.startsWith("/api/admin/catalog") || req.path === "/api/admin/commands") {
       catalogJsonParser(req, res, next);
       return;
     }
@@ -1942,27 +1947,27 @@ async function startServer() {
     });
   });
 
-  // Exchange a verified Firebase Auth ID token (Google or Email) for a persistent server admin session
-  app.post("/api/admin/auth/firebase-exchange", async (req, res) => {
+  // Exchange a verified Supabase Auth access token (Google or Email) for a persistent server admin session
+  app.post("/api/admin/auth/supabase-exchange", async (req, res) => {
     res.setHeader("Cache-Control", "no-store");
-    const idToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
-    if (!idToken) {
-      res.status(401).json({ error: "مطلوب توكن مصادقة Firebase." });
+    const accessToken = (req.headers.authorization || "").replace(/^Bearer\s+/i, "").trim();
+    if (!accessToken) {
+      res.status(401).json({ error: "مطلوب توكن مصادقة Supabase." });
       return;
     }
-    const fbCheck = await verifyFirebaseAdminIdToken(idToken);
-    if (!fbCheck.ok || !fbCheck.email) {
+    const sbCheck = await verifySupabaseAdminAccessToken(accessToken);
+    if (!sbCheck.ok || !sbCheck.email) {
       res.status(403).json({ error: "هذا الحساب غير مخوّل كمدير على السيرفر." });
       return;
     }
     const displayName = claimedAdminCredential?.displayName || "مدير التطبيق";
     const exp = Date.now() + ADMIN_SESSION_TTL_MS;
-    const token = signAdminSessionToken({ email: fbCheck.email, displayName, exp });
+    const token = signAdminSessionToken({ email: sbCheck.email, displayName, exp });
     setAdminSessionCookie(req, res, token);
     res.json({
       ok: true,
       token,
-      email: fbCheck.email,
+      email: sbCheck.email,
       displayName,
       expiresAt: exp,
     });
@@ -3410,7 +3415,7 @@ async function startServer() {
     }
 
     try {
-      // Compact avatars (<= 3950 chars) are stored directly inline so they never 404 across restarts/instances and sync to Firestore
+      // Compact avatars (<= 3950 chars) are stored directly inline so they never 404 across restarts/instances and sync to Supabase
       if (imageDataUrl.length <= 3950) {
         const prev = serverDashboardState.userOverrides[rawUserId] || {};
         serverDashboardState.userOverrides[rawUserId] = {

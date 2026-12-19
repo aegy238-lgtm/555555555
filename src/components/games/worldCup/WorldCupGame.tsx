@@ -80,7 +80,7 @@ export const WorldCupGame: React.FC<WorldCupGameProps> = ({
   const { currentUser, applyGameRoundResult, setActiveModal: setAppModal } = useApp();
 
   const resolvedConfig = useMemo(() => {
-    const m = gameConfig.worldCupConfig?.multipliers || {};
+    const m: Partial<NonNullable<NonNullable<typeof gameConfig.worldCupConfig>['multipliers']>> = gameConfig.worldCupConfig?.multipliers || {};
     return {
       winRate: Math.max(0, Math.min(100, Math.round(gameConfig.winRatePercent ?? 35))),
       roundDuration: Math.max(
@@ -292,7 +292,7 @@ export const WorldCupGame: React.FC<WorldCupGameProps> = ({
 
       const totalCredit = userWin + jackpotWin;
 
-      // Settle against real wallet + Firestore ledger
+      // Settle against real wallet + Supabase ledger
       if (totalUserBet > 0) {
         applyGameRoundResultRef.current({
           betCoins: totalUserBet,

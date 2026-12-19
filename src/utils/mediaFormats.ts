@@ -1,262 +1,222 @@
-export type DetectedMediaKind = 'video' | 'animated_image' | 'image' | 'svga' | 'unknown';
-
-const VIDEO_EXTS = ['mp4', 'vap', 'webm', 'mov', 'm4v', 'ogv', 'mkv'];
-const ANIMATED_IMG_EXTS = ['gif', 'webp', 'apng'];
-const STATIC_IMG_EXTS = ['png', 'jpg', 'jpeg', 'svg', 'avif', 'bmp', 'ico'];
-const SVGA_EXTS = ['svga'];
-const AUDIO_EXTS = ['mp3', 'wav', 'ogg', 'm4a', 'aac', 'flac', 'opus', 'weba'];
-
-export function isLikelySvgaUrl(url?: string | null): boolean {
-  const clean = normalizeMediaUrl(url).toLowerCase();
-  if (!clean) return false;
-  if (
-    clean.startsWith('data:application/x-svga') ||
-    clean.startsWith('data:application/svga') ||
-    clean.startsWith('data:application/zip')
-  ) {
-    return true;
-  }
-  const pathPart = clean.split('#')[0].split('?')[0];
-  if (pathPart.endsWith('.svga')) return true;
-  if (/[?&](?:format|fm|f|ext|type|mime|mime_type)=svga(?:&|$)/.test(clean)) return true;
-  return false;
-}
-
-export function isLikelyVapUrl(url?: string | null): boolean {
-  const clean = normalizeMediaUrl(url).toLowerCase();
-  if (!clean) return false;
-  const pathPart = clean.split('#')[0].split('?')[0];
-  if (pathPart.endsWith('.vap')) return true;
-  if (/[/_.-]vap[/_.-]|[?&]vap=1|[?&]format=vap|[?&]type=vap/.test(clean)) return true;
-  return false;
-}
+export type MediaKind = 'video' | 'animated_image' | 'image' | 'svga' | 'audio' | 'unknown';
 
 export function normalizeMediaUrl(url?: string | null): string {
-  if (!url) return '';
+  if (typeof url !== 'string') return '';
   return url.trim();
 }
 
-export function detectMediaKind(url?: string | null): DetectedMediaKind {
-  const clean = normalizeMediaUrl(url);
-  if (!clean) return 'unknown';
+export function detectMediaKind(rawUrl?: string | null): MediaKind {
+  const url = normalizeMediaUrl(rawUrl);
+  if (!url) return 'unknown';
 
-  const lower = clean.toLowerCase();
+  const lower = url.toLowerCase();
 
-  if (isLikelySvgaUrl(clean)) return 'svga';
-
-  // Check data URIs first
   if (lower.startsWith('data:')) {
     if (lower.startsWith('data:video/')) return 'video';
     if (
       lower.startsWith('data:image/gif') ||
-      lower.startsWith('data:image/webp') ||
-      lower.startsWith('data:image/apng')
+      lower.startsWith('data:image/apng') ||
+      lower.startsWith('data:image/webp')
     ) {
       return 'animated_image';
     }
     if (lower.startsWith('data:image/')) return 'image';
+    if (lower.startsWith('data:application/x-svga') || lower.includes('svga')) return 'svga';
+    if (lower.startsWith('data:audio/')) return 'audio';
+    return 'unknown';
   }
 
-  // Extract extension from pathname (ignore query & hash)
-  const pathPart = lower.split('#')[0].split('?')[0];
-  const lastSegment = pathPart.split('/').pop() || '';
-  const dotIdx = lastSegment.lastIndexOf('.');
-  if (dotIdx > 0) {
-    const ext = lastSegment.slice(dotIdx + 1);
-    if (SVGA_EXTS.includes(ext)) return 'svga';
-    if (VIDEO_EXTS.includes(ext)) return 'video';
-    if (ANIMATED_IMG_EXTS.includes(ext)) return 'animated_image';
-    if (STATIC_IMG_EXTS.includes(ext)) return 'image';
-  }
-
-  // Inspect common CDN / storage query parameter hints
-  const queryPart = lower.includes('?') ? lower.split('?')[1].split('#')[0] : '';
-  if (queryPart) {
-    const formatMatch = queryPart.match(/(?:^|&)(?:format|fm|f|ext|type|mime|mime_type)=([^&]+)/);
-    if (formatMatch) {
-      const val = decodeURIComponent(formatMatch[1]);
-      if (val.includes('svga')) {
-        return 'svga';
-      }
-      if (VIDEO_EXTS.some((ext) => val.includes(ext)) || val.includes('video')) {
-        return 'video';
-      }
-      if (ANIMATED_IMG_EXTS.some((ext) => val.includes(ext))) {
-        return 'animated_image';
-      }
-      if (STATIC_IMG_EXTS.some((ext) => val.includes(ext)) || val.includes('image')) {
-        return 'image';
-      }
+  let pathname = lower;
+  let search = '';
+  try {
+    const parsed = new URL(url, 'https://example.com');
+    pathname = parsed.pathname.toLowerCase();
+    search = parsed.search.toLowerCase();
+  } catch {
+    const qIdx = lower.indexOf('?');
+    if (qIdx >= 0) {
+      pathname = lower.slice(0, qIdx);
+      search = lower.slice(qIdx);
     }
   }
 
-  if (isLikelyVapUrl(clean)) return 'video';
+  const formatHintMatch = search.match(/[?&](?:format|ext|type|fm)=([a-z0-9]+)/i);
+  const formatHint = formatHintMatch ? formatHintMatch[1].toLowerCase() : '';
+
+  if (
+    pathname.endsWith('.svga') ||
+    formatHint === 'svga' ||
+    lower.includes('.svga?')
+  ) {
+    return 'svga';
+  }
+
+  if (
+    /\.(mp4|webm|mov|m4v|ogv)$/.test(pathname) ||
+    ['mp4', 'webm', 'mov', 'm4v', 'ogv'].includes(formatHint)
+  ) {
+    return 'video';
+  }
+
+  if (
+    /\.(gif|apng|webp)$/.test(pathname) ||
+    ['gif', 'apng', 'webp'].includes(formatHint)
+  ) {
+    return 'animated_image';
+  }
+
+  if (
+    /\.(png|jpe?g|svg|bmp|avif|ico)$/.test(pathname) ||
+    ['png', 'jpg', 'jpeg', 'svg', 'bmp', 'avif'].includes(formatHint)
+  ) {
+    return 'image';
+  }
+
+  if (
+    /\.(mp3|wav|ogg|m4a|aac|flac)$/.test(pathname) ||
+    ['mp3', 'wav', 'ogg', 'm4a', 'aac'].includes(formatHint)
+  ) {
+    return 'audio';
+  }
 
   return 'unknown';
 }
 
-export function getMediaFormatLabel(url?: string | null): string {
-  const clean = normalizeMediaUrl(url);
-  if (!clean) return '';
+export function getMediaFormatLabel(rawUrl?: string | null): string {
+  const url = normalizeMediaUrl(rawUrl);
+  if (!url) return 'MEDIA';
+  const lower = url.toLowerCase();
 
-  if (isLikelySvgaUrl(clean)) return 'SVGA';
-  if (isLikelyVapUrl(clean)) return 'VAP';
-
-  const lower = clean.toLowerCase();
-  if (lower.startsWith('data:video/')) {
-    const mime = lower.slice(11).split(';')[0].toUpperCase();
-    return mime || 'VIDEO';
+  if (lower.startsWith('data:')) {
+    const mimeMatch = lower.match(/^data:([^;,]+)/);
+    const mime = mimeMatch ? mimeMatch[1] : '';
+    if (mime.includes('svga')) return 'SVGA';
+    if (mime.includes('apng')) return 'APNG';
+    if (mime.includes('svg')) return 'SVG';
+    if (mime.includes('jpeg')) return 'JPG';
+    const part = mime.split('/')[1];
+    return part ? part.toUpperCase() : 'MEDIA';
   }
-  if (lower.startsWith('data:image/')) {
-    const mime = lower.slice(11).split(';')[0].replace('+XML', '').toUpperCase();
-    return mime || 'IMG';
-  }
 
-  const pathPart = lower.split('#')[0].split('?')[0];
-  const lastSegment = pathPart.split('/').pop() || '';
-  const dotIdx = lastSegment.lastIndexOf('.');
-  if (dotIdx > 0) {
-    const ext = lastSegment.slice(dotIdx + 1).toUpperCase();
-    if (
-      SVGA_EXTS.includes(ext.toLowerCase()) ||
-      VIDEO_EXTS.includes(ext.toLowerCase()) ||
-      ANIMATED_IMG_EXTS.includes(ext.toLowerCase()) ||
-      STATIC_IMG_EXTS.includes(ext.toLowerCase()) ||
-      AUDIO_EXTS.includes(ext.toLowerCase())
-    ) {
-      return ext;
+  let pathname = lower;
+  let search = '';
+  try {
+    const parsed = new URL(url, 'https://example.com');
+    pathname = parsed.pathname.toLowerCase();
+    search = parsed.search.toLowerCase();
+  } catch {
+    const qIdx = lower.indexOf('?');
+    if (qIdx >= 0) {
+      pathname = lower.slice(0, qIdx);
+      search = lower.slice(qIdx);
     }
   }
 
-  const kind = detectMediaKind(clean);
-  if (kind === 'svga') return 'SVGA';
-  if (kind === 'video') return 'VIDEO';
-  if (kind === 'animated_image') return 'GIF/WEBP';
-  if (kind === 'image') return 'IMG';
-  return 'URL';
-}
-
-export function clampEffectDurationSec(sec?: number | null, fallbackSec = 5): number {
-  if (typeof sec !== 'number' || !Number.isFinite(sec) || sec < 1) {
-    return fallbackSec;
+  const extMatch = pathname.match(/\.([a-z0-9]{2,5})$/i);
+  if (extMatch) {
+    const ext = extMatch[1].toUpperCase();
+    return ext === 'JPEG' ? 'JPG' : ext;
   }
-  return Math.min(120, Math.round(sec));
+
+  const formatHint = search.match(/[?&](?:format|ext|type|fm)=([a-z0-9]+)/i);
+  if (formatHint) {
+    const ext = formatHint[1].toUpperCase();
+    return ext === 'JPEG' ? 'JPG' : ext;
+  }
+
+  return 'MEDIA';
 }
 
-export interface ResolvedGiftStageMedia {
-  mediaUrl?: string;
+export function clampEffectDurationSec(
+  value: number | string | undefined | null,
+  fallbackSec = 5
+): number {
+  const num = typeof value === 'number' ? value : Number(value);
+  if (!Number.isFinite(num) || num <= 0) {
+    return Math.max(1, Math.min(120, Math.round(fallbackSec)));
+  }
+  return Math.max(1, Math.min(120, num));
+}
+
+export interface ResolvedEntranceStageMedia {
+  primaryUrl: string;
   fallbackUrl?: string;
+  previewThumbUrl?: string;
+  kind: MediaKind;
+  isVideoEntrance: boolean;
   preferVideo: boolean;
   durationMs: number;
   hasExplicitDuration: boolean;
 }
 
-export function resolveGiftStageMedia(gift: {
-  videoUrl?: string;
-  imageUrl?: string;
-  effectDurationSec?: number;
-}): ResolvedGiftStageMedia {
-  const cleanVideo = normalizeMediaUrl(gift.videoUrl);
-  const cleanImage = normalizeMediaUrl(gift.imageUrl);
+export function resolveEntranceStageMedia(input?: {
+  videoUrl?: string | null;
+  previewUrl?: string | null;
+  effectDurationSec?: number | null;
+  fallbackDurationSec?: number;
+} | null): ResolvedEntranceStageMedia {
+  const rawVideo = normalizeMediaUrl(input?.videoUrl);
+  const rawPreview = normalizeMediaUrl(input?.previewUrl);
+  const primaryUrl = rawVideo || rawPreview;
+  const fallbackUrl = rawVideo && rawPreview && rawVideo !== rawPreview ? rawPreview : undefined;
+  const previewThumbUrl = rawPreview || (detectMediaKind(rawVideo) !== 'video' ? rawVideo : undefined);
+  const kind = detectMediaKind(primaryUrl);
+  const isVideoEntrance = kind === 'video';
   const hasExplicitDuration =
-    typeof gift.effectDurationSec === 'number' &&
-    Number.isFinite(gift.effectDurationSec) &&
-    gift.effectDurationSec >= 1;
-  const durationMs = (hasExplicitDuration ? clampEffectDurationSec(gift.effectDurationSec, 6) : 6) * 1000;
-
-  if (cleanVideo) {
-    const videoKind = detectMediaKind(cleanVideo);
-    return {
-      mediaUrl: cleanVideo,
-      fallbackUrl: cleanImage || undefined,
-      preferVideo: videoKind === 'video' || videoKind === 'unknown',
-      durationMs,
-      hasExplicitDuration,
-    };
-  }
-
-  if (cleanImage) {
-    const imgKind = detectMediaKind(cleanImage);
-    return {
-      mediaUrl: cleanImage,
-      preferVideo: imgKind === 'video',
-      durationMs,
-      hasExplicitDuration,
-    };
-  }
+    typeof input?.effectDurationSec === 'number' &&
+    Number.isFinite(input.effectDurationSec) &&
+    input.effectDurationSec > 0;
+  const durationSec = hasExplicitDuration
+    ? clampEffectDurationSec(input?.effectDurationSec, input?.fallbackDurationSec ?? 6)
+    : clampEffectDurationSec(input?.fallbackDurationSec ?? 6, 6);
 
   return {
-    mediaUrl: undefined,
-    preferVideo: false,
-    durationMs,
+    primaryUrl,
+    fallbackUrl,
+    previewThumbUrl,
+    kind,
+    isVideoEntrance,
+    preferVideo: isVideoEntrance,
+    durationMs: Math.round(durationSec * 1000),
     hasExplicitDuration,
   };
 }
 
-export interface ResolvedEntranceStageMedia {
-  primaryUrl?: string;
-  previewThumbUrl?: string;
+export interface ResolvedGiftStageMedia {
+  mediaUrl: string;
+  fallbackUrl?: string;
+  kind: MediaKind;
   preferVideo: boolean;
-  isVideoEntrance: boolean;
   durationMs: number;
   hasExplicitDuration: boolean;
 }
 
-export function resolveEntranceStageMedia(item?: {
-  videoUrl?: string;
-  previewUrl?: string;
-  effectDurationSec?: number;
-} | null): ResolvedEntranceStageMedia {
-  if (!item) {
-    return {
-      primaryUrl: undefined,
-      previewThumbUrl: undefined,
-      preferVideo: false,
-      isVideoEntrance: false,
-      durationMs: 4500,
-      hasExplicitDuration: false,
-    };
-  }
-
-  const cleanVideo = normalizeMediaUrl(item.videoUrl);
-  const cleanPreview = normalizeMediaUrl(item.previewUrl);
+export function resolveGiftStageMedia(input: {
+  videoUrl?: string | null;
+  imageUrl?: string | null;
+  effectDurationSec?: number | null;
+  fallbackDurationSec?: number;
+}): ResolvedGiftStageMedia {
+  const rawVideo = normalizeMediaUrl(input.videoUrl);
+  const rawImage = normalizeMediaUrl(input.imageUrl);
+  const mediaUrl = rawVideo || rawImage;
+  const fallbackUrl = rawVideo && rawImage && rawVideo !== rawImage ? rawImage : undefined;
+  const kind = detectMediaKind(mediaUrl);
+  const preferVideo = kind === 'video';
   const hasExplicitDuration =
-    typeof item.effectDurationSec === 'number' &&
-    Number.isFinite(item.effectDurationSec) &&
-    item.effectDurationSec >= 1;
-
-  if (cleanVideo) {
-    const kind = detectMediaKind(cleanVideo);
-    const isVideo = kind === 'video' || kind === 'unknown';
-    return {
-      primaryUrl: cleanVideo,
-      previewThumbUrl: cleanPreview || undefined,
-      preferVideo: isVideo,
-      isVideoEntrance: isVideo,
-      durationMs: (hasExplicitDuration ? clampEffectDurationSec(item.effectDurationSec, 7) : 7) * 1000,
-      hasExplicitDuration,
-    };
-  }
-
-  if (cleanPreview) {
-    const kind = detectMediaKind(cleanPreview);
-    const isVideo = kind === 'video';
-    return {
-      primaryUrl: cleanPreview,
-      previewThumbUrl: cleanPreview,
-      preferVideo: isVideo,
-      isVideoEntrance: isVideo,
-      durationMs: (hasExplicitDuration ? clampEffectDurationSec(item.effectDurationSec, 7) : 7) * 1000,
-      hasExplicitDuration,
-    };
-  }
+    typeof input.effectDurationSec === 'number' &&
+    Number.isFinite(input.effectDurationSec) &&
+    input.effectDurationSec > 0;
+  const durationSec = hasExplicitDuration
+    ? clampEffectDurationSec(input.effectDurationSec, input.fallbackDurationSec ?? 5)
+    : clampEffectDurationSec(input.fallbackDurationSec ?? 5, 5);
 
   return {
-    primaryUrl: undefined,
-    previewThumbUrl: undefined,
-    preferVideo: false,
-    isVideoEntrance: false,
-    durationMs: (hasExplicitDuration ? clampEffectDurationSec(item.effectDurationSec, 5) : 4.5) * 1000,
+    mediaUrl,
+    fallbackUrl,
+    kind,
+    preferVideo,
+    durationMs: Math.round(durationSec * 1000),
     hasExplicitDuration,
   };
 }

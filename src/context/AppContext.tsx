@@ -27,7 +27,10 @@ import {
   CpBond,
   CpCenterConfig,
   RoomEmote,
+  AppStripsConfig,
+  GlobalGiftStripBroadcast,
 } from '../types';
+import { uploadAdminMediaFile, type ProcessedGiftImageResult } from '../utils/giftImageUpload';
 import { translations, Translations } from '../utils/i18n';
 import {
   INITIAL_USERS,
@@ -55,49 +58,49 @@ import { resolveEntranceStageMedia } from '../utils/mediaFormats';
 import { agoraVoice, getAgoraConfig } from '../utils/agoraVoice';
 import { selfHostedVoice } from '../utils/selfHostedVoice';
 import {
-  auth,
-  FIREBASE_PROJECT_ID,
-  FIREBASE_DATABASE_ID,
-  testConnection,
-  onAuthStateChanged,
-  signInWithGooglePopup,
-  signInFirebaseEmail,
-  registerFirebaseEmail,
-  ensureFirebaseAdminAuth,
-  updateFirebaseAdminPasswordIfSignedIn,
-  resendFirebaseVerificationEmail,
-  reloadFirebaseUser,
-  getFirebaseIdToken,
-  signOutFirebase,
-  type FirebaseUser,
-  type FirebaseConnectionStatus,
-} from '../utils/firebase';
+  supabase,
+  SUPABASE_PROJECT_ID,
+  testSupabaseConnection,
+  onSupabaseAuthStateChange,
+  signInWithGoogleSupabase,
+  signInSupabaseEmail,
+  registerSupabaseEmail,
+  ensureSupabaseAdminAuth,
+  updateSupabaseAdminPasswordIfSignedIn,
+  resendSupabaseVerificationEmail,
+  reloadSupabaseUser,
+  getSupabaseAccessToken,
+  signOutSupabase,
+  type SupabaseUser,
+  type SupabaseConnectionStatus,
+} from '../utils/supabase';
 import {
-  saveGiftToFirestore,
-  deleteGiftFromFirestore,
-  saveStoreItemToFirestore,
-  deleteStoreItemFromFirestore,
-  saveRoomBackgroundToFirestore,
-  deleteRoomBackgroundFromFirestore,
-  saveUserToFirestore,
-  deleteUserFromFirestore,
-  saveUserInventoryToFirestore,
-  saveRoomToFirestore,
-  deleteRoomFromFirestore,
-  saveRoomMessageToFirestore,
-  publishRoomLiveEventToFirestore,
-  saveTransactionToFirestore,
-  saveAgencyToFirestore,
-  saveAgentToFirestore,
-  saveLuckyConfigToFirestore,
-  saveBettingGamesToFirestore,
-  saveRocketLevelsToFirestore,
-  saveAdminUserIdsToFirestore,
-  saveAgoraConfigToFirestore,
-  saveGlobalJackpotToFirestore,
-  saveVipTiersToFirestore,
-  saveHeroBannersToFirestore,
-  seedAllAppDataToFirestore,
+  saveGiftToSupabase,
+  deleteGiftFromSupabase,
+  saveStoreItemToSupabase,
+  deleteStoreItemFromSupabase,
+  saveRoomBackgroundToSupabase,
+  deleteRoomBackgroundFromSupabase,
+  saveUserToSupabase,
+  deleteUserFromSupabase,
+  saveUserInventoryToSupabase,
+  saveRoomToSupabase,
+  deleteRoomFromSupabase,
+  saveRoomMessageToSupabase,
+  publishRoomLiveEventToSupabase,
+  saveTransactionToSupabase,
+  saveAgencyToSupabase,
+  saveAgentToSupabase,
+  saveLuckyConfigToSupabase,
+  saveBettingGamesToSupabase,
+  saveRocketLevelsToSupabase,
+  saveAdminUserIdsToSupabase,
+  saveAgoraConfigToSupabase,
+  saveGlobalJackpotToSupabase,
+  saveVipTiersToSupabase,
+  saveHeroBannersToSupabase,
+  saveStripsConfigToSupabase,
+  seedAllAppDataToSupabase,
   subscribeGiftsCollection,
   subscribeStoreItemsCollection,
   subscribeRoomBackgroundsCollection,
@@ -109,7 +112,7 @@ import {
   subscribeTransactionsCollection,
   subscribeAppSettings,
   subscribeRoomMessagesAndEvents,
-} from '../utils/auravoiceFirestore';
+} from '../utils/auravoiceSupabase';
 
 interface FlyingGiftState {
   id: string;
@@ -230,6 +233,12 @@ interface AppContextType {
   consumeBagGift: (giftId: string, count: number) => boolean;
   globalJackpotBanner: GlobalJackpotBannerState | null;
   triggerGlobalJackpotBanner: (payload: Omit<GlobalJackpotBannerState, 'id' | 'createdAt'>) => void;
+  stripsConfig: AppStripsConfig;
+  globalGiftStripEvent: GlobalGiftStripBroadcast | null;
+  triggerGlobalGiftStrip: (payload: Omit<GlobalGiftStripBroadcast, 'id' | 'createdAt'>) => void;
+  adminSaveStripsConfig: (cfg: AppStripsConfig) => Promise<{ ok: boolean; error?: string }>;
+  adminResetStripsConfig: () => void;
+  adminUploadMediaFile: (file: File, options?: { maxDim?: number; maxDataUrlChars?: number }) => Promise<ProcessedGiftImageResult>;
   evaluateLuckyGiftWin: (
     gift: GiftItem,
     count: number,
@@ -335,7 +344,7 @@ interface AppContextType {
   adminToggleBan: (userId: string) => void;
   adminToggleMute: (userId: string) => void;
   adminSetVipLevel: (userId: string, level: number) => void;
-  adminSaveVipTiers: (tiers: VipTier[]) => void;
+  adminSaveVipTiers: (tiers: VipTier[]) => Promise<{ ok: boolean; error?: string }>;
   adminResetVipTiers: () => void;
   adminSaveHeroBanners: (banners: HeroBannerItem[]) => void;
   adminResetHeroBanners: () => void;
@@ -384,14 +393,14 @@ interface AppContextType {
   switchUserIdentity: (userId: string) => void;
   triggerSoundboard: (type: 'applause' | 'oud' | 'fanfare' | 'roar' | 'magic') => void;
 
-  // Auth & Cloud Sync (Firebase + Server)
+  // Auth & Cloud Sync (Supabase + Server)
   authUser: LocalAuthUser | null;
-  firebaseUser: FirebaseUser | null;
-  firebaseStatus: FirebaseConnectionStatus;
-  refreshFirebaseConnection: () => Promise<FirebaseConnectionStatus>;
-  syncAllDataToFirebase: () => Promise<{ ok: boolean; message: string }>;
-  resendFirebaseVerification: () => Promise<{ ok: boolean; message: string }>;
-  reloadFirebaseAuthStatus: () => Promise<boolean>;
+  supabaseUser: SupabaseUser | null;
+  supabaseStatus: SupabaseConnectionStatus;
+  refreshSupabaseConnection: () => Promise<SupabaseConnectionStatus>;
+  syncAllDataToSupabase: () => Promise<{ ok: boolean; message: string }>;
+  resendSupabaseVerification: () => Promise<{ ok: boolean; message: string }>;
+  reloadSupabaseAuthStatus: () => Promise<boolean>;
   authReady: boolean;
   authLoading: boolean;
   authError: string | null;
@@ -1100,6 +1109,63 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             typeof t.bubbleUrl === 'string' && t.bubbleUrl.trim()
               ? t.bubbleUrl.trim()
               : undefined,
+          emblemUrl:
+            typeof t.emblemUrl === 'string' && t.emblemUrl.trim()
+              ? t.emblemUrl.trim()
+              : undefined,
+          profileBgUrl:
+            typeof t.profileBgUrl === 'string' && t.profileBgUrl.trim()
+              ? t.profileBgUrl.trim()
+              : undefined,
+          micWaveUrl:
+            typeof t.micWaveUrl === 'string' && t.micWaveUrl.trim()
+              ? t.micWaveUrl.trim()
+              : undefined,
+          homeCoverUrl:
+            typeof t.homeCoverUrl === 'string' && t.homeCoverUrl.trim()
+              ? t.homeCoverUrl.trim()
+              : undefined,
+          carUrl:
+            typeof t.carUrl === 'string' && t.carUrl.trim()
+              ? t.carUrl.trim()
+              : undefined,
+          promoNoteAr:
+            typeof t.promoNoteAr === 'string' && t.promoNoteAr.trim()
+              ? t.promoNoteAr.trim()
+              : undefined,
+          nobleItems: Array.isArray(t.nobleItems)
+            ? t.nobleItems
+                .filter((item): item is NonNullable<VipTier['nobleItems']>[number] =>
+                  Boolean(item && typeof item === 'object' && typeof item.titleAr === 'string')
+                )
+                .slice(0, 24)
+                .map((item, itemIdx) => ({
+                  id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `noble_${itemIdx + 1}`,
+                  kind: item.kind || 'custom',
+                  titleAr: item.titleAr.trim(),
+                  titleEn: typeof item.titleEn === 'string' && item.titleEn.trim() ? item.titleEn.trim() : undefined,
+                  mediaUrl: typeof item.mediaUrl === 'string' && item.mediaUrl.trim() ? item.mediaUrl.trim() : undefined,
+                  icon: typeof item.icon === 'string' && item.icon.trim() ? item.icon.trim() : undefined,
+                  unlocked: item.unlocked !== false,
+                  previewable: Boolean(item.previewable),
+                }))
+            : undefined,
+          exclusivePrivileges: Array.isArray(t.exclusivePrivileges)
+            ? t.exclusivePrivileges
+                .filter((priv): priv is NonNullable<VipTier['exclusivePrivileges']>[number] =>
+                  Boolean(priv && typeof priv === 'object' && typeof priv.titleAr === 'string')
+                )
+                .slice(0, 32)
+                .map((priv, privIdx) => ({
+                  id: typeof priv.id === 'string' && priv.id.trim() ? priv.id.trim() : `priv_${privIdx + 1}`,
+                  titleAr: priv.titleAr.trim(),
+                  descAr: typeof priv.descAr === 'string' && priv.descAr.trim() ? priv.descAr.trim() : undefined,
+                  icon: typeof priv.icon === 'string' && priv.icon.trim() ? priv.icon.trim() : '✨',
+                  mediaUrl: typeof priv.mediaUrl === 'string' && priv.mediaUrl.trim() ? priv.mediaUrl.trim() : undefined,
+                  unlocked: priv.unlocked !== false,
+                  previewable: Boolean(priv.previewable),
+                }))
+            : undefined,
           perks: Array.isArray(t.perks)
             ? t.perks.filter((p): p is string => typeof p === 'string' && p.trim().length > 0)
             : fallback?.perks || [],
@@ -1161,6 +1227,126 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     return DEFAULT_HERO_BANNERS;
   });
+
+  const DEFAULT_STRIPS_CONFIG: AppStripsConfig = React.useMemo(
+    () => ({
+      cpBanner: {
+        enabled: true,
+        mediaUrl: '',
+        displayMode: 'auto',
+        durationSec: 6.5,
+        textColor: '#ffffff',
+        accentColor: '#f472b6',
+        titleText: '',
+        subtitleText: '',
+        showDefaultFallback: true,
+      },
+      globalGiftStrip: {
+        enabled: true,
+        mediaUrl: '',
+        displayMode: 'auto',
+        durationSec: 2,
+        minGiftCoins: 0,
+        scrollMotion: 'marquee',
+        textColor: '#ffffff',
+        accentColor: '#fbbf24',
+        showRoomName: true,
+      },
+      updatedAt: '',
+    }),
+    []
+  );
+
+  const normalizeStripsConfig = React.useCallback(
+    (raw: unknown): AppStripsConfig => {
+      const obj = raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {};
+      const cp =
+        obj.cpBanner && typeof obj.cpBanner === 'object'
+          ? (obj.cpBanner as Record<string, unknown>)
+          : {};
+      const gg =
+        obj.globalGiftStrip && typeof obj.globalGiftStrip === 'object'
+          ? (obj.globalGiftStrip as Record<string, unknown>)
+          : {};
+      const clampMode = (v: unknown): 'auto' | 'overlay_cards' | 'vap_masks_only' =>
+        v === 'overlay_cards' || v === 'vap_masks_only' ? v : 'auto';
+      const clampSec = (v: unknown, fb: number, min = 1, max = 30) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.max(min, Math.min(max, Math.round(n * 10) / 10)) : fb;
+      };
+      return {
+        cpBanner: {
+          enabled: cp.enabled !== false,
+          mediaUrl: typeof cp.mediaUrl === 'string' ? cp.mediaUrl.trim() : '',
+          displayMode: clampMode(cp.displayMode),
+          durationSec: clampSec(cp.durationSec, 6.5, 1, 30),
+          textColor:
+            typeof cp.textColor === 'string' && cp.textColor.trim() ? cp.textColor.trim() : '#ffffff',
+          accentColor:
+            typeof cp.accentColor === 'string' && cp.accentColor.trim()
+              ? cp.accentColor.trim()
+              : '#f472b6',
+          titleText: typeof cp.titleText === 'string' ? cp.titleText : '',
+          subtitleText: typeof cp.subtitleText === 'string' ? cp.subtitleText : '',
+          showDefaultFallback: cp.showDefaultFallback !== false,
+        },
+        globalGiftStrip: {
+          enabled: gg.enabled !== false,
+          mediaUrl: typeof gg.mediaUrl === 'string' ? gg.mediaUrl.trim() : '',
+          displayMode: clampMode(gg.displayMode),
+          durationSec: clampSec(gg.durationSec, 2, 1, 20),
+          minGiftCoins: Math.max(0, Number(gg.minGiftCoins) || 0),
+          scrollMotion: gg.scrollMotion === 'float_top' ? 'float_top' : 'marquee',
+          textColor:
+            typeof gg.textColor === 'string' && gg.textColor.trim() ? gg.textColor.trim() : '#ffffff',
+          accentColor:
+            typeof gg.accentColor === 'string' && gg.accentColor.trim()
+              ? gg.accentColor.trim()
+              : '#fbbf24',
+          showRoomName: gg.showRoomName !== false,
+        },
+        updatedAt: typeof obj.updatedAt === 'string' ? obj.updatedAt : new Date().toISOString(),
+      };
+    },
+    []
+  );
+
+  const [stripsConfig, setStripsConfig] = useState<AppStripsConfig>(() => {
+    try {
+      const saved = localStorage.getItem('auravoice_strips_config_v1');
+      if (saved) {
+        return JSON.parse(saved) as AppStripsConfig;
+      }
+    } catch {
+      // ignore
+    }
+    return {
+      cpBanner: {
+        enabled: true,
+        mediaUrl: '',
+        displayMode: 'auto',
+        durationSec: 6.5,
+        textColor: '#ffffff',
+        accentColor: '#f472b6',
+        titleText: '',
+        subtitleText: '',
+        showDefaultFallback: true,
+      },
+      globalGiftStrip: {
+        enabled: true,
+        mediaUrl: '',
+        displayMode: 'auto',
+        durationSec: 2,
+        minGiftCoins: 0,
+        scrollMotion: 'marquee',
+        textColor: '#ffffff',
+        accentColor: '#fbbf24',
+        showRoomName: true,
+      },
+    };
+  });
+  const stripsConfigRef = React.useRef<AppStripsConfig>(stripsConfig);
+  stripsConfigRef.current = stripsConfig;
 
   const normalizeCpBonds = React.useCallback((raw: unknown): CpBond[] => {
     if (!Array.isArray(raw)) return [];
@@ -1648,6 +1834,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const jackpotTimerRef = React.useRef<number | null>(null);
   const lastJackpotIdRef = React.useRef<string | null>(null);
 
+  // Global Cross-Room Rotating Gift Strip (triggers on gifts & sweeps across all active rooms)
+  const [globalGiftStripEvent, setGlobalGiftStripEvent] = useState<GlobalGiftStripBroadcast | null>(null);
+  const giftStripTimerRef = React.useRef<number | null>(null);
+  const lastGiftStripIdRef = React.useRef<string | null>(null);
+
   // Social Moments Posts (Server-persisted + Local cache)
   const [socialPosts, setSocialPosts] = useState<SocialPost[]>(() => {
     try {
@@ -1740,14 +1931,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeModal, setActiveModal] = useState<'none' | 'wallet' | 'vip' | 'store' | 'backpack' | 'games' | 'agency' | 'profile' | 'create_room' | 'messages' | 'leaderboard' | 'daily_checkin' | 'cp_center' | 'top_supporters'>('none');
   const [viewingProfileUser, setViewingProfileUser] = useState<User | null>(null);
 
-  // Local Auth, Firebase Auth & Cloud Sync State
+  // Local Auth, Supabase Auth & Cloud Sync State
   const [authUser, setAuthUser] = useState<LocalAuthUser | null>(() => readSavedAuthSession());
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [firebaseStatus, setFirebaseStatus] = useState<FirebaseConnectionStatus>({
+  const [supabaseUser, setSupabaseUser] = useState<SupabaseUser | null>(null);
+  const [supabaseStatus, setSupabaseStatus] = useState<SupabaseConnectionStatus>({
     state: 'checking',
-    projectId: FIREBASE_PROJECT_ID,
-    databaseId: FIREBASE_DATABASE_ID,
-    message: `جاري الاتصال بـ Firebase (${FIREBASE_PROJECT_ID})...`,
+    projectId: SUPABASE_PROJECT_ID,
+    databaseId: 'postgres (public)',
+    message: `جاري الاتصال بـ Supabase (${SUPABASE_PROJECT_ID})...`,
     lastCheckedAt: new Date().toISOString(),
   });
   const [authReady, setAuthReady] = useState<boolean>(true);
@@ -1771,14 +1962,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const processedCommandIdsRef = React.useRef<Set<string>>(new Set());
   const roomLiveEventListenersRef = React.useRef<Set<(ev: RoomLiveEvent) => void>>(new Set());
 
-  const refreshFirebaseConnection = React.useCallback(async () => {
-    setFirebaseStatus((prev) => ({
+  const refreshSupabaseConnection = React.useCallback(async () => {
+    setSupabaseStatus((prev) => ({
       ...prev,
       state: 'checking',
-      message: `جاري فحص الاتصال بـ ${FIREBASE_PROJECT_ID}...`,
+      message: `جاري فحص الاتصال بـ ${SUPABASE_PROJECT_ID}...`,
     }));
-    const status = await testConnection();
-    setFirebaseStatus(status);
+    const status = await testSupabaseConnection();
+    setSupabaseStatus(status);
     return status;
   }, []);
 
@@ -1803,17 +1994,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  const exchangeFirebaseForServerAdminSession = React.useCallback(async (): Promise<boolean> => {
+  const exchangeSupabaseForServerAdminSession = React.useCallback(async (): Promise<boolean> => {
     try {
-      const fbToken = await getFirebaseIdToken();
-      if (!fbToken) return false;
-      const res = await fetch('/api/admin/auth/firebase-exchange', {
+      const sbToken = await getSupabaseAccessToken();
+      if (!sbToken) return false;
+      const res = await fetch('/api/admin/auth/supabase-exchange', {
         method: 'POST',
         credentials: 'include',
         headers: {
           'Content-Type': 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
-          Authorization: `Bearer ${fbToken}`,
+          Authorization: `Bearer ${sbToken}`,
         },
       });
       if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) return false;
@@ -1858,7 +2049,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       if (!res.ok || !res.headers.get('content-type')?.includes('application/json')) {
         if (res.status === 401 || res.status === 403) {
-          const exchanged = await exchangeFirebaseForServerAdminSession();
+          const exchanged = await exchangeSupabaseForServerAdminSession();
           if (!exchanged) {
             serverAdminSessionValidRef.current = false;
             setServerAdminSessionValid(false);
@@ -1938,13 +2129,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch {
       // ignore on offline/serverless
     }
-  }, [exchangeFirebaseForServerAdminSession]);
+  }, [exchangeSupabaseForServerAdminSession]);
 
   useEffect(() => {
     void refreshAdminAuthStatus();
     void restoreServerAdminSession();
-    void refreshFirebaseConnection();
-  }, [refreshAdminAuthStatus, restoreServerAdminSession, refreshFirebaseConnection]);
+    void refreshSupabaseConnection();
+  }, [refreshAdminAuthStatus, restoreServerAdminSession, refreshSupabaseConnection]);
 
   const [adminUserIds, setAdminUserIds] = useState<string[]>(() => {
     try {
@@ -1978,12 +2169,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const resolvedActiveUserId =
     users.find((u) => u.id === currentUserId)?.id || users[0]?.id || GUEST_FALLBACK_USER.id;
 
-  // Exclusive Admin Account Check (Server-Verified Admin Session, Verified Admin Firebase Email, OR Granted Full Admin Account)
+  // Exclusive Admin Account Check (Server-Verified Admin Session, Verified Admin Supabase Email, OR Granted Full Admin Account)
   const isAdminAccount =
     Boolean(adminSession) ||
-    Boolean(firebaseUser?.email && ADMIN_EMAILS.has(firebaseUser.email.trim().toLowerCase())) ||
+    Boolean(supabaseUser?.email && ADMIN_EMAILS.has(supabaseUser.email.trim().toLowerCase())) ||
     adminUserIds.includes(resolvedActiveUserId) ||
-    Boolean(firebaseUser?.uid && adminUserIds.includes(firebaseUser.uid));
+    Boolean(supabaseUser?.uid && adminUserIds.includes(supabaseUser.uid));
 
   const setCurrentView = (view: 'user_app' | 'agent_portal' | 'admin_dashboard') => {
     if (view === 'admin_dashboard' && !isAdminAccount) {
@@ -2160,8 +2351,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore storage quota errors
     }
   }, [heroBanners]);
+  useEffect(() => {
+    try {
+      localStorage.setItem('auravoice_strips_config_v1', JSON.stringify(stripsConfig));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [stripsConfig]);
 
-  // Restore saved local auth user profile + attach Firebase Auth observer
+  // Restore saved local auth user profile + attach Supabase Auth observer
   useEffect(() => {
     const saved = readSavedAuthSession();
     if (saved) {
@@ -2216,23 +2414,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    const unsubAuth = onAuthStateChanged(auth, (fbUser) => {
-      setFirebaseUser(fbUser);
-      if (fbUser) {
-        const cleanEmail = (fbUser.email || '').trim().toLowerCase();
-        const displayName = fbUser.displayName || cleanEmail.split('@')[0] || 'مستخدم صوتي';
+    const unsubAuth = onSupabaseAuthStateChange((sbUser) => {
+      setSupabaseUser(sbUser);
+      if (sbUser) {
+        const cleanEmail = (sbUser.email || '').trim().toLowerCase();
+        const displayName = sbUser.displayName || cleanEmail.split('@')[0] || 'مستخدم صوتي';
         const sessionObj: LocalAuthUser = {
-          uid: fbUser.uid,
-          email: fbUser.email || `${fbUser.uid}@firebase.user`,
+          uid: sbUser.uid,
+          email: sbUser.email || `${sbUser.uid}@supabase.user`,
           displayName,
         };
         setAuthUser(sessionObj);
         persistSavedAuthSession(sessionObj);
         setUsers((prev) => {
-          const existing = prev.find((u) => u.id === fbUser.uid);
+          const existing = prev.find((u) => u.id === sbUser.uid);
           if (existing) {
             return prev.map((u) =>
-              u.id === fbUser.uid
+              u.id === sbUser.uid
                 ? {
                     ...u,
                     online: true,
@@ -2240,27 +2438,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                     avatar:
                       isCustomUploadedAvatar(existing.avatar)
                         ? existing.avatar
-                        : existing.avatar || fbUser.photoURL || u.avatar,
+                        : existing.avatar || sbUser.photoURL || u.avatar,
                   }
                 : u
             );
           }
           const created = buildAuthenticatedVoiceUser({
-            uid: fbUser.uid,
+            uid: sbUser.uid,
             displayName,
             country: 'مصر',
             countryFlag: '🇪🇬',
             age: 24,
             gender: 'male',
-            avatar: fbUser.photoURL || undefined,
+            avatar: sbUser.photoURL || undefined,
           });
-          void saveUserToFirestore(created);
+          void saveUserToSupabase(created);
           return [created, ...prev];
         });
-        setCurrentUserId(fbUser.uid);
+        setCurrentUserId(sbUser.uid);
         setGuestAccessBypass(false);
         if (cleanEmail && ADMIN_EMAILS.has(cleanEmail)) {
-          void exchangeFirebaseForServerAdminSession();
+          void exchangeSupabaseForServerAdminSession();
         }
       }
       setAuthReady(true);
@@ -2271,7 +2469,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, []);
 
-  // Authoritative Server + Firestore Catalog Refs
+  // Authoritative Server + Supabase Catalog Refs
   const serverCatalogRef = React.useRef<{
     loaded: boolean;
     gifts: GiftItem[];
@@ -2294,7 +2492,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     deletedEmoteIds: [],
   });
 
-  const firestoreCatalogRef = React.useRef<{
+  const supabaseCatalogRef = React.useRef<{
     loadedGifts: boolean;
     loadedStore: boolean;
     loadedBgs: boolean;
@@ -2312,11 +2510,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const applyMergedCatalog = React.useCallback(() => {
     const hasServer = serverCatalogRef.current.loaded;
-    const hasFbGifts = firestoreCatalogRef.current.loadedGifts;
-    const hasFbStore = firestoreCatalogRef.current.loadedStore;
-    const hasFbBgs = firestoreCatalogRef.current.loadedBgs;
+    const hasSbGifts = supabaseCatalogRef.current.loadedGifts;
+    const hasSbStore = supabaseCatalogRef.current.loadedStore;
+    const hasSbBgs = supabaseCatalogRef.current.loadedBgs;
 
-    if (hasServer || hasFbGifts) {
+    if (hasServer || hasSbGifts) {
       const deletedGiftSet = new Set(serverCatalogRef.current.deletedGiftIds);
       const byId = new Map<string, GiftItem>();
       const pushGift = (g: GiftItem) => {
@@ -2327,7 +2525,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       };
       serverCatalogRef.current.gifts.forEach(pushGift);
-      firestoreCatalogRef.current.gifts.forEach(pushGift);
+      supabaseCatalogRef.current.gifts.forEach(pushGift);
       const mergedGifts = sanitizeRealGifts(Array.from(byId.values())).sort((a, b) =>
         (b.updatedAt || '').localeCompare(a.updatedAt || '')
       );
@@ -2336,7 +2534,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    if (hasServer || hasFbStore) {
+    if (hasServer || hasSbStore) {
       const deletedStoreSet = new Set(serverCatalogRef.current.deletedStoreIds);
       const byId = new Map<string, StoreItem>();
       const pushItem = (item: StoreItem) => {
@@ -2347,7 +2545,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       };
       serverCatalogRef.current.storeItems.forEach(pushItem);
-      firestoreCatalogRef.current.storeItems.forEach(pushItem);
+      supabaseCatalogRef.current.storeItems.forEach(pushItem);
       const mergedStore = sanitizeRealStoreItems(Array.from(byId.values())).sort((a, b) =>
         (b.updatedAt || '').localeCompare(a.updatedAt || '')
       );
@@ -2356,7 +2554,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     }
 
-    if (hasServer || hasFbBgs) {
+    if (hasServer || hasSbBgs) {
       const deletedBgSet = new Set(serverCatalogRef.current.deletedBackgroundIds);
       const byId = new Map<string, RoomBackground>();
       const pushBg = (bg: RoomBackground) => {
@@ -2367,7 +2565,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
       };
       serverCatalogRef.current.roomBackgrounds.forEach(pushBg);
-      firestoreCatalogRef.current.roomBackgrounds.forEach(pushBg);
+      supabaseCatalogRef.current.roomBackgrounds.forEach(pushBg);
       const mergedBgs = Array.from(byId.values()).sort((a, b) =>
         (b.updatedAt || '').localeCompare(a.updatedAt || '')
       );
@@ -2396,8 +2594,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
   }, []);
 
-  // Real-Time Firebase Firestore Subscriptions (Gifts, Store, Backgrounds, Rooms, Users, Wallet, Agencies, Agents, Settings)
-  const hasSeededFirestoreRef = React.useRef(false);
+  // Real-Time Supabase Subscriptions (Gifts, Store, Backgrounds, Rooms, Users, Wallet, Agencies, Agents, Settings)
+  const hasSeededSupabaseRef = React.useRef(false);
   const snapshotRefsForSeed = React.useRef({
     gifts,
     storeItems,
@@ -2423,14 +2621,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     const markConnected = () => {
-      setFirebaseStatus((prev) =>
+      setSupabaseStatus((prev) =>
         prev.state === 'connected'
           ? prev
           : {
               state: 'connected',
-              projectId: FIREBASE_PROJECT_ID,
-              databaseId: FIREBASE_DATABASE_ID,
-              message: `متصل ومزامن مباشرة مع Firestore (${FIREBASE_PROJECT_ID})`,
+              projectId: SUPABASE_PROJECT_ID,
+              databaseId: 'postgres (public)',
+              message: `متصل ومزامن مباشرة مع Supabase (${SUPABASE_PROJECT_ID})`,
               lastCheckedAt: new Date().toISOString(),
             }
       );
@@ -2438,27 +2636,27 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const handleSubError = (err: unknown) => {
       const msg = err instanceof Error ? err.message : String(err);
-      if (msg.toLowerCase().includes('permission') || msg.toLowerCase().includes('insufficient')) {
-        setFirebaseStatus({
+      const lower = msg.toLowerCase();
+      if (lower.includes('permission') || lower.includes('rls') || lower.includes('does not exist')) {
+        setSupabaseStatus({
           state: 'permission_denied',
-          projectId: FIREBASE_PROJECT_ID,
-          databaseId: FIREBASE_DATABASE_ID,
-          message:
-            'قاعدة بيانات Firestore ترفض القراءة/الكتابة حالياً — يرجى نسخ قواعد الأمان (firestore.rules) ونشرها داخل مشروع qweee3-cafb0 في Firebase Console.',
+          projectId: SUPABASE_PROJECT_ID,
+          databaseId: 'postgres (public)',
+          message: `يرجى تنفيذ ملف supabase/schema.sql في SQL Editor داخل مشروع Supabase (${SUPABASE_PROJECT_ID}) لإنشاء الجداول وسياسات RLS.`,
           lastCheckedAt: new Date().toISOString(),
         });
       }
     };
 
-    const unsubGifts = subscribeGiftsCollection((fbGifts) => {
+    const unsubGifts = subscribeGiftsCollection((sbGifts) => {
       markConnected();
-      const clean = sanitizeRealGifts(fbGifts);
-      firestoreCatalogRef.current.loadedGifts = true;
-      firestoreCatalogRef.current.gifts = clean;
-      if (clean.length === 0 && !hasSeededFirestoreRef.current) {
-        hasSeededFirestoreRef.current = true;
+      const clean = sanitizeRealGifts(sbGifts);
+      supabaseCatalogRef.current.loadedGifts = true;
+      supabaseCatalogRef.current.gifts = clean;
+      if (clean.length === 0 && !hasSeededSupabaseRef.current) {
+        hasSeededSupabaseRef.current = true;
         const snap = snapshotRefsForSeed.current;
-        void seedAllAppDataToFirestore({
+        void seedAllAppDataToSupabase({
           gifts: sanitizeRealGifts(snap.gifts),
           storeItems: sanitizeRealStoreItems(snap.storeItems),
           roomBackgrounds: snap.roomBackgrounds,
@@ -2474,17 +2672,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       applyMergedCatalog();
     }, handleSubError);
 
-    const unsubStore = subscribeStoreItemsCollection((fbStore) => {
+    const unsubStore = subscribeStoreItemsCollection((sbStore) => {
       markConnected();
-      firestoreCatalogRef.current.loadedStore = true;
-      firestoreCatalogRef.current.storeItems = sanitizeRealStoreItems(fbStore);
+      supabaseCatalogRef.current.loadedStore = true;
+      supabaseCatalogRef.current.storeItems = sanitizeRealStoreItems(sbStore);
       applyMergedCatalog();
     }, handleSubError);
 
-    const unsubBgs = subscribeRoomBackgroundsCollection((fbBgs) => {
+    const unsubBgs = subscribeRoomBackgroundsCollection((sbBgs) => {
       markConnected();
-      firestoreCatalogRef.current.loadedBgs = true;
-      firestoreCatalogRef.current.roomBackgrounds = fbBgs;
+      supabaseCatalogRef.current.loadedBgs = true;
+      supabaseCatalogRef.current.roomBackgrounds = sbBgs;
       applyMergedCatalog();
     }, handleSubError);
 
@@ -2617,6 +2815,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setHeroBanners(normalizeHeroBanners(banners));
         }
       },
+      onStripsConfig: (cfg) => {
+        if (cfg && typeof cfg === 'object') {
+          setStripsConfig(normalizeStripsConfig(cfg));
+        }
+      },
     });
 
     return () => {
@@ -2652,7 +2855,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsubInv();
   }, [currentUser?.id]);
 
-  // Real-time Active Room Messages & Live Gift Events Sync from Firestore
+  // Real-time Active Room Messages & Live Gift Events Sync from Supabase
   useEffect(() => {
     if (!activeRoomId) return;
     const unsubRoomLive = subscribeRoomMessagesAndEvents(
@@ -2679,11 +2882,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return () => unsubRoomLive();
   }, [activeRoomId]);
 
-  const syncAllDataToFirebase = React.useCallback(async (): Promise<{
+  const syncAllDataToSupabase = React.useCallback(async (): Promise<{
     ok: boolean;
     message: string;
   }> => {
-    const result = await seedAllAppDataToFirestore({
+    const result = await seedAllAppDataToSupabase({
       gifts: sanitizeRealGifts(gifts),
       storeItems: sanitizeRealStoreItems(storeItems),
       roomBackgrounds,
@@ -2696,18 +2899,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       onlyIfEmpty: false,
     });
     if (result.ok) {
-      const msg = `تم رفع ومزامنة ${result.syncedCounts.gifts} هدية، ${result.syncedCounts.storeItems} عنصر متجر، ${result.syncedCounts.roomBackgrounds} خلفية، و${result.syncedCounts.rooms} غرفة إلى Firebase (${FIREBASE_PROJECT_ID}) بنجاح!`;
+      const msg = `تم رفع ومزامنة ${result.syncedCounts.gifts} هدية، ${result.syncedCounts.storeItems} عنصر متجر، ${result.syncedCounts.roomBackgrounds} خلفية، و${result.syncedCounts.rooms} غرفة إلى Supabase (${SUPABASE_PROJECT_ID}) بنجاح!`;
       setCloudMessage(msg);
-      setFirebaseStatus({
+      setSupabaseStatus({
         state: 'connected',
-        projectId: FIREBASE_PROJECT_ID,
-        databaseId: FIREBASE_DATABASE_ID,
+        projectId: SUPABASE_PROJECT_ID,
+        databaseId: 'postgres (public)',
         message: msg,
         lastCheckedAt: new Date().toISOString(),
       });
       return { ok: true, message: msg };
     }
-    const errMsg = result.errorMessage || 'فشلت المزامنة مع Firebase — تحقق من قواعد Firestore.';
+    const errMsg =
+      result.errorMessage || 'فشلت المزامنة مع Supabase — تحقق من إعداد الجداول و VITE_SUPABASE_ANON_KEY.';
     setCloudMessage(errMsg);
     return { ok: false, message: errMsg };
   }, [gifts, storeItems, roomBackgrounds, rooms, users, agencies, agents, luckyConfig, agoraConfig]);
@@ -2968,6 +3172,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     if (Array.isArray(state.heroBanners)) {
       setHeroBanners(normalizeHeroBanners(state.heroBanners));
+    }
+
+    if (state.stripsConfig && typeof state.stripsConfig === 'object' && !Array.isArray(state.stripsConfig)) {
+      setStripsConfig(normalizeStripsConfig(state.stripsConfig));
     }
 
     if (state.cpConfig && typeof state.cpConfig === 'object' && !Array.isArray(state.cpConfig)) {
@@ -3607,6 +3815,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (Array.isArray(payload.banners)) {
         setHeroBanners(normalizeHeroBanners(payload.banners));
       }
+    } else if (cmdType === 'UPDATE_STRIPS_CONFIG') {
+      if (payload.stripsConfig && typeof payload.stripsConfig === 'object') {
+        setStripsConfig(normalizeStripsConfig(payload.stripsConfig));
+      }
     } else if (cmdType === 'SET_CP_CONFIG') {
       const designatedGiftId =
         typeof payload.designatedGiftId === 'string' ? payload.designatedGiftId.trim() : '';
@@ -3777,10 +3989,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
         };
 
+        const onStripGiftEvent = (evt: MessageEvent) => {
+          try {
+            const parsed = JSON.parse(evt.data) as GlobalGiftStripBroadcast;
+            if (closed || !parsed?.id) return;
+            if (lastGiftStripIdRef.current === parsed.id) return;
+            lastGiftStripIdRef.current = parsed.id;
+            const cfg = stripsConfigRef.current;
+            if (!cfg.globalGiftStrip.enabled) return;
+            const durMs = Math.max(1000, Math.min(20000, (cfg.globalGiftStrip.durationSec || 2) * 1000));
+            if (giftStripTimerRef.current) window.clearTimeout(giftStripTimerRef.current);
+            setGlobalGiftStripEvent(parsed);
+            giftStripTimerRef.current = window.setTimeout(() => {
+              setGlobalGiftStripEvent(null);
+              giftStripTimerRef.current = null;
+            }, durMs);
+          } catch {
+            // ignore
+          }
+        };
+
         es.addEventListener('catalog:init', onCatalogEvent as EventListener);
         es.addEventListener('catalog:update', onCatalogEvent as EventListener);
         es.addEventListener('server:state', onServerStateEvent as EventListener);
         es.addEventListener('dashboard:command', onDashboardCommandEvent as EventListener);
+        es.addEventListener('strip:gift', onStripGiftEvent as EventListener);
 
         es.onerror = () => {
           es.close();
@@ -3820,6 +4053,21 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             lastServerVersionsRef.current.dashboard = ev.state.version;
           }
           applyServerDashboardState(ev.state);
+        }
+      } else if (ev.type === 'strip:gift' && ev.event) {
+        const parsed = ev.event as unknown as GlobalGiftStripBroadcast;
+        if (parsed?.id && lastGiftStripIdRef.current !== parsed.id) {
+          const cfg = stripsConfigRef.current;
+          if (cfg.globalGiftStrip.enabled) {
+            lastGiftStripIdRef.current = parsed.id;
+            const durMs = Math.max(1000, Math.min(20000, (cfg.globalGiftStrip.durationSec || 2) * 1000));
+            if (giftStripTimerRef.current) window.clearTimeout(giftStripTimerRef.current);
+            setGlobalGiftStripEvent(parsed);
+            giftStripTimerRef.current = window.setTimeout(() => {
+              setGlobalGiftStripEvent(null);
+              giftStripTimerRef.current = null;
+            }, durMs);
+          }
         }
       }
     });
@@ -3911,10 +4159,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     pendingRoomSyncMapRef.current.clear();
 
     usersToFlush.forEach((u) => {
-      void saveUserToFirestore(u);
+      void saveUserToSupabase(u);
     });
     roomsToFlush.forEach((r) => {
-      void saveRoomToFirestore(r);
+      void saveRoomToSupabase(r);
     });
   }, []);
 
@@ -3930,8 +4178,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         const tx = params.tx;
         const roomMsg = params.roomMsg;
         setTimeout(() => {
-          if (tx) void saveTransactionToFirestore(tx);
-          if (roomMsg) void saveRoomMessageToFirestore(roomMsg.roomId, roomMsg.msg);
+          if (tx) void saveTransactionToSupabase(tx);
+          if (roomMsg) void saveRoomMessageToSupabase(roomMsg.roomId, roomMsg.msg);
         }, 120);
       }
       if (typeof window !== 'undefined') {
@@ -3967,9 +4215,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const publishRoomLiveEvent = React.useCallback((roomId: string, event: RoomLiveEvent) => {
     // 1. Instant real-time broadcast over WebSocket + same-device BroadcastChannel (0ms latency)
     selfHostedVoice.broadcastRoomEvent(event);
-    // 2. Non-blocking background cloud relay via Firestore so remote serverless clients also see it
+    // 2. Non-blocking background cloud relay via Supabase so remote serverless clients also see it
     setTimeout(() => {
-      void publishRoomLiveEventToFirestore(roomId, event);
+      void publishRoomLiveEventToSupabase(roomId, event);
     }, 0);
   }, []);
 
@@ -4074,10 +4322,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       });
       upsertUserIntoState(newUser);
       setCurrentUserId(newUser.id);
-      void saveUserToFirestore(newUser);
+      void saveUserToSupabase(newUser);
 
-      // Best-effort Firebase Email/Password account creation on qweee3-cafb0
-      void registerFirebaseEmail(cleanEmail, params.password, cleanDisplayName).catch(() => {});
+      // Best-effort Supabase Email/Password account creation on rujxqwdeedpktdtqkapn
+      void registerSupabaseEmail(cleanEmail, params.password, cleanDisplayName).catch(() => {});
 
       const sessionUser: LocalAuthUser = {
         uid: newUser.id,
@@ -4087,7 +4335,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthUser(sessionUser);
       persistSavedAuthSession(sessionUser);
       setGuestAccessBypass(false);
-      setCloudMessage('تم إنشاء حسابك في الدردشة الصوتية ومزامنته مع Firebase بنجاح.');
+      setCloudMessage('تم إنشاء حسابك في الدردشة الصوتية ومزامنته مع Supabase بنجاح.');
       return true;
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : 'تعذر إنشاء الحساب.');
@@ -4135,7 +4383,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           };
           adminSessionRef.current = sessionObj;
           activateAdminEmailSession(sessionObj);
-          void linkAdminAccountWithFirebase(
+          void linkAdminAccountWithSupabase(
             adminData.email,
             password,
             adminData.displayName || 'مدير التطبيق'
@@ -4185,8 +4433,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       upsertUserIntoState({ ...resolvedProfile, online: true });
       setCurrentUserId(resolvedProfile.id);
-      void saveUserToFirestore({ ...resolvedProfile, online: true });
-      void signInFirebaseEmail(lowerEmail, password).catch(() => {});
+      void saveUserToSupabase({ ...resolvedProfile, online: true });
+      void signInSupabaseEmail(lowerEmail, password).catch(() => {});
 
       const sessionUser: LocalAuthUser = {
         uid: resolvedProfile.id,
@@ -4196,7 +4444,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setAuthUser(sessionUser);
       persistSavedAuthSession(sessionUser);
       setGuestAccessBypass(false);
-      setCloudMessage('مرحباً بعودتك! تم تسجيل الدخول ومزامنة حسابك مع Firebase.');
+      setCloudMessage('مرحباً بعودتك! تم تسجيل الدخول ومزامنة حسابك مع Supabase.');
       return true;
     } catch (err: unknown) {
       setAuthError(err instanceof Error ? err.message : 'تعذر تسجيل الدخول.');
@@ -4210,54 +4458,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     try {
       setAuthError(null);
       setAuthLoading(true);
-      const fbUser = await signInWithGooglePopup();
-      const cleanEmail = (fbUser.email || '').trim().toLowerCase();
-      const displayName = fbUser.displayName || cleanEmail.split('@')[0] || 'مستخدم صوتي';
-      const existing = users.find((u) => u.id === fbUser.uid);
-      const profile: User = existing
-        ? {
-            ...existing,
-            displayName: existing.displayName || displayName,
-            avatar: existing.avatar || fbUser.photoURL || existing.avatar,
-            online: true,
-          }
-        : buildAuthenticatedVoiceUser({
-            uid: fbUser.uid,
-            displayName,
-            country: 'مصر',
-            countryFlag: '🇪🇬',
-            age: 24,
-            gender: 'male',
-            avatar: fbUser.photoURL || undefined,
-          });
-      upsertUserIntoState(profile);
-      setCurrentUserId(profile.id);
-      void saveUserToFirestore(profile);
-      const googleSessionUser: LocalAuthUser = {
-        uid: fbUser.uid,
-        email: fbUser.email || `${fbUser.uid}@firebase.user`,
-        displayName: profile.displayName,
-      };
-      setAuthUser(googleSessionUser);
-      persistSavedAuthSession(googleSessionUser);
-      setGuestAccessBypass(false);
-      if (cleanEmail && ADMIN_EMAILS.has(cleanEmail)) {
-        void exchangeFirebaseForServerAdminSession();
-        setCurrentViewRaw('admin_dashboard');
-      }
-      setCloudMessage(`مرحباً ${profile.displayName}! تم تسجيل الدخول عبر Google (Firebase) بنجاح.`);
+      await signInWithGoogleSupabase();
+      setCloudMessage('جاري تحويلك لإتمام تسجيل الدخول عبر Google (Supabase)...');
       return true;
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'تعذر تسجيل الدخول عبر Google.';
-      if (msg.includes('popup-closed-by-user')) {
-        setAuthError('تم إغلاق نافذة تسجيل الدخول عبر Google قبل الإكمال.');
-      } else if (msg.includes('operation-not-allowed') || msg.includes('unauthorized-domain')) {
-        setAuthError(
-          'يرجى تفعيل تسجيل الدخول عبر Google وإضافة هذا النطاق في Authorized Domains داخل مشروع Firebase (qweee3-cafb0).'
-        );
-      } else {
-        setAuthError(msg);
-      }
+      setAuthError(msg);
       return false;
     } finally {
       setAuthLoading(false);
@@ -4303,49 +4509,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setCloudMessage(`مرحباً ${session.displayName}! تم فتح لوحة تحكم المدير بنجاح.`);
   };
 
-  const linkAdminAccountWithFirebase = async (
+  const linkAdminAccountWithSupabase = async (
     email: string,
     password: string,
     displayName?: string
   ) => {
-    const fbLink = await ensureFirebaseAdminAuth(email, password, displayName);
-    if (fbLink.ok && fbLink.user) {
-      setFirebaseUser(fbLink.user);
-      if (fbLink.emailVerified) {
-        setCloudMessage(`تم ربط حساب المدير (${email}) بـ Firebase بنجاح — كل تعديل يتزامن فورياً مع جميع المستخدمين.`);
-      } else if (fbLink.verificationSent) {
+    const sbLink = await ensureSupabaseAdminAuth(email, password, displayName);
+    if (sbLink.ok && sbLink.user) {
+      setSupabaseUser(sbLink.user);
+      if (sbLink.emailVerified) {
+        setCloudMessage(`تم ربط حساب المدير (${email}) بـ Supabase بنجاح — كل تعديل يتزامن فورياً مع جميع المستخدمين.`);
+      } else if (sbLink.verificationSent) {
         setCloudMessage(
-          `تم ربط حساب المدير (${email}) بـ Firebase وأُرسل رابط تفعيل إلى بريدك الإلكتروني لتفعيل المزامنة الكاملة.`
+          `تم ربط حساب المدير (${email}) بـ Supabase وأُرسل رابط تفعيل إلى بريدك الإلكتروني لتفعيل المزامنة الكاملة.`
         );
       }
-      return fbLink;
+      return sbLink;
     }
-    if (fbLink.errorCode === 'auth/operation-not-allowed') {
-      setCloudMessage(
-        'تم فتح لوحة التحكم. لتفعيل المزامنة عبر بريد Firebase، فعّل Email/Password في Firebase Console (qweee3-cafb0).'
-      );
-    }
-    return fbLink;
+    return sbLink;
   };
 
-  const resendFirebaseVerification = React.useCallback(async () => {
-    const res = await resendFirebaseVerificationEmail();
+  const resendSupabaseVerification = React.useCallback(async () => {
+    const res = await resendSupabaseVerificationEmail();
     setCloudMessage(res.message);
     return res;
   }, []);
 
-  const reloadFirebaseAuthStatus = React.useCallback(async (): Promise<boolean> => {
-    const reloaded = await reloadFirebaseUser();
+  const reloadSupabaseAuthStatus = React.useCallback(async (): Promise<boolean> => {
+    const reloaded = await reloadSupabaseUser();
     if (reloaded) {
-      setFirebaseUser({ ...reloaded } as FirebaseUser);
+      setSupabaseUser({ ...reloaded });
       if (reloaded.emailVerified) {
-        setCloudMessage('تم تأكيد بريدك الإلكتروني في Firebase! أصبحت مزامنة لوحة التحكم مفعّلة لجميع المستخدمين.');
-        void refreshFirebaseConnection();
+        setCloudMessage('تم تأكيد بريدك الإلكتروني في Supabase! أصبحت مزامنة لوحة التحكم مفعّلة لجميع المستخدمين.');
+        void refreshSupabaseConnection();
         return true;
       }
     }
     return false;
-  }, [refreshFirebaseConnection]);
+  }, [refreshSupabaseConnection]);
 
   const claimAdminEmailAccount = async (params: {
     email: string;
@@ -4398,7 +4599,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         emailHint: data.email,
       });
       activateAdminEmailSession(sessionObj);
-      void linkAdminAccountWithFirebase(
+      void linkAdminAccountWithSupabase(
         data.email,
         params.password,
         data.displayName || 'مدير التطبيق'
@@ -4455,7 +4656,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         emailHint: data.email,
       });
       activateAdminEmailSession(sessionObj);
-      void linkAdminAccountWithFirebase(
+      void linkAdminAccountWithSupabase(
         data.email,
         password,
         data.displayName || 'مدير التطبيق'
@@ -4514,19 +4715,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         source: 'claimed',
         emailHint: data.email,
       });
-      // Keep Firebase Auth admin account in sync with updated credentials
-      const currentFbEmail = (auth.currentUser?.email || '').trim().toLowerCase();
-      if (currentFbEmail === data.email.trim().toLowerCase()) {
-        await updateFirebaseAdminPasswordIfSignedIn(params.password);
+      // Keep Supabase Auth admin account in sync with updated credentials
+      const currentSbUser = supabase ? (await supabase.auth.getUser()).data.user : null;
+      const currentSbEmail = (currentSbUser?.email || '').trim().toLowerCase();
+      if (currentSbEmail === data.email.trim().toLowerCase()) {
+        await updateSupabaseAdminPasswordIfSignedIn(params.password);
       } else {
-        void linkAdminAccountWithFirebase(
+        void linkAdminAccountWithSupabase(
           data.email,
           params.password,
           data.displayName || 'مدير التطبيق'
         );
       }
-      setCloudMessage(`تم تحديث حساب المدير إلى ${data.email} وربطه بـ Firebase بنجاح.`);
-      return { ok: true, message: `تم تحديث حساب المدير إلى ${data.email} وربطه بـ Firebase بنجاح.` };
+      setCloudMessage(`تم تحديث حساب المدير إلى ${data.email} وربطه بـ Supabase بنجاح.`);
+      return { ok: true, message: `تم تحديث حساب المدير إلى ${data.email} وربطه بـ Supabase بنجاح.` };
     } catch {
       return { ok: false, message: 'تعذر الاتصال بالخادم لتحديث بيانات المدير.' };
     }
@@ -4598,9 +4800,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore if offline
     }
     try {
-      await signOutFirebase();
+      await signOutSupabase();
     } catch {
-      // ignore if not signed into firebase auth
+      // ignore if not signed into supabase auth
     }
     persistSavedAuthSession(null);
     writeSavedAdminSession(null);
@@ -4613,7 +4815,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       // ignore
     }
     setAuthUser(null);
-    setFirebaseUser(null);
+    setSupabaseUser(null);
     setAdminSession(null);
     adminSessionRef.current = null;
     serverAdminSessionValidRef.current = false;
@@ -4627,22 +4829,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const getAdminAuthHeaders = React.useCallback(
-    async (preferFirebaseToken = false): Promise<Record<string, string> | null> => {
+    async (preferSupabaseToken = false): Promise<Record<string, string> | null> => {
       const activeAdminSession = adminSessionRef.current || adminSession;
-      if (!preferFirebaseToken && activeAdminSession?.token && serverAdminSessionValidRef.current) {
+      if (!preferSupabaseToken && activeAdminSession?.token && serverAdminSessionValidRef.current) {
         return {
           'Content-Type': 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
           Authorization: `Bearer ${activeAdminSession.token}`,
         };
       }
-      // Seamless fallback: if signed into Firebase Auth with an authorized admin email (Google or Email)
-      const fbToken = await getFirebaseIdToken();
-      if (fbToken) {
+      // Seamless fallback: if signed into Supabase Auth with an authorized admin email (Google or Email)
+      const sbToken = await getSupabaseAccessToken();
+      if (sbToken) {
         return {
           'Content-Type': 'application/json',
           'X-Requested-With': 'XMLHttpRequest',
-          Authorization: `Bearer ${fbToken}`,
+          Authorization: `Bearer ${sbToken}`,
         };
       }
       if (activeAdminSession?.token) {
@@ -4727,14 +4929,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const next = { ...luckyConfig, ...updates };
     setLuckyConfig(next);
     void sendAdminCommand('UPDATE_LUCKY_CONFIG', { luckyConfig: next });
-    void saveLuckyConfigToFirestore(next);
+    void saveLuckyConfigToSupabase(next);
   };
 
   const updateRocketLevels = (levels: RocketLevelConfig[]) => {
     const next = normalizeRocketLevels(levels);
     setRocketLevels(next);
     void sendAdminCommand('UPDATE_ROCKET_CONFIG', { levels: next });
-    void saveRocketLevelsToFirestore(next);
+    void saveRocketLevelsToSupabase(next);
   };
 
   const updateAgoraConfig = (
@@ -4746,7 +4948,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       : agoraVoice.setConfig(updates, true);
     setAgoraConfig(applied);
     void sendAdminCommand('UPDATE_AGORA_CONFIG', { agoraConfig: applied });
-    void saveAgoraConfigToFirestore(applied);
+    void saveAgoraConfigToSupabase(applied);
     return applied;
   };
 
@@ -4756,7 +4958,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       items.forEach(({ giftId, count }) => {
         if (count > 0) next[giftId] = (next[giftId] || 0) + count;
       });
-      void saveUserInventoryToFirestore(currentUser.id, { bagGifts: next });
+      void saveUserInventoryToSupabase(currentUser.id, { bagGifts: next });
       syncUserToServer(currentUser.id, { bagGifts: next });
       return next;
     });
@@ -4770,7 +4972,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const rem = (next[giftId] || 0) - count;
       if (rem <= 0) delete next[giftId];
       else next[giftId] = rem;
-      void saveUserInventoryToFirestore(currentUser.id, { bagGifts: next });
+      void saveUserInventoryToSupabase(currentUser.id, { bagGifts: next });
       syncUserToServer(currentUser.id, { bagGifts: next });
       return next;
     });
@@ -4792,11 +4994,40 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     sound.playLuckySplashJackpot();
     setGlobalJackpotBanner(banner);
-    void saveGlobalJackpotToFirestore(banner);
+    void saveGlobalJackpotToSupabase(banner);
     jackpotTimerRef.current = window.setTimeout(() => {
       setGlobalJackpotBanner(null);
       jackpotTimerRef.current = null;
     }, 3000);
+  };
+
+  const triggerGlobalGiftStrip = (
+    payload: Omit<GlobalGiftStripBroadcast, 'id' | 'createdAt'>
+  ) => {
+    const cfg = stripsConfigRef.current;
+    if (!cfg.globalGiftStrip.enabled) return;
+    const now = Date.now();
+    const stripEvent: GlobalGiftStripBroadcast = {
+      ...payload,
+      id: `gstrip_${now}_${Math.random().toString(36).slice(2, 8)}`,
+      createdAt: now,
+    };
+    lastGiftStripIdRef.current = stripEvent.id;
+    const durMs = Math.max(1000, Math.min(20000, (cfg.globalGiftStrip.durationSec || 2) * 1000));
+    if (giftStripTimerRef.current) {
+      window.clearTimeout(giftStripTimerRef.current);
+    }
+    setGlobalGiftStripEvent(stripEvent);
+    giftStripTimerRef.current = window.setTimeout(() => {
+      setGlobalGiftStripEvent(null);
+      giftStripTimerRef.current = null;
+    }, durMs);
+
+    void fetch('/api/strips/gift-broadcast', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(stripEvent),
+    }).catch(() => {});
   };
 
   const evaluateLuckyGiftWin = (
@@ -4837,7 +5068,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         prev.map((u) => {
           if (u.id === currentUser.id) {
             const updated = { ...u, coins: u.coins + winCoins };
-            void saveUserToFirestore(updated);
+            void saveUserToSupabase(updated);
             syncUserToServer(updated.id, { profilePatch: { coins: updated.coins } });
             return updated;
           }
@@ -4857,7 +5088,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         status: 'completed',
       };
       setTransactions((prev) => [winTx, ...prev]);
-      void saveTransactionToFirestore(winTx);
+      void saveTransactionToSupabase(winTx);
     }
 
     const threshold = luckyConfig.megaComboThreshold || 1000000;
@@ -4989,7 +5220,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...(shouldReopenOnOwnerReturn ? { isLocked: false } : {}),
           };
           if (shouldReopenOnOwnerReturn) {
-            void saveRoomToFirestore(updated);
+            void saveRoomToSupabase(updated);
             void sendRoomLifecycleUpdate({
               action: 'unlock',
               roomId: updated.id,
@@ -5127,7 +5358,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               ),
             };
             if (shouldLockForOwner || wasSeated) {
-              void saveRoomToFirestore(updated);
+              void saveRoomToSupabase(updated);
             }
             if (shouldLockForOwner) {
               void sendRoomLifecycleUpdate({
@@ -5215,7 +5446,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((r) => {
         if (r.id === activeRoom.id) {
           const updatedRoom = { ...r, seats: expandedSeatsForSync };
-          void saveRoomToFirestore(updatedRoom);
+          void saveRoomToSupabase(updatedRoom);
           return updatedRoom;
         }
         return r;
@@ -5236,7 +5467,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
     };
     setActiveRoomMessages((prev) => [...prev, msg]);
-    void saveRoomMessageToFirestore(activeRoom.id, msg);
+    void saveRoomMessageToSupabase(activeRoom.id, msg);
   };
 
   // Leave Seat
@@ -5265,7 +5496,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((r) => {
         if (r.id === activeRoom.id) {
           const updatedRoom = { ...r, seats: nextSeats };
-          void saveRoomToFirestore(updatedRoom);
+          void saveRoomToSupabase(updatedRoom);
           return updatedRoom;
         }
         return r;
@@ -5297,7 +5528,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((r) => {
         if (r.id === activeRoom.id) {
           const updatedRoom = { ...r, seats: nextSeats };
-          void saveRoomToFirestore(updatedRoom);
+          void saveRoomToSupabase(updatedRoom);
           return updatedRoom;
         }
         return r;
@@ -5460,7 +5691,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
                 : s
             ),
           };
-          void saveRoomToFirestore(updated);
+          void saveRoomToSupabase(updated);
           return updated;
         }
         return r;
@@ -5582,7 +5813,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setRooms((prev) => prev.map((r) => (r.id === roomId ? updatedRoom : r)));
-    void saveRoomToFirestore(updatedRoom);
+    void saveRoomToSupabase(updatedRoom);
 
     if (activeRoomId === roomId) {
       pushRoomSystemNotice(roomId, `تم حظر ${targetName} وطرده من الغرفة بواسطة ${currentUser.displayName} 🚫`);
@@ -5602,7 +5833,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setRooms((prev) => prev.map((r) => (r.id === roomId ? updatedRoom : r)));
-    void saveRoomToFirestore(updatedRoom);
+    void saveRoomToSupabase(updatedRoom);
 
     if (activeRoomId === roomId) {
       pushRoomSystemNotice(roomId, `تم رفع الحظر عن ${targetName} في الغرفة ✅`);
@@ -5656,7 +5887,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setRooms((prev) => prev.map((r) => (r.id === roomId ? updatedRoom : r)));
-    void saveRoomToFirestore(updatedRoom);
+    void saveRoomToSupabase(updatedRoom);
     if (updates.isLocked !== undefined) {
       autoLockedRoomIdsRef.current.delete(roomId);
       persistAutoLockedRoomIds(autoLockedRoomIdsRef.current);
@@ -5697,7 +5928,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setActiveRoomMessages((prev) => [...prev, newMsg]);
-    void saveRoomMessageToFirestore(activeRoom.id, newMsg);
+    void saveRoomMessageToSupabase(activeRoom.id, newMsg);
     selfHostedVoice.broadcastRoomEvent({
       id: newMsg.id,
       kind: 'chat_message',
@@ -5848,6 +6079,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     // Trigger Flying Gift Banner Animation immediately
     triggerFlyingGift(gift, count, targets.map((t) => t.name).join(', '));
 
+    // Trigger Global Cross-Room Gift Strip across all rooms when enabled & meets min threshold
+    if (
+      stripsConfigRef.current.globalGiftStrip.enabled &&
+      (totalCoinsNeeded >= (stripsConfigRef.current.globalGiftStrip.minGiftCoins || 0) ||
+        gift.coinPrice >= (stripsConfigRef.current.globalGiftStrip.minGiftCoins || 0))
+    ) {
+      triggerGlobalGiftStrip({
+        senderId: currentUser.id,
+        senderName: currentUser.displayName,
+        senderAvatar: currentUser.avatar,
+        senderVipLevel: currentUser.vipLevel,
+        receiverName: targetLabelJoined || 'الجميع',
+        receiverAvatar: resolvedTargets[0]?.avatar || '',
+        giftId: gift.id,
+        giftName: gift.nameAr || gift.name,
+        giftIcon: gift.icon,
+        giftImageUrl: gift.imageUrl || gift.videoUrl || '',
+        giftCoins: totalCoinsNeeded,
+        count,
+        roomId: activeRoom.id,
+        roomTitle: activeRoom.title || 'غرفة صوتية',
+      });
+    }
+
     // Update CP Bond support ranking points whenever designated CP gift OR any gift to an active CP partner is thrown
     if (resolvedTargets.length > 0) {
       for (const target of resolvedTargets) {
@@ -5956,7 +6211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }));
     setTransactions((prev) => [...recipientTxs, newTx, ...prev]);
     recipientTxs.forEach((rtx) => {
-      void saveTransactionToFirestore(rtx);
+      void saveTransactionToSupabase(rtx);
     });
 
     const chatGiftMsg: RoomChatMessage = {
@@ -5984,10 +6239,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // 3. IMMEDIATE & BACKGROUND PERSISTENCE
     if (updatedRoomForBgSync) {
-      void saveRoomToFirestore(updatedRoomForBgSync);
+      void saveRoomToSupabase(updatedRoomForBgSync);
     }
     modifiedUsersForBgSync.forEach((u) => {
-      void saveUserToFirestore(u);
+      void saveUserToSupabase(u);
       syncUserToServer(u.id, {
         profilePatch: {
           coins: u.coins,
@@ -6006,13 +6261,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return true;
   };
 
-  // Recharge Coins (Authoritatively synced to Express server + Firestore)
+  // Recharge Coins (Authoritatively synced to Express server + Supabase)
   const rechargeCoins = (coins: number, paymentMethod: string) => {
     setUsers((prev) =>
       prev.map((u) => {
         if (u.id === currentUser.id) {
           const updated = { ...u, coins: Math.max(0, u.coins + coins) };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           syncUserToServer(updated.id, { profilePatch: { coins: updated.coins } });
           return updated;
         }
@@ -6032,7 +6287,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [newTx, ...prev]);
-    void saveTransactionToFirestore(newTx);
+    void saveTransactionToSupabase(newTx);
   };
 
   // Agent Recharge User
@@ -6081,7 +6336,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAgents((prev) =>
       prev.map((a) => {
         if (a.id === agentId) {
-          void saveAgentToFirestore(updatedAgent);
+          void saveAgentToSupabase(updatedAgent);
           return updatedAgent;
         }
         return a;
@@ -6093,7 +6348,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((u) => {
         if (u.id === targetUser.id) {
           const updated = { ...u, coins: u.coins + coinAmount };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           return updated;
         }
         return u;
@@ -6128,8 +6383,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
 
     setTransactions((prev) => [txUser, txAgent, ...prev]);
-    void saveTransactionToFirestore(txUser);
-    void saveTransactionToFirestore(txAgent);
+    void saveTransactionToSupabase(txUser);
+    void saveTransactionToSupabase(txAgent);
 
     // Sync agency recharge to server so recipient & all online devices receive updated balance
     void (async () => {
@@ -6208,7 +6463,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         };
       }
       updatedOwnedMapForSync = userMap;
-      void saveUserInventoryToFirestore(currentUser.id, { ownedStoreItems: userMap });
+      void saveUserInventoryToSupabase(currentUser.id, { ownedStoreItems: userMap });
       return {
         ...prev,
         [currentUser.id]: userMap,
@@ -6223,7 +6478,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             coins: Math.max(0, u.coins - totalCost),
             vipLevel: Math.max(u.vipLevel, level),
           };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           syncUserToServer(updated.id, {
             profilePatch: { coins: updated.coins, vipLevel: updated.vipLevel },
             ownedStoreItems: updatedOwnedMapForSync,
@@ -6254,7 +6509,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void saveTransactionToFirestore(tx);
+    void saveTransactionToSupabase(tx);
     sound.playWinChime();
 
     return true;
@@ -6416,7 +6671,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ...u,
             coins: nextCoinsAfterPurchase,
           };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           return updated;
         }
         return u;
@@ -6437,7 +6692,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         purchasedAt: existing?.purchasedAt || new Date(nowMs).toISOString(),
         expiresAt: new Date(baseMs + durationMs).toISOString(),
       };
-      void saveUserInventoryToFirestore(currentUser.id, { ownedStoreItems: userMap });
+      void saveUserInventoryToSupabase(currentUser.id, { ownedStoreItems: userMap });
       syncUserToServer(currentUser.id, {
         profilePatch: { coins: nextCoinsAfterPurchase },
         ownedStoreItems: userMap,
@@ -6460,7 +6715,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void saveTransactionToFirestore(tx);
+    void saveTransactionToSupabase(tx);
 
     sound.playWinChime();
     return true;
@@ -6516,7 +6771,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           if (type === 'bubble') updated = { ...u, activeBubbleId: itemId };
           if (type === 'profile_card') updated = { ...u, activeProfileCardId: itemId };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           syncUserToServer(updated.id, {
             profilePatch: {
               activeFrameId: updated.activeFrameId ?? '',
@@ -6566,7 +6821,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             diamonds: u.diamonds - diamondsToExchange,
             coins: u.coins + coinsReceived,
           };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           syncUserToServer(updated.id, {
             profilePatch: { coins: updated.coins, diamonds: updated.diamonds },
           });
@@ -6588,7 +6843,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void saveTransactionToFirestore(tx);
+    void saveTransactionToSupabase(tx);
 
     return true;
   };
@@ -6604,7 +6859,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((u) => {
         if (u.id === currentUser.id) {
           const updated = { ...u, diamonds: u.diamonds - diamondsAmount };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           syncUserToServer(updated.id, {
             profilePatch: { diamonds: updated.diamonds },
           });
@@ -6629,7 +6884,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'pending',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void saveTransactionToFirestore(tx);
+    void saveTransactionToSupabase(tx);
 
     return true;
   };
@@ -6686,7 +6941,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     closedRoomIdsRef.current.delete(newRoom.id);
     persistClosedRoomIds(closedRoomIdsRef.current);
     setRooms((prev) => [newRoom, ...prev]);
-    void saveRoomToFirestore(newRoom);
+    void saveRoomToSupabase(newRoom);
     void sendRoomLifecycleUpdate({
       action: 'create',
       roomId: newRoom.id,
@@ -6720,7 +6975,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((u) => {
         if (u.id === currentUser.id) {
           const updated = { ...u, ...updates };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           syncUserToServer(updated.id, { profilePatch: updates });
           return updated;
         }
@@ -6899,7 +7154,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (u.id === currentUser.id) {
           nextCoins = u.coins + rewardCoins;
           const updated = { ...u, coins: nextCoins };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           return updated;
         }
         return u;
@@ -6924,7 +7179,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void saveTransactionToFirestore(tx);
+    void saveTransactionToSupabase(tx);
     sound.playWinChime();
 
     return {
@@ -6949,7 +7204,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             coins: Math.max(0, u.coins + coins),
             diamonds: Math.max(0, u.diamonds + diamonds),
           };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           return updated;
         }
         return u;
@@ -6968,7 +7223,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       status: 'completed',
     };
     setTransactions((prev) => [tx, ...prev]);
-    void saveTransactionToFirestore(tx);
+    void saveTransactionToSupabase(tx);
     void sendAdminCommand('ADD_BALANCE', {
       userId,
       ...(nextCoins !== undefined ? { coins: nextCoins } : {}),
@@ -6987,7 +7242,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((u) => {
         if (u.id === userId) {
           const updated = { ...u, isBanned: !u.isBanned };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           return updated;
         }
         return u;
@@ -7003,7 +7258,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((u) => {
         if (u.id === userId) {
           const updated = { ...u, isMuted: !u.isMuted };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           return updated;
         }
         return u;
@@ -7017,7 +7272,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((u) => {
         if (u.id === userId) {
           const updated = { ...u, vipLevel: level };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           return updated;
         }
         return u;
@@ -7026,17 +7281,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     void sendAdminCommand('SET_VIP_LEVEL', { userId, vipLevel: level });
   };
 
-  const adminSaveVipTiers = (tiers: VipTier[]) => {
+  const adminSaveVipTiers = async (tiers: VipTier[]): Promise<{ ok: boolean; error?: string }> => {
     const cleanTiers = normalizeVipTiers(tiers);
     setVipTiers(cleanTiers);
-    void saveVipTiersToFirestore(cleanTiers);
-    void sendAdminCommand('UPDATE_VIP_TIERS', { tiers: cleanTiers });
+    const [fsOk] = await Promise.all([
+      saveVipTiersToSupabase(cleanTiers),
+      sendAdminCommand('UPDATE_VIP_TIERS', { tiers: cleanTiers }),
+    ]);
+    if (!fsOk) {
+      const warn = 'تم الحفظ على السيرفر، لكن حجم الصور المرفوعة تجاوز حد السحابة (1MB) — يُفضل لصق روابط مباشرة للصور الكبيرة.';
+      setCloudMessage(warn);
+      return { ok: true, error: warn };
+    }
     setCloudMessage('تم حفظ وتحديث مستويات ومزايا الـ VIP لجميع المستخدمين بنجاح.');
+    return { ok: true };
   };
 
   const adminResetVipTiers = () => {
     setVipTiers(VIP_TIERS);
-    void saveVipTiersToFirestore(VIP_TIERS);
+    void saveVipTiersToSupabase(VIP_TIERS);
     void sendAdminCommand('UPDATE_VIP_TIERS', { tiers: VIP_TIERS });
     setCloudMessage('تم استعادة مستويات VIP الافتراضية بنجاح.');
   };
@@ -7044,16 +7307,44 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const adminSaveHeroBanners = (banners: HeroBannerItem[]) => {
     const cleanBanners = normalizeHeroBanners(banners);
     setHeroBanners(cleanBanners);
-    void saveHeroBannersToFirestore(cleanBanners);
+    void saveHeroBannersToSupabase(cleanBanners);
     void sendAdminCommand('UPDATE_HERO_BANNERS', { banners: cleanBanners });
     setCloudMessage('تم حفظ ونشر البنرات والإعلانات الرئيسية لجميع المستخدمين بنجاح.');
   };
 
   const adminResetHeroBanners = () => {
     setHeroBanners(DEFAULT_HERO_BANNERS);
-    void saveHeroBannersToFirestore(DEFAULT_HERO_BANNERS);
+    void saveHeroBannersToSupabase(DEFAULT_HERO_BANNERS);
     void sendAdminCommand('UPDATE_HERO_BANNERS', { banners: DEFAULT_HERO_BANNERS });
     setCloudMessage('تم استعادة البنرات الإعلانية الافتراضية بنجاح.');
+  };
+
+  const adminSaveStripsConfig = async (
+    cfg: AppStripsConfig
+  ): Promise<{ ok: boolean; error?: string }> => {
+    const clean = normalizeStripsConfig({ ...cfg, updatedAt: new Date().toISOString() });
+    setStripsConfig(clean);
+    await Promise.all([
+      saveStripsConfigToSupabase(clean),
+      sendAdminCommand('UPDATE_STRIPS_CONFIG', { stripsConfig: clean }),
+    ]);
+    setCloudMessage('تم حفظ وتطبيق إعدادات الشرايط عبر التطبيق بالكامل بنجاح.');
+    return { ok: true };
+  };
+
+  const adminResetStripsConfig = () => {
+    setStripsConfig(DEFAULT_STRIPS_CONFIG);
+    void saveStripsConfigToSupabase(DEFAULT_STRIPS_CONFIG);
+    void sendAdminCommand('UPDATE_STRIPS_CONFIG', { stripsConfig: DEFAULT_STRIPS_CONFIG });
+    setCloudMessage('تم استعادة الإعدادات الافتراضية لقسم الشرايط.');
+  };
+
+  const adminUploadMediaFile = async (
+    file: File,
+    options?: { maxDim?: number; maxDataUrlChars?: number }
+  ): Promise<ProcessedGiftImageResult> => {
+    const authHeaders = await getAdminAuthHeaders();
+    return uploadAdminMediaFile(file, { ...options, authHeaders });
   };
 
   const isCpTriggerGift = React.useCallback(
@@ -7224,7 +7515,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     setRooms((prev) => prev.filter((r) => r.id !== roomId));
-    void deleteRoomFromFirestore(roomId);
+    void deleteRoomFromSupabase(roomId);
     void sendRoomLifecycleUpdate({
       action: 'delete',
       roomId,
@@ -7248,7 +7539,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setEntranceBanner(null);
     }
     setRooms((prev) => prev.filter((r) => r.id !== roomId));
-    void deleteRoomFromFirestore(roomId);
+    void deleteRoomFromSupabase(roomId);
     void sendRoomLifecycleUpdate({
       action: 'delete',
       roomId,
@@ -7288,11 +7579,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       try {
         let { res, contentType, jsonData } = await execFetch(headers);
 
-        // If stored adm1 token is stale/expired (e.g. after server secret rotation), auto-refresh via Firebase Auth and retry once
+        // If stored adm1 token is stale/expired (e.g. after server secret rotation), auto-refresh via Supabase Auth and retry once
         if (res.status === 401 || res.status === 403) {
           serverAdminSessionValidRef.current = false;
           setServerAdminSessionValid(false);
-          const exchanged = await exchangeFirebaseForServerAdminSession();
+          const exchanged = await exchangeSupabaseForServerAdminSession();
           const retryHeaders = await getAdminAuthHeaders(!exchanged);
           if (retryHeaders && retryHeaders.Authorization !== headers.Authorization) {
             ({ res, contentType, jsonData } = await execFetch(retryHeaders));
@@ -7324,14 +7615,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         return { ok: false, error: msg };
       }
     },
-    [getAdminAuthHeaders, exchangeFirebaseForServerAdminSession]
+    [getAdminAuthHeaders, exchangeSupabaseForServerAdminSession]
   );
 
   // When Admin logs in with a verified token, push any existing local real gifts/storeItems/backgrounds/emotes to Server Catalog
   const syncedCatalogKeyRef = React.useRef<string>('');
   useEffect(() => {
     if (!isAdminAccount) return;
-    const syncKey = `${adminSession?.token || ''}|${firebaseUser?.uid || ''}|${
+    const syncKey = `${adminSession?.token || ''}|${supabaseUser?.uid || ''}|${
       serverAdminSessionValid ? '1' : '0'
     }`;
     if (!syncKey || syncKey === '||0' || syncedCatalogKeyRef.current === syncKey) return;
@@ -7363,7 +7654,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [
     isAdminAccount,
     adminSession?.token,
-    firebaseUser?.uid,
+    supabaseUser?.uid,
     serverAdminSessionValid,
     gifts,
     storeItems,
@@ -7387,12 +7678,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deletedBackgroundIds: serverCatalogRef.current.deletedBackgroundIds.filter((id) => id !== newBg.id),
       roomBackgrounds: [newBg, ...serverCatalogRef.current.roomBackgrounds.filter((b) => b.id !== newBg.id)],
     };
-    firestoreCatalogRef.current.roomBackgrounds = [
+    supabaseCatalogRef.current.roomBackgrounds = [
       newBg,
-      ...firestoreCatalogRef.current.roomBackgrounds.filter((b) => b.id !== newBg.id),
+      ...supabaseCatalogRef.current.roomBackgrounds.filter((b) => b.id !== newBg.id),
     ];
     setRoomBackgrounds((prev) => [newBg, ...prev]);
-    void saveRoomBackgroundToFirestore(newBg);
+    void saveRoomBackgroundToSupabase(newBg);
     void sendAdminCatalogMutation('/api/admin/catalog/backgrounds', 'POST', newBg);
     return newBg;
   };
@@ -7403,11 +7694,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deletedBackgroundIds: Array.from(new Set([bgId, ...serverCatalogRef.current.deletedBackgroundIds])),
       roomBackgrounds: serverCatalogRef.current.roomBackgrounds.filter((b) => b.id !== bgId),
     };
-    firestoreCatalogRef.current.roomBackgrounds = firestoreCatalogRef.current.roomBackgrounds.filter(
+    supabaseCatalogRef.current.roomBackgrounds = supabaseCatalogRef.current.roomBackgrounds.filter(
       (b) => b.id !== bgId
     );
     setRoomBackgrounds((prev) => prev.filter((b) => b.id !== bgId));
-    void deleteRoomBackgroundFromFirestore(bgId);
+    void deleteRoomBackgroundFromSupabase(bgId);
     void sendAdminCatalogMutation(
       `/api/admin/catalog/backgrounds/${encodeURIComponent(bgId)}`,
       'DELETE'
@@ -7507,9 +7798,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ),
       ],
     };
-    firestoreCatalogRef.current.gifts = [
+    supabaseCatalogRef.current.gifts = [
       stampedGift,
-      ...firestoreCatalogRef.current.gifts.filter(
+      ...supabaseCatalogRef.current.gifts.filter(
         (g) => g.id !== stampedGift.id && !g.isStarterDefault && g.id !== STARTER_DEFAULT_GIFT_ID
       ),
     ];
@@ -7517,14 +7808,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       stampedGift,
       ...prev.filter((g) => g.id !== stampedGift.id && !g.isStarterDefault && g.id !== STARTER_DEFAULT_GIFT_ID),
     ]);
-    void saveGiftToFirestore(stampedGift).then((savedFb) => {
-      if (savedFb) {
-        setCloudMessage(`تم حفظ الهدية (${stampedGift.nameAr}) في Firebase (${FIREBASE_PROJECT_ID}) ونشرها في صندوق الهدايا فوراً.`);
+    void saveGiftToSupabase(stampedGift).then((savedSb) => {
+      if (savedSb) {
+        setCloudMessage(`تم حفظ الهدية (${stampedGift.nameAr}) في Supabase (${SUPABASE_PROJECT_ID}) ونشرها في صندوق الهدايا فوراً.`);
       }
     });
     void sendAdminCatalogMutation('/api/admin/catalog/gifts', 'POST', stampedGift).then((res) => {
       if (res.ok) {
-        setCloudMessage('تم حفظ الهدية على السيرفر و Firebase ونشرها في صندوق الهدايا لجميع المستخدمين فوراً.');
+        setCloudMessage('تم حفظ الهدية على السيرفر و Supabase ونشرها في صندوق الهدايا لجميع المستخدمين فوراً.');
       }
     });
   };
@@ -7541,7 +7832,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           g.id === giftId ? { ...g, ...stampedUpdates } : g
         ),
       };
-      firestoreCatalogRef.current.gifts = firestoreCatalogRef.current.gifts.map((g) =>
+      supabaseCatalogRef.current.gifts = supabaseCatalogRef.current.gifts.map((g) =>
         g.id === giftId ? { ...g, ...stampedUpdates } : g
       );
     }
@@ -7556,7 +7847,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     );
     if (giftId !== STARTER_DEFAULT_GIFT_ID) {
       if (mergedGift) {
-        void saveGiftToFirestore(mergedGift);
+        void saveGiftToSupabase(mergedGift);
       }
       void sendAdminCatalogMutation(
         `/api/admin/catalog/gifts/${encodeURIComponent(giftId)}`,
@@ -7575,7 +7866,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         (g) => g.id !== giftId && !g.isStarterDefault && g.id !== STARTER_DEFAULT_GIFT_ID
       ),
     };
-    firestoreCatalogRef.current.gifts = firestoreCatalogRef.current.gifts.filter(
+    supabaseCatalogRef.current.gifts = supabaseCatalogRef.current.gifts.filter(
       (g) => g.id !== giftId && !g.isStarterDefault && g.id !== STARTER_DEFAULT_GIFT_ID
     );
     setGifts((prev) => {
@@ -7584,7 +7875,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       );
       return remaining.length > 0 ? remaining : [STARTER_DEFAULT_GIFT];
     });
-    void deleteGiftFromFirestore(giftId);
+    void deleteGiftFromSupabase(giftId);
     void sendAdminCatalogMutation(`/api/admin/catalog/gifts/${encodeURIComponent(giftId)}`, 'DELETE');
   };
 
@@ -7598,12 +7889,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         ...serverCatalogRef.current.storeItems.filter((i) => i.id !== stampedItem.id),
       ],
     };
-    firestoreCatalogRef.current.storeItems = [
+    supabaseCatalogRef.current.storeItems = [
       stampedItem,
-      ...firestoreCatalogRef.current.storeItems.filter((i) => i.id !== stampedItem.id),
+      ...supabaseCatalogRef.current.storeItems.filter((i) => i.id !== stampedItem.id),
     ];
     setStoreItems((prev) => [stampedItem, ...prev.filter((i) => i.id !== stampedItem.id)]);
-    void saveStoreItemToFirestore(stampedItem);
+    void saveStoreItemToSupabase(stampedItem);
     void sendAdminCatalogMutation('/api/admin/catalog/store-items', 'POST', stampedItem);
   };
 
@@ -7618,7 +7909,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         item.id === itemId ? { ...item, ...stampedUpdates } : item
       ),
     };
-    firestoreCatalogRef.current.storeItems = firestoreCatalogRef.current.storeItems.map((item) =>
+    supabaseCatalogRef.current.storeItems = supabaseCatalogRef.current.storeItems.map((item) =>
       item.id === itemId ? { ...item, ...stampedUpdates } : item
     );
     setStoreItems((prev) =>
@@ -7631,7 +7922,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
     if (mergedItem) {
-      void saveStoreItemToFirestore(mergedItem);
+      void saveStoreItemToSupabase(mergedItem);
     }
     void sendAdminCatalogMutation(
       `/api/admin/catalog/store-items/${encodeURIComponent(itemId)}`,
@@ -7646,11 +7937,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       deletedStoreIds: Array.from(new Set([itemId, ...serverCatalogRef.current.deletedStoreIds])),
       storeItems: serverCatalogRef.current.storeItems.filter((item) => item.id !== itemId),
     };
-    firestoreCatalogRef.current.storeItems = firestoreCatalogRef.current.storeItems.filter(
+    supabaseCatalogRef.current.storeItems = supabaseCatalogRef.current.storeItems.filter(
       (item) => item.id !== itemId
     );
     setStoreItems((prev) => prev.filter((item) => item.id !== itemId));
-    void deleteStoreItemFromFirestore(itemId);
+    void deleteStoreItemFromSupabase(itemId);
     void sendAdminCatalogMutation(
       `/api/admin/catalog/store-items/${encodeURIComponent(itemId)}`,
       'DELETE'
@@ -7679,7 +7970,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ownerUserCode: ownerUser?.userCode || agentData.ownerUserCode || undefined,
     };
     setAgents((prev) => [newAgent, ...prev]);
-    void saveAgentToFirestore(newAgent);
+    void saveAgentToSupabase(newAgent);
     void sendAdminCommand('CREATE_AGENT', { agent: newAgent });
   };
 
@@ -7699,7 +7990,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       })
     );
     if (updatedAgent) {
-      void saveAgentToFirestore(updatedAgent);
+      void saveAgentToSupabase(updatedAgent);
       void sendAdminCommand('TOPUP_AGENT', { agent: updatedAgent });
     }
   };
@@ -7709,7 +8000,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       prev.map((a) => {
         if (a.id === agencyId) {
           const updated = { ...a, status };
-          void saveAgencyToFirestore(updated);
+          void saveAgencyToSupabase(updated);
           return updated;
         }
         return a;
@@ -7735,7 +8026,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           activeBubbleId: '',
           activeProfileCardId: '',
         };
-        void saveUserToFirestore(zeroed);
+        void saveUserToSupabase(zeroed);
         return zeroed;
       })
     );
@@ -7755,7 +8046,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (userId === currentUser.id) {
       setBagGifts({});
     }
-    void saveUserInventoryToFirestore(userId, { bagGifts: {}, ownedStoreItems: {} });
+    void saveUserInventoryToSupabase(userId, { bagGifts: {}, ownedStoreItems: {} });
     void sendAdminCommand('ZERO_USER_ACCOUNT', { userId });
     setCloudMessage('تم تصفير رصيد وحقيبة ومستوى الحساب بنجاح.');
   };
@@ -7788,14 +8079,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     executeLocalCharismaReset();
     stampLocalResetWatermark('charisma');
     rooms.forEach((r) => {
-      void saveRoomToFirestore({
+      void saveRoomToSupabase({
         ...r,
         totalDiamondsEarned: 0,
         seats: r.seats.map((s) => ({ ...s, heartPoints: 0 })),
       });
     });
     users.forEach((u) => {
-      void saveUserToFirestore({
+      void saveUserToSupabase({
         ...u,
         diamonds: 0,
         likesCount: 0,
@@ -7810,12 +8101,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     executeLocalBalancesReset();
     stampLocalResetWatermark('balances');
     users.forEach((u) => {
-      void saveUserToFirestore({
+      void saveUserToSupabase({
         ...u,
         coins: 0,
         diamonds: 0,
       });
-      void saveUserInventoryToFirestore(u.id, {
+      void saveUserInventoryToSupabase(u.id, {
         bagGifts: {},
         ownedStoreItems: ownedStoreInventory[u.id] || {},
       });
@@ -7828,7 +8119,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     executeLocalFullReset();
     stampLocalResetWatermark('full');
     users.forEach((u) => {
-      void saveUserToFirestore({
+      void saveUserToSupabase({
         ...u,
         coins: 0,
         diamonds: 0,
@@ -7846,10 +8137,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         activeBubbleId: '',
         activeProfileCardId: '',
       });
-      void saveUserInventoryToFirestore(u.id, { bagGifts: {}, ownedStoreItems: {} });
+      void saveUserInventoryToSupabase(u.id, { bagGifts: {}, ownedStoreItems: {} });
     });
     rooms.forEach((r) => {
-      void saveRoomToFirestore({
+      void saveRoomToSupabase({
         ...r,
         totalDiamondsEarned: 0,
         seats: r.seats.map((s) => ({
@@ -7883,7 +8174,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAdminUserIds((prev) => {
       if (!prev.includes(userId)) return prev;
       const next = prev.filter((id) => id !== userId);
-      void saveAdminUserIdsToFirestore(next);
+      void saveAdminUserIdsToSupabase(next);
       return next;
     });
     setRooms((prev) =>
@@ -7920,7 +8211,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (authUser?.uid === userId && !adminSessionRef.current) {
       void signOutCloud();
     }
-    void deleteUserFromFirestore(userId);
+    void deleteUserFromSupabase(userId);
     void sendAdminCommand('DELETE_USER_ACCOUNT', { userId });
     setCloudMessage('تم حذف الحساب نهائياً من النظام.');
   };
@@ -7942,7 +8233,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const nextIds = [cleanId, ...adminUserIds].slice(0, 100);
     setAdminUserIds(nextIds);
-    void saveAdminUserIdsToFirestore(nextIds);
+    void saveAdminUserIdsToSupabase(nextIds);
     void sendAdminCommand('GRANT_FULL_ADMIN', { userId: cleanId });
     const msg = `تم منح (${targetUser.displayName} - ID: ${targetUser.userCode}) صلاحية الأدمن الكامل في لوحة التحكم!`;
     setCloudMessage(msg);
@@ -7956,8 +8247,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const isMasterSession =
       Boolean(adminSessionRef.current) ||
-      Boolean(firebaseUser?.email && ADMIN_EMAILS.has(firebaseUser.email.trim().toLowerCase()));
-    if (!isMasterSession && (cleanId === currentUser.id || cleanId === firebaseUser?.uid)) {
+      Boolean(supabaseUser?.email && ADMIN_EMAILS.has(supabaseUser.email.trim().toLowerCase()));
+    if (!isMasterSession && (cleanId === currentUser.id || cleanId === supabaseUser?.uid)) {
       return {
         ok: false,
         message: 'لا يمكنك سحب صلاحية الأدمن الكامل من حسابك النشط حالياً.',
@@ -7966,7 +8257,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const targetUser = users.find((u) => u.id === cleanId);
     const nextIds = adminUserIds.filter((id) => id !== cleanId);
     setAdminUserIds(nextIds);
-    void saveAdminUserIdsToFirestore(nextIds);
+    void saveAdminUserIdsToSupabase(nextIds);
     void sendAdminCommand('REVOKE_FULL_ADMIN', { userId: cleanId });
     const msg = `تم سحب صلاحية الأدمن الكامل من (${targetUser?.displayName || cleanId}).`;
     setCloudMessage(msg);
@@ -8103,7 +8394,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
     setBettingGames((prev) => {
       const next = [newGame, ...prev];
-      void saveBettingGamesToFirestore(next);
+      void saveBettingGamesToSupabase(next);
       void sendAdminCommand('UPDATE_BETTING_GAMES', { games: next });
       return next;
     });
@@ -8125,7 +8416,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             }
           : g
       );
-      void saveBettingGamesToFirestore(next);
+      void saveBettingGamesToSupabase(next);
       void sendAdminCommand('UPDATE_BETTING_GAMES', { games: next });
       return next;
     });
@@ -8143,7 +8434,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setBettingGames((prev) => {
       const next = prev.filter((g) => g.id !== gameId);
-      void saveBettingGamesToFirestore(next);
+      void saveBettingGamesToSupabase(next);
       void sendAdminCommand('UPDATE_BETTING_GAMES', { games: next });
       return next;
     });
@@ -8164,7 +8455,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         if (u.id === currentUser.id) {
           resultingCoins = Math.max(0, u.coins + delta);
           const updated = { ...u, coins: resultingCoins };
-          void saveUserToFirestore(updated);
+          void saveUserToSupabase(updated);
           syncUserToServer(updated.id, { profilePatch: { coins: resultingCoins } });
           return updated;
         }
@@ -8202,7 +8493,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     if (txs.length > 0) {
       setTransactions((prev) => [...txs, ...prev]);
-      txs.forEach((tx) => void saveTransactionToFirestore(tx));
+      txs.forEach((tx) => void saveTransactionToSupabase(tx));
     }
     return { coins: resultingCoins };
   };
@@ -8357,6 +8648,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         consumeBagGift,
         globalJackpotBanner,
         triggerGlobalJackpotBanner,
+        stripsConfig,
+        globalGiftStripEvent,
+        triggerGlobalGiftStrip,
+        adminSaveStripsConfig,
+        adminResetStripsConfig,
+        adminUploadMediaFile,
         evaluateLuckyGiftWin,
         activeModal,
         setActiveModal,
@@ -8445,12 +8742,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         switchUserIdentity,
         triggerSoundboard,
         authUser,
-        firebaseUser,
-        firebaseStatus,
-        refreshFirebaseConnection,
-        syncAllDataToFirebase,
-        resendFirebaseVerification,
-        reloadFirebaseAuthStatus,
+        supabaseUser,
+        supabaseStatus,
+        refreshSupabaseConnection,
+        syncAllDataToSupabase,
+        resendSupabaseVerification,
+        reloadSupabaseAuthStatus,
         authReady,
         authLoading,
         authError,

@@ -54,7 +54,7 @@ export const DynastyClashGame: React.FC<Props> = ({
   const { currentUser, users, applyGameRoundResult } = useApp();
 
   const resolvedConfig = useMemo<DynastyResolvedConfig>(() => {
-    const dc = gameConfig.dynastyConfig || {};
+    const dc: Partial<NonNullable<typeof gameConfig.dynastyConfig>> = gameConfig.dynastyConfig || {};
     const globalWinRate = Math.min(100, Math.max(0, Number(gameConfig.winRatePercent ?? 35)));
     const rawRates = dc.commanderRates || {
       cao_cao: Math.round((globalWinRate / 3) * 10) / 10,

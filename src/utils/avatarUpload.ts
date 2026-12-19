@@ -11,7 +11,7 @@ export interface CompressedAvatarResult {
 
 const COMPACT_DIMS = [128, 112, 96, 80, 64];
 const FALLBACK_LARGE_DIMS = [192, 160, 128];
-// Fits under Firestore 4096-char field rule AND stays self-contained across container restarts
+// Fits under Supabase 4096-char field limit AND stays self-contained across container restarts
 const COMPACT_INLINE_DATA_URL_CHARS = 3850;
 const MAX_COMPRESSED_DATA_URL_CHARS = 160_000;
 
@@ -113,7 +113,7 @@ async function uploadToServerOnce(userId: string, imageDataUrl: string) {
 
 /**
  * Center-crops and compresses any user avatar image into a compact self-contained WebP/JPEG
- * (<= 3850 chars so it syncs across both Express and Firestore and never breaks on container restarts),
+ * (<= 3850 chars so it syncs across both Express and Supabase and never breaks on container restarts),
  * then persists it to the Express server (/api/user/avatar).
  */
 export async function compressAndUploadAvatar(
@@ -138,7 +138,7 @@ export async function compressAndUploadAvatar(
     let usedDim = COMPACT_DIMS[0];
     let compressed: { dataUrl: string; formatLabel: string } | null = null;
 
-    // Pass 1: Compact self-contained Data URL (<= 3850 chars for universal Express + Firestore sync)
+    // Pass 1: Compact self-contained Data URL (<= 3850 chars for universal Express + Supabase sync)
     for (const dim of COMPACT_DIMS) {
       usedDim = dim;
       compressed = encodeSquareAvatarCanvas(img, dim, COMPACT_INLINE_DATA_URL_CHARS);

@@ -297,7 +297,7 @@ export const FoodWheelAdminPanel: React.FC<FoodWheelAdminPanelProps> = ({
           {/* Footer: Reset Defaults */}
           <div className="flex items-center justify-between gap-2 pt-1">
             <span className="text-[10px] text-emerald-300/80">
-              جميع التعديلات تُحفظ تلقائياً في السيرفر وFirebase وتُطبق فوراً عند كل اللاعبين.
+              جميع التعديلات تُحفظ تلقائياً في السيرفر وSupabase وتُطبق فوراً عند كل اللاعبين.
             </span>
             <button
               type="button"

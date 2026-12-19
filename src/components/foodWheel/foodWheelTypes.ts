@@ -191,7 +191,7 @@ export function resolveFoodWheelSettings(config?: FoodWheelAdminSettings) {
         ]
       : [...DEFAULT_FOOD_WHEEL_SETTINGS.chips] as [number, number, number, number];
 
-  const m = config?.multipliers || {};
+  const m: Partial<NonNullable<FoodWheelAdminSettings['multipliers']>> = config?.multipliers || {};
   const multipliers: Record<PlayableFoodId, number> = {
     sausage: Math.max(2, Math.min(200, Math.round(Number(m.sausage ?? 10)))),
     chicken: Math.max(2, Math.min(200, Math.round(Number(m.chicken ?? 15)))),

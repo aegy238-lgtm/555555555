@@ -138,7 +138,7 @@ export const BettingGameAdminControls: React.FC<BettingGameAdminControlsProps> =
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <span className="text-[10px] text-fuchsia-200/80">
-                تُحفظ الإعدادات تلقائياً في Firebase وتنطبق مباشرة على جميع اللاعبين.
+                تُحفظ الإعدادات تلقائياً في Supabase وتنطبق مباشرة على جميع اللاعبين.
               </span>
               <button
                 type="button"
@@ -313,7 +313,7 @@ export const BettingGameAdminControls: React.FC<BettingGameAdminControlsProps> =
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <span className="text-[10px] text-emerald-200/80">
-                تُحفظ الإعدادات تلقائياً في Firebase وتنطبق مباشرة على جميع اللاعبين.
+                تُحفظ الإعدادات تلقائياً في Supabase وتنطبق مباشرة على جميع اللاعبين.
               </span>
               <button
                 type="button"
@@ -460,7 +460,7 @@ export const BettingGameAdminControls: React.FC<BettingGameAdminControlsProps> =
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <span className="text-[10px] text-purple-200/80">
-                تُحفظ الإعدادات تلقائياً في Firebase وتنطبق مباشرة على جميع اللاعبين.
+                تُحفظ الإعدادات تلقائياً في Supabase وتنطبق مباشرة على جميع اللاعبين.
               </span>
               <button
                 type="button"
@@ -602,7 +602,7 @@ export const BettingGameAdminControls: React.FC<BettingGameAdminControlsProps> =
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <span className="text-[10px] text-amber-200/80">
-                تُحفظ الإعدادات تلقائياً في Firebase وتنطبق مباشرة على جميع اللاعبين.
+                تُحفظ الإعدادات تلقائياً في Supabase وتنطبق مباشرة على جميع اللاعبين.
               </span>
               <button
                 type="button"
@@ -634,7 +634,7 @@ export const BettingGameAdminControls: React.FC<BettingGameAdminControlsProps> =
   // 5. Dynasty Clash Control Panel (صراع الممالك)
   // =========================================================================
   if (game.engine === 'dynasty_clash') {
-    const dc = game.dynastyConfig || {};
+    const dc: Partial<NonNullable<typeof game.dynastyConfig>> = game.dynastyConfig || {};
     const cfg = {
       roundDurationSec: dc.roundDurationSec ?? 20,
       maxBetSlots: (dc.maxBetSlots === 1 ? 1 : 2) as 1 | 2,
@@ -869,7 +869,7 @@ export const BettingGameAdminControls: React.FC<BettingGameAdminControlsProps> =
 
             <div className="flex items-center justify-between gap-2 pt-1">
               <span className="text-[10px] text-rose-200/80">
-                تُحفظ الإعدادات تلقائياً في Firebase وتنطبق مباشرة على جميع اللاعبين.
+                تُحفظ الإعدادات تلقائياً في Supabase وتنطبق مباشرة على جميع اللاعبين.
               </span>
               <button
                 type="button"

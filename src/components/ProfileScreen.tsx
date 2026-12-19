@@ -45,6 +45,7 @@ export const ProfileScreen: React.FC = () => {
     users,
     transactions,
     storeItems,
+    vipTiers,
     ownedStoreItems,
     joinRoom,
     setActiveModal,
@@ -228,9 +229,14 @@ export const ProfileScreen: React.FC = () => {
   const cpPartner = users.find((u) => u.id === cpPartnerId) || users[1] || currentUser;
   const totalBagCount =
     Object.keys(ownedStoreItems).length + Object.values(bagGifts).reduce((s, c) => s + c, 0);
+  const myVipTier =
+    currentUser.vipLevel > 0 ? vipTiers.find((t) => t.level === currentUser.vipLevel) : undefined;
   const equippedFrame = storeItems.find(
     (i) => i.type === 'frame' && i.id === currentUser.activeFrameId
   );
+  const resolvedFrameUrl =
+    equippedFrame?.previewUrl?.trim() ||
+    (currentUser.activeFrameId !== '' ? myVipTier?.frameUrl?.trim() || '' : '');
 
   const myRecords = transactions.filter((tx) => {
     if (tx.userId !== currentUser.id) return false;
@@ -302,25 +308,31 @@ export const ProfileScreen: React.FC = () => {
               >
                 <div
                   className={
-                    equippedFrame?.previewUrl
+                    resolvedFrameUrl
                       ? 'w-[52px] h-[52px] rounded-full overflow-hidden'
                       : 'w-[72px] h-[72px] rounded-full overflow-hidden ring-2 ring-white/15 shadow-xl'
                   }
                 >
-                  <img
-                    key={mainAvatarErr ? 'avatar-main-fallback' : currentUser.avatar || 'avatar-main'}
-                    src={mainAvatarErr ? FALLBACK_AVATAR : currentUser.avatar || FALLBACK_AVATAR}
-                    alt={currentUser.displayName}
-                    referrerPolicy="no-referrer"
-                    onError={() => setMainAvatarErr(true)}
-                    className="w-full h-full rounded-full object-cover"
-                  />
-                </div>
-                {equippedFrame?.previewUrl && (
                   <SmartMediaView
                     mode="thumbnail"
-                    url={equippedFrame.previewUrl}
-                    alt={equippedFrame.nameAr}
+                    url={mainAvatarErr ? FALLBACK_AVATAR : currentUser.avatar || FALLBACK_AVATAR}
+                    alt={currentUser.displayName}
+                    className="w-full h-full rounded-full object-cover"
+                    fallback={
+                      <img
+                        src={FALLBACK_AVATAR}
+                        alt={currentUser.displayName}
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full rounded-full object-cover"
+                      />
+                    }
+                  />
+                </div>
+                {resolvedFrameUrl && (
+                  <SmartMediaView
+                    mode="thumbnail"
+                    url={resolvedFrameUrl}
+                    alt={equippedFrame?.nameAr || `VIP ${currentUser.vipLevel}`}
                     className="pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[86px] h-[86px] object-contain z-20 drop-shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
                     fallback={null}
                   />
@@ -383,7 +395,23 @@ export const ProfileScreen: React.FC = () => {
                 </button>
               </div>
 
-              <div className="flex items-center gap-1.5 pt-0.5">
+              <div className="flex items-center gap-1.5 pt-0.5 flex-wrap">
+                {myVipTier?.badgeUrl?.trim() && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveModal('vip')}
+                    className="active:scale-95 transition"
+                    title={`VIP ${currentUser.vipLevel}`}
+                  >
+                    <SmartMediaView
+                      mode="thumbnail"
+                      url={myVipTier.badgeUrl.trim()}
+                      alt={`VIP ${currentUser.vipLevel}`}
+                      className="h-[22px] w-auto max-w-[60px] object-contain"
+                      fallback={null}
+                    />
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setSubModal('levels')}

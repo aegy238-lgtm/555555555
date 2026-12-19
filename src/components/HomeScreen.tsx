@@ -667,11 +667,19 @@ export const HomeScreen: React.FC = () => {
                   <div
                     className={`relative w-full aspect-square rounded-[14px] overflow-hidden bg-[#1d1e24] ${borderStyle}`}
                   >
-                    <img
-                      src={coverSrc}
+                    <SmartMediaView
+                      mode="thumbnail"
+                      url={coverSrc}
                       alt={room.title}
-                      referrerPolicy="no-referrer"
                       className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                      fallback={
+                        <img
+                          src={LOCAL_ROOM_COVERS[index % LOCAL_ROOM_COVERS.length]}
+                          alt={room.title}
+                          referrerPolicy="no-referrer"
+                          className="w-full h-full object-cover"
+                        />
+                      }
                     />
                     <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-transparent to-black/15" />
 

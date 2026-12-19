@@ -257,7 +257,7 @@ export const BackpackModal: React.FC<BackpackModalProps> = ({ isOpen, onClose })
       if (!q) return true;
       return (
         item.nameAr.toLowerCase().includes(q) ||
-        item.descriptionAr.toLowerCase().includes(q) ||
+        (item.descriptionAr || '').toLowerCase().includes(q) ||
         TYPE_LABELS[item.type].toLowerCase().includes(q)
       );
     });

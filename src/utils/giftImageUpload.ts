@@ -53,26 +53,29 @@ async function isAnimatedPngBuffer(file: File): Promise<boolean> {
 
 /**
  * Prepares any user-selected image file (PNG, JPG, WebP, GIF, APNG, SVG) for instant
- * delivery across Voice Rooms, WebSocket, Express, and Firebase Firestore.
+ * delivery across Voice Rooms, WebSocket, Express, and Supabase.
  * - Preserves transparency and animation (for GIF / APNG <= 115 KB).
  * - Automatically compresses and scales static photos/icons to crisp 256px WebP/PNG.
  */
 export async function processGiftImageFile(
   file: File,
-  options?: { maxDim?: number }
+  options?: { maxDim?: number; maxDataUrlChars?: number }
 ): Promise<ProcessedGiftImageResult> {
   if (!file) {
     return { ok: false, error: 'لم يتم اختيار ملف صورة.' };
   }
+
+  const maxDataChars = Math.max(12_000, Math.min(MAX_DATA_URL_CHARS, options?.maxDataUrlChars ?? MAX_DATA_URL_CHARS));
+  const maxRawBytes = Math.min(MAX_RAW_ANIMATED_BYTES, Math.round(maxDataChars * 0.72));
 
   const lowerName = file.name.toLowerCase();
   const isSvgaFile =
     lowerName.endsWith('.svga') ||
     file.type.includes('svga');
   if (isSvgaFile) {
-    if (file.size <= MAX_RAW_ANIMATED_BYTES) {
+    if (file.size <= maxRawBytes) {
       const rawUrl = await readFileAsDataUrl(file);
-      if (rawUrl && rawUrl.length <= MAX_DATA_URL_CHARS) {
+      if (rawUrl && rawUrl.length <= maxDataChars) {
         const commaIdx = rawUrl.indexOf(',');
         const normalizedSvgaUrl =
           commaIdx > 0
@@ -110,9 +113,9 @@ export async function processGiftImageFile(
 
     // Keep animated GIF / APNG / SVG intact when compact enough for instant real-time sync
     if (isGif || isApng || isSvg) {
-      if (file.size <= MAX_RAW_ANIMATED_BYTES) {
+      if (file.size <= maxRawBytes) {
         const rawUrl = await readFileAsDataUrl(file);
-        if (rawUrl && rawUrl.length <= MAX_DATA_URL_CHARS) {
+        if (rawUrl && rawUrl.length <= maxDataChars) {
           return {
             ok: true,
             dataUrl: rawUrl,
@@ -135,10 +138,10 @@ export async function processGiftImageFile(
       return { ok: false, error: 'تعذر قراءة الصورة المختارة.' };
     }
 
-    const maxDim = Math.max(128, Math.min(960, options?.maxDim ?? 256));
+    const maxDim = Math.max(96, Math.min(960, options?.maxDim ?? 256));
 
     // If static PNG/WebP/JPG is already compact, keep it crisp without re-encoding
-    if (file.size <= 55_000 && rawDataUrl.length <= MAX_DATA_URL_CHARS) {
+    if (file.size <= Math.min(55_000, maxRawBytes) && rawDataUrl.length <= maxDataChars) {
       const img = await loadImageElement(rawDataUrl);
       if (img.width <= maxDim + 64 && img.height <= maxDim + 64) {
         return {
@@ -170,12 +173,13 @@ export async function processGiftImageFile(
     ctx.imageSmoothingQuality = 'high';
     ctx.drawImage(img, 0, 0, targetW, targetH);
 
-    // Prefer transparent WebP for ultra-fast room delivery; fallback to PNG
+    // Prefer transparent WebP for ultra-fast room delivery; fallback to PNG/JPEG
     const attempts: Array<{ mime: string; quality?: number; label: string }> = [
-      { mime: 'image/webp', quality: 0.88, label: 'WEBP' },
-      { mime: 'image/webp', quality: 0.72, label: 'WEBP' },
+      { mime: 'image/webp', quality: 0.86, label: 'WEBP' },
+      { mime: 'image/webp', quality: 0.68, label: 'WEBP' },
+      { mime: 'image/webp', quality: 0.5, label: 'WEBP' },
       { mime: 'image/png', label: 'PNG' },
-      { mime: 'image/jpeg', quality: 0.82, label: 'JPG' },
+      { mime: 'image/jpeg', quality: 0.78, label: 'JPG' },
     ];
 
     for (const attempt of attempts) {
@@ -183,7 +187,7 @@ export async function processGiftImageFile(
         typeof attempt.quality === 'number'
           ? canvas.toDataURL(attempt.mime, attempt.quality)
           : canvas.toDataURL(attempt.mime);
-      if (encoded && encoded.startsWith('data:image/') && encoded.length <= MAX_DATA_URL_CHARS) {
+      if (encoded && encoded.startsWith('data:image/') && encoded.length <= maxDataChars) {
         return {
           ok: true,
           dataUrl: encoded,
@@ -206,3 +210,55 @@ export async function processGiftImageFile(
     };
   }
 }
+
+export async function uploadAdminMediaFile(
+  file: File,
+  options?: {
+    maxDim?: number;
+    maxDataUrlChars?: number;
+    authHeaders?: Record<string, string> | null;
+  }
+): Promise<ProcessedGiftImageResult> {
+  if (!file) {
+    return { ok: false, error: 'لم يتم اختيار ملف.' };
+  }
+
+  const lowerName = file.name.toLowerCase();
+  const isVideo =
+    file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(lowerName);
+  const isAudio =
+    file.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac)$/i.test(lowerName);
+
+  // For video/audio files, try reading directly as Data URL when compact enough
+  if (isVideo || isAudio) {
+    const maxBytes = 2 * 1024 * 1024;
+    if (file.size <= maxBytes) {
+      try {
+        const dataUrl = await readFileAsDataUrl(file);
+        if (dataUrl) {
+          return {
+            ok: true,
+            dataUrl,
+            sizeBytes: file.size,
+            formatLabel: isVideo ? 'VIDEO' : 'AUDIO',
+          };
+        }
+      } catch (err) {
+        return {
+          ok: false,
+          error: err instanceof Error ? err.message : 'تعذر قراءة ملف الوسائط.',
+        };
+      }
+    }
+    return {
+      ok: false,
+      error: 'حجم ملف الفيديو/الصوت كبير للرفع المدمج. الصق الرابط المباشر للملف بدلاً من ذلك.',
+    };
+  }
+
+  return processGiftImageFile(file, {
+    maxDim: options?.maxDim ?? 512,
+    maxDataUrlChars: options?.maxDataUrlChars ?? MAX_DATA_URL_CHARS,
+  });
+}
+

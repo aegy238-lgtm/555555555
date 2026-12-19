@@ -41,6 +41,7 @@ import { InteractiveGamesHub } from './InteractiveGamesHub';
 import { SmartMediaView } from './SmartMediaView';
 import { getCpTierVisual } from '../utils/cpTiers';
 import {
+  detectMediaKind,
   resolveEntranceStageMedia,
   resolveGiftStageMedia,
 } from '../utils/mediaFormats';
@@ -286,6 +287,7 @@ export const VoiceRoomView: React.FC = () => {
     users,
     cpConfig,
     cpBonds,
+    stripsConfig,
     isCpTriggerGift,
     upsertCpBond,
     setActiveModal,
@@ -461,6 +463,26 @@ export const VoiceRoomView: React.FC = () => {
     leveledUp?: boolean;
   } | null>(null);
   const cpUnionTimerRef = useRef<number | null>(null);
+  const [cpStripVapHasMasks, setCpStripVapHasMasks] = useState(false);
+
+  useEffect(() => {
+    const cpUrl = stripsConfig.cpBanner.mediaUrl?.trim() || '';
+    if (!cpUrl || detectMediaKind(cpUrl) !== 'video') {
+      setCpStripVapHasMasks(false);
+      return;
+    }
+    let cancelled = false;
+    void inspectVapUrl(cpUrl)
+      .then((info) => {
+        if (!cancelled) setCpStripVapHasMasks(Boolean(info.hasVapMetadata || info.isDualAlpha));
+      })
+      .catch(() => {
+        if (!cancelled) setCpStripVapHasMasks(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [stripsConfig.cpBanner.mediaUrl]);
   const lastLocalGiftThrowTsRef = useRef<number>(0);
   const lastHandledFlyingIdRef = useRef<string | null>(null);
   const lastPlayedStageSoundKeyRef = useRef<number | null>(null);
@@ -1372,22 +1394,28 @@ export const VoiceRoomView: React.FC = () => {
       const nextPoints = (existingBond?.points || 0) + addedPts;
       const nextLevel = Math.max(1, Math.min(99, Math.floor(Math.sqrt(nextPoints / 1000)) + 1));
       const leveledUp = existingBond ? nextLevel > existingBond.level : false;
-      setCpUnionOverlay({
-        id: `cp_union_${now}_${pulseKey}`,
-        senderName,
-        senderAvatar,
-        targetName: resolvedTargetName,
-        targetAvatar: resolvedTargetAvatar || '',
-        giftName: gift.nameAr || gift.name,
-        pointsAdded: addedPts,
-        cpLevel: nextLevel,
-        leveledUp,
-      });
-      if (cpUnionTimerRef.current) window.clearTimeout(cpUnionTimerRef.current);
-      cpUnionTimerRef.current = window.setTimeout(
-        () => setCpUnionOverlay(null),
-        Math.max(5500, stageMedia.durationMs || 6500)
-      );
+      const cpBannerCfg = stripsConfig.cpBanner;
+      const shouldShowCpStrip =
+        cpBannerCfg.enabled !== false || cpBannerCfg.showDefaultFallback !== false;
+
+      if (shouldShowCpStrip) {
+        setCpUnionOverlay({
+          id: `cp_union_${now}_${pulseKey}`,
+          senderName,
+          senderAvatar,
+          targetName: resolvedTargetName,
+          targetAvatar: resolvedTargetAvatar || '',
+          giftName: gift.nameAr || gift.name,
+          pointsAdded: addedPts,
+          cpLevel: nextLevel,
+          leveledUp,
+        });
+        if (cpUnionTimerRef.current) window.clearTimeout(cpUnionTimerRef.current);
+        const cpCustomMs = cpBannerCfg.mediaUrl?.trim()
+          ? Math.max(2000, Math.round((cpBannerCfg.durationSec || 6.5) * 1000))
+          : Math.max(5500, stageMedia.durationMs || 6500);
+        cpUnionTimerRef.current = window.setTimeout(() => setCpUnionOverlay(null), cpCustomMs);
+      }
     }
 
     if (!isGiftLucky && stageMedia.mediaUrl) {
@@ -1527,7 +1555,7 @@ export const VoiceRoomView: React.FC = () => {
         (validTargetSeats.length > 0 ? getTargetNamesLabel(validTargetSeats) : 'المتحدثين');
       playGiftVisualsAndLog({
         gift: resolvedGift,
-        senderId: ev.senderId,
+        senderId: ev.senderId || '',
         senderName: ev.senderName || 'مستخدم',
         senderAvatar: ev.senderAvatar || '',
         senderVipLevel: ev.senderVipLevel || 0,
@@ -1596,7 +1624,7 @@ export const VoiceRoomView: React.FC = () => {
       appendRoomMessage({
         id: ev.id,
         roomId: ev.roomId,
-        senderId: ev.senderId,
+        senderId: ev.senderId || '',
         senderName: ev.senderName || 'مستخدم',
         senderAvatar: ev.senderAvatar || '',
         vipLevel: ev.senderVipLevel || 0,
@@ -1999,11 +2027,19 @@ export const VoiceRoomView: React.FC = () => {
         className={`relative w-full max-w-[430px] h-[100dvh] max-h-[100dvh] md:h-[min(900px,calc(100dvh-1.5rem))] md:rounded-[30px] md:border md:border-white/10 bg-gradient-to-b ${activeTheme.fallbackGradient} text-white flex flex-col overflow-hidden shadow-[0_24px_80px_rgba(0,0,0,0.75)]`}
       >
         {/* Room Theme Wallpaper + Measured Readability Scrim */}
-        <img
-          src={resolvedRoomWallpaperUrl}
+        <SmartMediaView
+          mode="thumbnail"
+          url={resolvedRoomWallpaperUrl}
           alt={resolvedRoomWallpaperName}
-          referrerPolicy="no-referrer"
           className="absolute inset-0 w-full h-full object-cover opacity-70 pointer-events-none transition-opacity duration-500"
+          fallback={
+            <img
+              src={activeTheme.image}
+              alt={resolvedRoomWallpaperName}
+              referrerPolicy="no-referrer"
+              className="absolute inset-0 w-full h-full object-cover opacity-70 pointer-events-none"
+            />
+          }
         />
         <div className="absolute inset-0 bg-gradient-to-b from-[#070a13]/75 via-[#090d18]/45 to-[#060810]/92 pointer-events-none" />
 
@@ -2048,10 +2084,163 @@ export const VoiceRoomView: React.FC = () => {
         )}
 
         {/* ================================================================= */}
-        {/* DUAL-AVATAR CP RELATIONSHIP UNION OVERLAY (TIERED BY CP LEVEL)   */}
+        {/* DUAL-AVATAR CP RELATIONSHIP UNION OVERLAY (CUSTOM STRIP OR TIERED) */}
         {/* ================================================================= */}
         {cpUnionOverlay && (() => {
           const cpTier = getCpTierVisual(cpUnionOverlay.cpLevel);
+          const cpCfg = stripsConfig.cpBanner;
+          const customCpUrl = cpCfg.enabled !== false ? cpCfg.mediaUrl?.trim() || '' : '';
+          const customCpKind = customCpUrl ? detectMediaKind(customCpUrl) : 'unknown';
+          const customCpMs = Math.max(2000, Math.round((cpCfg.durationSec || 6.5) * 1000));
+          const displayMode = cpCfg.displayMode || 'auto';
+          const showOverlayDetails =
+            displayMode === 'overlay_cards' ||
+            (displayMode === 'auto' && (!customCpUrl || customCpKind !== 'video' || !cpStripVapHasMasks));
+          const cpTextColor = cpCfg.textColor || '#ffffff';
+          const cpAccentColor = cpCfg.accentColor || '#f472b6';
+
+          if (customCpUrl) {
+            return (
+              <div className="pointer-events-none absolute top-16 inset-x-2 z-[62] flex justify-center animate-in fade-in zoom-in-95 duration-300">
+                <div
+                  className="relative w-full max-w-[376px] min-h-[146px] rounded-[24px] overflow-hidden flex flex-col items-center justify-center px-3.5 py-2.5"
+                  style={{
+                    border: `1.5px solid ${cpAccentColor}66`,
+                    boxShadow: `0 14px 40px ${cpAccentColor}40`,
+                    background: 'rgba(12, 8, 24, 0.55)',
+                  }}
+                >
+                  {/* Custom Uploaded CP Strip (SVGA / VAP MP4 / APNG / GIF / PNG / WebP) */}
+                  <div className="absolute inset-0 z-0 pointer-events-none">
+                    <SmartMediaView
+                      mode="stage"
+                      url={customCpUrl}
+                      preferVideo={customCpKind === 'video'}
+                      objectFit="contain"
+                      loop={true}
+                      muted={true}
+                      durationMs={customCpMs}
+                      hasExplicitDuration={true}
+                      vapUser={{
+                        avatarUrl: cpUnionOverlay.senderAvatar,
+                        displayName: cpUnionOverlay.senderName,
+                        secondaryAvatarUrl:
+                          cpUnionOverlay.targetAvatar || cpUnionOverlay.senderAvatar,
+                        secondaryName: cpUnionOverlay.targetName,
+                      }}
+                      alt={cpCfg.titleText || cpTier.titleAr}
+                      className="w-full h-full object-contain"
+                      fallback={null}
+                    />
+                  </div>
+
+                  {cpUnionOverlay.leveledUp && (
+                    <div className="relative z-20 mb-1 px-2.5 py-0.5 rounded-full bg-amber-300 text-slate-950 text-[10px] font-black shadow animate-bounce">
+                      🎉 ارتقى عهد السي بي إلى المستوى Lv.{cpUnionOverlay.cpLevel}!
+                    </div>
+                  )}
+
+                  {showOverlayDetails && (
+                    <div className="relative z-10 w-full flex flex-col items-center gap-1.5 rounded-2xl bg-black/35 backdrop-blur-[2px] px-3 py-2">
+                      <div
+                        className="flex items-center gap-1.5 text-[11px] font-black tracking-wide drop-shadow-[0_2px_4px_rgba(0,0,0,0.95)]"
+                        style={{ color: cpAccentColor }}
+                      >
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                        <span>{cpCfg.titleText?.trim() || `${cpTier.titleAr} • ${cpTier.wingIcon}`}</span>
+                        <Sparkles className="w-3.5 h-3.5 shrink-0" />
+                      </div>
+
+                      <div className="flex items-center justify-center gap-3 w-full">
+                        <div className="flex flex-col items-center gap-1 w-24">
+                          <div
+                            className="w-13 h-13 rounded-full p-[2.5px] shadow-lg"
+                            style={{
+                              background: `conic-gradient(from 15deg, #fff6c9, ${cpAccentColor}, #fbbf24, ${cpAccentColor})`,
+                            }}
+                          >
+                            {cpUnionOverlay.senderAvatar ? (
+                              <SmartMediaView
+                                mode="thumbnail"
+                                url={cpUnionOverlay.senderAvatar}
+                                alt={cpUnionOverlay.senderName}
+                                className="w-full h-full rounded-full object-cover bg-slate-900"
+                              />
+                            ) : (
+                              <div className="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-sm font-black text-amber-300">
+                                {cpUnionOverlay.senderName.slice(0, 1)}
+                              </div>
+                            )}
+                          </div>
+                          <span
+                            className="text-[11px] font-black truncate max-w-full drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]"
+                            style={{ color: cpTextColor }}
+                          >
+                            {cpUnionOverlay.senderName}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-col items-center gap-1">
+                          <span className="text-2xl animate-pulse drop-shadow-[0_0_12px_rgba(244,114,182,0.95)]">
+                            {cpTier.heartIcon}
+                          </span>
+                          <span
+                            className="px-2 py-0.5 rounded-full text-[9px] font-black tabular-nums border"
+                            style={{
+                              backgroundColor: 'rgba(15, 23, 42, 0.78)',
+                              borderColor: `${cpAccentColor}88`,
+                              color: cpTextColor,
+                            }}
+                          >
+                            Lv.{cpUnionOverlay.cpLevel} • +{cpUnionOverlay.pointsAdded.toLocaleString()}
+                          </span>
+                        </div>
+
+                        <div className="flex flex-col items-center gap-1 w-24">
+                          <div
+                            className="w-13 h-13 rounded-full p-[2.5px] shadow-lg"
+                            style={{
+                              background: `conic-gradient(from 15deg, #fff6c9, ${cpAccentColor}, #fbbf24, ${cpAccentColor})`,
+                            }}
+                          >
+                            {cpUnionOverlay.targetAvatar ? (
+                              <SmartMediaView
+                                mode="thumbnail"
+                                url={cpUnionOverlay.targetAvatar}
+                                alt={cpUnionOverlay.targetName}
+                                className="w-full h-full rounded-full object-cover bg-slate-900"
+                              />
+                            ) : (
+                              <div className="w-full h-full rounded-full bg-slate-900 flex items-center justify-center text-sm font-black text-pink-300">
+                                {cpUnionOverlay.targetName.slice(0, 1)}
+                              </div>
+                            )}
+                          </div>
+                          <span
+                            className="text-[11px] font-black truncate max-w-full drop-shadow-[0_1px_4px_rgba(0,0,0,0.95)]"
+                            style={{ color: cpTextColor }}
+                          >
+                            {cpUnionOverlay.targetName}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div
+                        className="text-[10px] font-bold truncate max-w-full opacity-95 drop-shadow-[0_1px_3px_rgba(0,0,0,0.95)]"
+                        style={{ color: cpTextColor }}
+                      >
+                        {cpCfg.subtitleText?.trim() ||
+                          `علاقة السي بي بهدية ${cpUnionOverlay.giftName} • تقدم مستوى العهد`}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            );
+          }
+
+          if (cpCfg.showDefaultFallback === false) return null;
+
           return (
             <div className="pointer-events-none absolute top-20 inset-x-3 z-[62] flex justify-center animate-in fade-in zoom-in-95 duration-300">
               <div
@@ -2084,10 +2273,10 @@ export const VoiceRoomView: React.FC = () => {
                       }}
                     >
                       {cpUnionOverlay.senderAvatar ? (
-                        <img
-                          src={cpUnionOverlay.senderAvatar}
+                        <SmartMediaView
+                          mode="thumbnail"
+                          url={cpUnionOverlay.senderAvatar}
                           alt={cpUnionOverlay.senderName}
-                          referrerPolicy="no-referrer"
                           className="w-full h-full rounded-full object-cover bg-slate-900"
                         />
                       ) : (
@@ -2119,10 +2308,10 @@ export const VoiceRoomView: React.FC = () => {
                       }}
                     >
                       {cpUnionOverlay.targetAvatar ? (
-                        <img
-                          src={cpUnionOverlay.targetAvatar}
+                        <SmartMediaView
+                          mode="thumbnail"
+                          url={cpUnionOverlay.targetAvatar}
                           alt={cpUnionOverlay.targetName}
-                          referrerPolicy="no-referrer"
                           className="w-full h-full rounded-full object-cover bg-slate-900"
                         />
                       ) : (
@@ -2561,7 +2750,18 @@ export const VoiceRoomView: React.FC = () => {
               const seatFrame = activeSeatFrameId
                 ? storeItems.find((i) => i.type === 'frame' && i.id === activeSeatFrameId)
                 : undefined;
-              const hasUploadedFrame = isOccupied && Boolean(seatFrame?.previewUrl);
+              const seatVipLevel =
+                seat.userId === currentUser.id
+                  ? currentUser.vipLevel
+                  : seatUserProfile?.vipLevel ?? seat.vipLevel ?? 0;
+              const seatVipTier =
+                seatVipLevel > 0 ? vipTiers.find((t) => t.level === seatVipLevel) : undefined;
+              const resolvedSeatFrameUrl =
+                seatFrame?.previewUrl?.trim() ||
+                (seatVipTier?.frameUrl?.trim() && activeSeatFrameId !== ''
+                  ? seatVipTier.frameUrl.trim()
+                  : '');
+              const hasUploadedFrame = isOccupied && Boolean(resolvedSeatFrameUrl);
               const seatCpBond =
                 isOccupied && seat.userId
                   ? cpBonds.find((b) => b.user1Id === seat.userId || b.user2Id === seat.userId)
@@ -2611,15 +2811,26 @@ export const VoiceRoomView: React.FC = () => {
 
                   {/* Circular Seat Pod — Large clean stage when wearing frame, no mic/rim peeking behind */}
                   <div className="relative w-[74px] h-[74px] flex items-center justify-center">
-                    {/* Speaking Ring: kept cleanly behind non-framed seats; subtle tight halo on framed avatars */}
-                    {isSpeaking && !hasUploadedFrame && (
-                      <>
-                        <span className="absolute inset-1 rounded-full border border-amber-400/75 animate-mic-wave pointer-events-none" />
-                        <span
-                          className="absolute inset-1 rounded-full border border-emerald-400/50 animate-mic-wave pointer-events-none"
-                          style={{ animationDelay: '0.55s' }}
-                        />
-                      </>
+                    {/* Speaking Ring or VIP Custom Mic Wave */}
+                    {isSpeaking && seatVipTier?.micWaveUrl?.trim() ? (
+                      <SmartMediaView
+                        mode="thumbnail"
+                        url={seatVipTier.micWaveUrl.trim()}
+                        alt=""
+                        className="pointer-events-none absolute -inset-2.5 w-[calc(100%+20px)] h-[calc(100%+20px)] object-contain z-0 animate-pulse"
+                        fallback={null}
+                      />
+                    ) : (
+                      isSpeaking &&
+                      !hasUploadedFrame && (
+                        <>
+                          <span className="absolute inset-1 rounded-full border border-amber-400/75 animate-mic-wave pointer-events-none" />
+                          <span
+                            className="absolute inset-1 rounded-full border border-emerald-400/50 animate-mic-wave pointer-events-none"
+                            style={{ animationDelay: '0.55s' }}
+                          />
+                        </>
+                      )
                     )}
 
                     {/* CP Couple Connection Aura scaled dynamically by CP bond level */}
@@ -2651,18 +2862,16 @@ export const VoiceRoomView: React.FC = () => {
                             }`}
                           >
                             {resolvedAvatar ? (
-                              <img
-                                src={resolvedAvatar}
+                              <SmartMediaView
+                                mode="thumbnail"
+                                url={resolvedAvatar}
                                 alt={seat.userName || `مايك ${idx + 1}`}
-                                referrerPolicy="no-referrer"
-                                onError={(e) => {
-                                  const img = e.currentTarget;
-                                  if (!img.dataset.fallbackApplied) {
-                                    img.dataset.fallbackApplied = '1';
-                                    img.src = '/assets/games/lucky-77/avatar_player.png';
-                                  }
-                                }}
                                 className="w-full h-full rounded-full object-cover"
+                                fallback={
+                                  <div className="w-full h-full rounded-full bg-slate-800 flex items-center justify-center text-sm font-black text-amber-300">
+                                    {(seat.userName || 'U').slice(0, 1)}
+                                  </div>
+                                }
                               />
                             ) : (
                               <div className="w-full h-full rounded-full bg-slate-800 flex items-center justify-center text-sm font-black text-amber-300">
@@ -2674,8 +2883,8 @@ export const VoiceRoomView: React.FC = () => {
                           <div className="pointer-events-none select-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[86px] h-[86px] z-20 flex items-center justify-center">
                             <SmartMediaView
                               mode="thumbnail"
-                              url={seatFrame!.previewUrl}
-                              alt={seatFrame!.nameAr}
+                              url={resolvedSeatFrameUrl}
+                              alt={seatFrame?.nameAr || `VIP ${seatVipLevel}`}
                               className="w-full h-full object-contain drop-shadow-[0_6px_14px_rgba(0,0,0,0.45)]"
                               fallback={null}
                             />
@@ -3048,9 +3257,23 @@ export const VoiceRoomView: React.FC = () => {
                         Lv.{msg.level || senderUser?.level || 1}
                       </span>
                       {senderVipLevel > 0 && (
-                        <span className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[9.5px] font-black shadow-sm">
-                          VIP {senderVipLevel}
-                        </span>
+                        senderVipTier?.badgeUrl?.trim() ? (
+                          <SmartMediaView
+                            mode="thumbnail"
+                            url={senderVipTier.badgeUrl.trim()}
+                            alt={`VIP ${senderVipLevel}`}
+                            className="h-4 w-auto max-w-[48px] object-contain shrink-0"
+                            fallback={
+                              <span className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[9.5px] font-black shadow-sm">
+                                VIP {senderVipLevel}
+                              </span>
+                            }
+                          />
+                        ) : (
+                          <span className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[9.5px] font-black shadow-sm">
+                            VIP {senderVipLevel}
+                          </span>
+                        )
                       )}
                       <button
                         type="button"
@@ -3113,9 +3336,23 @@ export const VoiceRoomView: React.FC = () => {
                       Lv.{msg.level || 1}
                     </span>
                     {senderVipLevel > 0 && (
-                      <span className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[9.5px] font-black shadow">
-                        👑 VIP {senderVipLevel}
-                      </span>
+                      senderVipTier?.badgeUrl?.trim() ? (
+                        <SmartMediaView
+                          mode="thumbnail"
+                          url={senderVipTier.badgeUrl.trim()}
+                          alt={`VIP ${senderVipLevel}`}
+                          className="h-4 w-auto max-w-[48px] object-contain shrink-0"
+                          fallback={
+                            <span className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[9.5px] font-black shadow">
+                              👑 VIP {senderVipLevel}
+                            </span>
+                          }
+                        />
+                      ) : (
+                        <span className="px-1.5 py-0.5 rounded-md bg-gradient-to-r from-amber-400 to-orange-500 text-slate-950 text-[9.5px] font-black shadow">
+                          👑 VIP {senderVipLevel}
+                        </span>
+                      )
                     )}
                     <button
                       type="button"

@@ -58,10 +58,11 @@ type ConnectionStatusListener = (status: SelfHostedVoiceStatus) => void;
 type RoomEventListener = (event: RoomLiveEvent) => void;
 
 export interface ServerSyncEvent {
-  type: 'server:catalog_update' | 'server:dashboard_command';
+  type: 'server:catalog_update' | 'server:dashboard_command' | 'strip:gift';
   catalog?: Record<string, unknown>;
   command?: Record<string, unknown> | null;
   state?: Record<string, unknown>;
+  event?: Record<string, unknown>;
 }
 type ServerSyncListener = (event: ServerSyncEvent) => void;
 
@@ -1332,6 +1333,19 @@ class SelfHostedVoiceEngine {
           this.serverSyncListeners.forEach((cb) =>
             cb({ type: 'server:dashboard_command', command, state })
           );
+          return;
+        }
+
+        if (type === 'strip:gift') {
+          const event =
+            msg.event && typeof msg.event === 'object'
+              ? (msg.event as Record<string, unknown>)
+              : undefined;
+          if (event) {
+            this.serverSyncListeners.forEach((cb) =>
+              cb({ type: 'strip:gift', event })
+            );
+          }
           return;
         }
 

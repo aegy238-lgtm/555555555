@@ -58,8 +58,15 @@ import {
   RocketLevelConfig,
   SoundEffectType,
   StoreItem,
+  VipExclusivePrivilege,
+  VipNobleItem,
   VipTier,
 } from '../types';
+import {
+  applyNobleItemPatchToTier,
+  resolveTierNobleItems,
+  resolveTierPrivileges,
+} from '../utils/vipCatalogHelper';
 import {
   CP_EXCLUSIVE_GIFT,
   CP_EXCLUSIVE_GIFT_ID,
@@ -184,12 +191,12 @@ export const AdminDashboard: React.FC = () => {
     loginAdminEmailAccount,
     loginWithGoogle,
     updateAdminEmailCredentials,
-    firebaseUser,
-    firebaseStatus,
-    refreshFirebaseConnection,
-    syncAllDataToFirebase,
-    resendFirebaseVerification,
-    reloadFirebaseAuthStatus,
+    supabaseUser,
+    supabaseStatus,
+    refreshSupabaseConnection,
+    syncAllDataToSupabase,
+    resendSupabaseVerification,
+    reloadSupabaseAuthStatus,
     cloudMessage,
     signOutCloud,
     purgeMockCatalogs,
@@ -435,9 +442,15 @@ export const AdminDashboard: React.FC = () => {
   const [vipPreviewStageUrl, setVipPreviewStageUrl] = useState<string | null>(null);
   const [vipAssignUserQuery, setVipAssignUserQuery] = useState('');
   const [vipAssignLevel, setVipAssignLevel] = useState<number>(1);
+  const [vipVisibleCountInput, setVipVisibleCountInput] = useState<number>(() => {
+    const enabled = vipTiers.filter((t) => t.enabled !== false).length;
+    return enabled > 0 ? enabled : vipTiers.length;
+  });
 
   useEffect(() => {
     setVipDrafts(vipTiers);
+    const enabledCount = vipTiers.filter((t) => t.enabled !== false).length;
+    setVipVisibleCountInput(enabledCount > 0 ? enabledCount : vipTiers.length);
     if (vipTiers.length > 0 && !vipTiers.some((t) => t.level === selectedVipEditLevel)) {
       setSelectedVipEditLevel(vipTiers[0].level);
     }
@@ -490,7 +503,7 @@ export const AdminDashboard: React.FC = () => {
   const [newAdminPasswordInput, setNewAdminPasswordInput] = useState('');
   const [newAdminPasswordConfirm, setNewAdminPasswordConfirm] = useState('');
   const [isUpdatingAdminCreds, setIsUpdatingAdminCreds] = useState(false);
-  const [isSyncingFirebaseAll, setIsSyncingFirebaseAll] = useState(false);
+  const [isSyncingSupabaseAll, setIsSyncingSupabaseAll] = useState(false);
   const [adminCredsFeedback, setAdminCredsFeedback] = useState<{ ok: boolean; text: string } | null>(
     null
   );
@@ -4431,39 +4444,41 @@ export const AdminDashboard: React.FC = () => {
             </div>
           </div>
 
-          {/* Firebase Cloud Firestore Integration Card (Project qweee3-cafb0) */}
-          <div className="p-5 rounded-3xl bg-gradient-to-br from-[#16132b] via-[#101628] to-[#0b101d] border border-amber-500/35 shadow-xl space-y-4">
+          {/* Supabase PostgreSQL Integration Card (Project rujxqwdeedpktdtqkapn) */}
+          <div className="p-5 rounded-3xl bg-gradient-to-br from-[#0e1f1c] via-[#101628] to-[#0b101d] border border-emerald-500/35 shadow-xl space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-400/40 flex items-center justify-center text-amber-300 shrink-0">
+                <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/40 flex items-center justify-center text-emerald-300 shrink-0">
                   <Database className="w-6 h-6" />
                 </div>
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-base font-black text-white">قاعدة بيانات Firebase Firestore</h3>
+                    <h3 className="text-base font-black text-white">قاعدة بيانات Supabase</h3>
                     <span
                       className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${
-                        firebaseStatus.state === 'connected'
+                        supabaseStatus.state === 'connected'
                           ? 'bg-emerald-500/15 text-emerald-300 border-emerald-400/40'
-                          : firebaseStatus.state === 'permission_denied'
+                          : supabaseStatus.state === 'permission_denied' || supabaseStatus.state === 'not_configured'
                           ? 'bg-amber-500/15 text-amber-300 border-amber-400/40'
-                          : firebaseStatus.state === 'checking'
+                          : supabaseStatus.state === 'checking'
                           ? 'bg-sky-500/15 text-sky-300 border-sky-400/40'
                           : 'bg-rose-500/15 text-rose-300 border-rose-400/40'
                       }`}
                     >
-                      {firebaseStatus.state === 'connected'
-                        ? '● متصل بـ Firestore'
-                        : firebaseStatus.state === 'permission_denied'
-                        ? '⚠ يتطلب نشر قواعد Firestore'
-                        : firebaseStatus.state === 'checking'
+                      {supabaseStatus.state === 'connected'
+                        ? '● متصل بـ Supabase'
+                        : supabaseStatus.state === 'permission_denied'
+                        ? '⚠ يتطلب تنفيذ schema.sql'
+                        : supabaseStatus.state === 'not_configured'
+                        ? '⚠ بانتظار مفتاح ANON KEY'
+                        : supabaseStatus.state === 'checking'
                         ? 'جاري الفحص...'
                         : '● غير متصل'}
                     </span>
                   </div>
                   <p className="text-xs text-slate-400 mt-1 font-mono" dir="ltr">
-                    Project: {firebaseStatus.projectId} · DB: {firebaseStatus.databaseId}
-                    {firebaseUser?.email ? ` · Auth: ${firebaseUser.email}` : ''}
+                    Project: {supabaseStatus.projectId} · DB: {supabaseStatus.databaseId}
+                    {supabaseUser?.email ? ` · Auth: ${supabaseUser.email}` : ''}
                   </p>
                 </div>
               </div>
@@ -4471,7 +4486,7 @@ export const AdminDashboard: React.FC = () => {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => void refreshFirebaseConnection()}
+                  onClick={() => void refreshSupabaseConnection()}
                   className="min-h-[38px] px-3.5 py-2 rounded-xl bg-white/8 hover:bg-white/12 border border-white/10 text-xs font-bold text-slate-200 flex items-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
@@ -4479,48 +4494,48 @@ export const AdminDashboard: React.FC = () => {
                 </button>
                 <button
                   type="button"
-                  disabled={isSyncingFirebaseAll}
+                  disabled={isSyncingSupabaseAll}
                   onClick={async () => {
-                    setIsSyncingFirebaseAll(true);
+                    setIsSyncingSupabaseAll(true);
                     try {
-                      const res = await syncAllDataToFirebase();
+                      const res = await syncAllDataToSupabase();
                       showAdminNotice(res.message);
                     } finally {
-                      setIsSyncingFirebaseAll(false);
+                      setIsSyncingSupabaseAll(false);
                     }
                   }}
-                  className="min-h-[38px] px-4 py-2 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-105 disabled:opacity-60 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
+                  className="min-h-[38px] px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:brightness-105 disabled:opacity-60 text-slate-950 text-xs font-black flex items-center gap-1.5 cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
                   <span>
-                    {isSyncingFirebaseAll
-                      ? 'جاري الرفع إلى Firebase...'
-                      : 'مزامنة كل الهدايا والبيانات إلى Firebase الآن'}
+                    {isSyncingSupabaseAll
+                      ? 'جاري الرفع إلى Supabase...'
+                      : 'مزامنة كل الهدايا والبيانات إلى Supabase الآن'}
                   </span>
                 </button>
               </div>
             </div>
 
             <div className="p-3 rounded-2xl bg-slate-950/80 border border-white/10 text-xs text-slate-200 leading-relaxed space-y-2.5">
-              <div>{firebaseStatus.message}</div>
-              {firebaseUser && (
+              <div>{supabaseStatus.message}</div>
+              {supabaseUser && (
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-white/10">
                   <span className="text-[11px] font-semibold">
-                    حالة توثيق بريد المدير في Firebase:{' '}
-                    {firebaseUser.emailVerified ? (
+                    حالة توثيق بريد المدير في Supabase:{' '}
+                    {supabaseUser.emailVerified ? (
                       <span className="text-emerald-300 font-bold">موثّق ومفعّل ✓</span>
                     ) : (
                       <span className="text-amber-300 font-bold">
-                        بانتظار تأكيد البريد الإلكتروني ({firebaseUser.email})
+                        بانتظار تأكيد البريد الإلكتروني ({supabaseUser.email})
                       </span>
                     )}
                   </span>
-                  {!firebaseUser.emailVerified && (
+                  {!supabaseUser.emailVerified && (
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={async () => {
-                          const res = await resendFirebaseVerification();
+                          const res = await resendSupabaseVerification();
                           showAdminNotice(res.message);
                         }}
                         className="px-3 py-1.5 rounded-lg bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/40 text-amber-200 text-[11px] font-bold cursor-pointer"
@@ -4530,10 +4545,10 @@ export const AdminDashboard: React.FC = () => {
                       <button
                         type="button"
                         onClick={async () => {
-                          const verified = await reloadFirebaseAuthStatus();
+                          const verified = await reloadSupabaseAuthStatus();
                           showAdminNotice(
                             verified
-                              ? 'تم تأكيد البريد بنجاح! المزامنة الفورية مع Firebase مفعّلة الآن.'
+                              ? 'تم تأكيد البريد بنجاح! المزامنة الفورية مع Supabase مفعّلة الآن.'
                               : 'لم يتم تأكيد الرابط بعد — افتح بريدك واضغط رابط التفعيل ثم أعد المحاولة.'
                           );
                         }}
@@ -5270,32 +5285,145 @@ export const AdminDashboard: React.FC = () => {
         );
       })()}
 
-      {/* TAB: VIP MANAGEMENT (Levels 1..20, Cost, Custom SVGA/PNG Frame & Entrance, Perks, User VIP Assignment) */}
+      {/* TAB: VIP MANAGEMENT (Levels 1..20, Delete Tiers, Visible Count, Noble Appearance & Privileges Uploads) */}
       {activeTab === 'vip' && (() => {
         const sortedDrafts = [...vipDrafts].sort((a, b) => a.level - b.level);
         const activeVip =
           sortedDrafts.find((t) => t.level === selectedVipEditLevel) || sortedDrafts[0];
+        const enabledDraftsCount = sortedDrafts.filter((t) => t.enabled !== false).length;
+
+        const saveAndNotifyVip = async (nextList: VipTier[], successMsg: string) => {
+          const ordered = [...nextList].sort((a, b) => a.level - b.level);
+          setVipDrafts(ordered);
+          const res = await adminSaveVipTiers(ordered);
+          if (res?.error) {
+            showAdminNotice(res.error);
+          } else {
+            showAdminNotice(successMsg);
+          }
+        };
 
         const updateVipDraftField = (level: number, patch: Partial<VipTier>) => {
           setVipDrafts((prev) =>
-            prev.map((t) => (t.level === level ? { ...t, ...patch } : t))
+            prev.map((t) => {
+              if (t.level !== level) return t;
+              const merged: VipTier = { ...t, ...patch };
+              // Sync direct media fields into nobleItems if present
+              if (
+                Array.isArray(merged.nobleItems) &&
+                ('badgeUrl' in patch ||
+                  'frameUrl' in patch ||
+                  'bubbleUrl' in patch ||
+                  'entranceVideoUrl' in patch ||
+                  'profileBgUrl' in patch ||
+                  'carUrl' in patch ||
+                  'micWaveUrl' in patch ||
+                  'homeCoverUrl' in patch)
+              ) {
+                merged.nobleItems = merged.nobleItems.map((it) => {
+                  if (it.kind === 'badge' && 'badgeUrl' in patch) return { ...it, mediaUrl: patch.badgeUrl };
+                  if (it.kind === 'frame' && 'frameUrl' in patch) return { ...it, mediaUrl: patch.frameUrl };
+                  if (it.kind === 'bubble' && 'bubbleUrl' in patch) return { ...it, mediaUrl: patch.bubbleUrl };
+                  if (it.kind === 'entrance' && 'entranceVideoUrl' in patch)
+                    return { ...it, mediaUrl: patch.entranceVideoUrl };
+                  if (it.kind === 'profile_bg' && 'profileBgUrl' in patch)
+                    return { ...it, mediaUrl: patch.profileBgUrl };
+                  if (it.kind === 'car' && 'carUrl' in patch) return { ...it, mediaUrl: patch.carUrl };
+                  if (it.kind === 'mic_wave' && 'micWaveUrl' in patch) return { ...it, mediaUrl: patch.micWaveUrl };
+                  if (it.kind === 'home_cover' && 'homeCoverUrl' in patch)
+                    return { ...it, mediaUrl: patch.homeCoverUrl };
+                  return it;
+                });
+              }
+              return merged;
+            })
           );
         };
 
         const handleVipMediaUpload = async (
           e: React.ChangeEvent<HTMLInputElement>,
           level: number,
-          field: 'frameUrl' | 'entranceVideoUrl' | 'bubbleUrl' | 'badgeUrl'
+          field:
+            | 'frameUrl'
+            | 'entranceVideoUrl'
+            | 'bubbleUrl'
+            | 'badgeUrl'
+            | 'emblemUrl'
+            | 'profileBgUrl'
+            | 'micWaveUrl'
+            | 'homeCoverUrl'
+            | 'carUrl'
         ) => {
           const file = e.target.files?.[0];
           e.target.value = '';
           if (!file) return;
           const res = await processGiftImageFile(file, {
-            maxDim: field === 'badgeUrl' ? 280 : field === 'bubbleUrl' ? 600 : 512,
+            maxDim: field === 'badgeUrl' ? 220 : field === 'emblemUrl' || field === 'frameUrl' ? 300 : 280,
+            maxDataUrlChars: 42_000,
           });
           if (res.ok && res.dataUrl) {
             updateVipDraftField(level, { [field]: res.dataUrl });
-            showAdminNotice('تم رفع الملف بنجاح — اضغط "حفظ ونشر مستويات VIP" لاعتماده.');
+            showAdminNotice('تم رفع الملف بنجاح — اضغط "حفظ ونشر كل مستويات VIP" لاعتماده.');
+          } else {
+            showAdminNotice(res.error || 'تعذر رفع الملف.');
+          }
+        };
+
+        const handleNobleItemUpload = async (
+          e: React.ChangeEvent<HTMLInputElement>,
+          level: number,
+          itemId: string
+        ) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          const res = await processGiftImageFile(file, {
+            maxDim: 220,
+            maxDataUrlChars: 34_000,
+          });
+          if (res.ok && res.dataUrl) {
+            setVipDrafts((prev) =>
+              prev.map((t) => {
+                if (t.level !== level) return t;
+                const currentItems = resolveTierNobleItems(t);
+                const nextItems = currentItems.map((it) =>
+                  it.id === itemId ? { ...it, mediaUrl: res.dataUrl, previewable: true } : it
+                );
+                return applyNobleItemPatchToTier(t, nextItems);
+              })
+            );
+            showAdminNotice('تم رفع صورة المظهر النبيل بنجاح — اضغط "حفظ ونشر" لاعتمادها.');
+          } else {
+            showAdminNotice(res.error || 'تعذر رفع الملف.');
+          }
+        };
+
+        const handlePrivilegeMediaUpload = async (
+          e: React.ChangeEvent<HTMLInputElement>,
+          level: number,
+          privId: string
+        ) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          const res = await processGiftImageFile(file, {
+            maxDim: 160,
+            maxDataUrlChars: 24_000,
+          });
+          if (res.ok && res.dataUrl) {
+            setVipDrafts((prev) =>
+              prev.map((t) => {
+                if (t.level !== level) return t;
+                const currentPrivs = resolveTierPrivileges(t);
+                return {
+                  ...t,
+                  exclusivePrivileges: currentPrivs.map((p) =>
+                    p.id === privId ? { ...p, mediaUrl: res.dataUrl } : p
+                  ),
+                };
+              })
+            );
+            showAdminNotice('تم رفع أيقونة الامتياز بنجاح — اضغط "حفظ ونشر" لاعتمادها.');
           } else {
             showAdminNotice(res.error || 'تعذر رفع الملف.');
           }
@@ -5303,7 +5431,7 @@ export const AdminDashboard: React.FC = () => {
 
         const handleAddVipLevel = () => {
           const maxLevel = sortedDrafts.reduce((mx, t) => Math.max(mx, t.level), 0);
-          if (maxLevel >= 20) {
+          if (sortedDrafts.length >= 20 || maxLevel >= 20) {
             showAdminNotice('الحد الأقصى لمستويات الـ VIP هو 20 مستوى.');
             return;
           }
@@ -5325,6 +5453,40 @@ export const AdminDashboard: React.FC = () => {
           setSelectedVipEditLevel(nextLvl);
         };
 
+        const handleDeleteVipLevel = async (levelToDelete: number) => {
+          if (sortedDrafts.length <= 1) {
+            showAdminNotice('يجب الإبقاء على مستوى VIP واحد على الأقل.');
+            return;
+          }
+          const remaining = sortedDrafts.filter((t) => t.level !== levelToDelete);
+          if (selectedVipEditLevel === levelToDelete && remaining.length > 0) {
+            setSelectedVipEditLevel(remaining[0].level);
+          }
+          await saveAndNotifyVip(remaining, `تم حذف VIP ${levelToDelete} وحفظ التعديلات على السيرفر.`);
+        };
+
+        const handleApplyVisibleCount = async (targetCount: number) => {
+          const clamped = Math.max(1, Math.min(sortedDrafts.length, Math.round(targetCount)));
+          setVipVisibleCountInput(clamped);
+          const next = sortedDrafts.map((t, idx) => ({
+            ...t,
+            enabled: idx < clamped,
+          }));
+          await saveAndNotifyVip(next, `تم تحديد عرض ${clamped} مستويات VIP في المركز ونشرها للجميع.`);
+        };
+
+        const handleDeleteHiddenTiers = async () => {
+          const kept = sortedDrafts.filter((t) => t.enabled !== false);
+          if (kept.length === 0) {
+            showAdminNotice('يجب الإبقاء على مستوى واحد ظاهر على الأقل.');
+            return;
+          }
+          if (!kept.some((t) => t.level === selectedVipEditLevel)) {
+            setSelectedVipEditLevel(kept[0].level);
+          }
+          await saveAndNotifyVip(kept, `تم حذف المستويات المخفية نهائياً (${kept.length} مستويات متبقية).`);
+        };
+
         const matchedVipUsers = users.filter((u) => {
           const q = vipAssignUserQuery.trim().toLowerCase();
           if (!q) return true;
@@ -5333,6 +5495,11 @@ export const AdminDashboard: React.FC = () => {
             u.userCode.toLowerCase().includes(q)
           );
         }).slice(0, 6);
+
+        const activeNobleItems: VipNobleItem[] = activeVip ? resolveTierNobleItems(activeVip) : [];
+        const activePrivileges: VipExclusivePrivilege[] = activeVip
+          ? resolveTierPrivileges(activeVip)
+          : [];
 
         return (
           <div className="space-y-5">
@@ -5356,71 +5523,162 @@ export const AdminDashboard: React.FC = () => {
               </div>
             )}
 
-            <div className="p-4 sm:p-5 rounded-3xl bg-[#101524] border border-amber-400/25 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-400 to-yellow-600 text-slate-950 flex items-center justify-center shrink-0">
-                  <Crown className="w-6 h-6" />
+            {/* Header & Global VIP Actions */}
+            <div className="p-4 sm:p-5 rounded-3xl bg-[#101524] border border-amber-400/25 space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-400 to-yellow-600 text-slate-950 flex items-center justify-center shrink-0">
+                    <Crown className="w-6 h-6" />
+                  </div>
+                  <div>
+                    <h2 className="text-sm sm:text-base font-black text-white">
+                      إدارة مركز VIP ({enabledDraftsCount} ظاهر من أصل {sortedDrafts.length} مستوى)
+                    </h2>
+                    <p className="text-[11px] text-slate-400">
+                      حدّد عدد مستويات VIP الظاهرة، احذف أي مستوى، وارفع شعارات ومقتنيات المظهر النبيل والامتيازات مباشرة
+                    </p>
+                  </div>
                 </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-black text-white">
-                    إدارة مستويات وامتيازات الـ VIP ({sortedDrafts.length} مستوى)
-                  </h2>
-                  <p className="text-[11px] text-slate-400">
-                    عدّل الأسعار، الألقاب، الإطارات وروابط الدخوليات (SVGA / MP4 / GIF / PNG) والمزايا الخاصة بكل مستوى
-                  </p>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={handleAddVipLevel}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/10 text-amber-300 text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>إضافة مستوى جديد</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      adminResetVipTiers();
+                      showAdminNotice('تم استعادة مستويات الـ VIP الافتراضية.');
+                    }}
+                    className="min-h-[38px] px-3.5 rounded-xl bg-white/8 hover:bg-rose-500/20 border border-white/10 text-slate-200 text-xs font-bold flex items-center gap-1.5"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>استعادة الافتراضي</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void saveAndNotifyVip(sortedDrafts, 'تم حفظ ونشر جميع إعدادات الـ VIP بنجاح!');
+                    }}
+                    className="min-h-[38px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black flex items-center gap-1.5"
+                  >
+                    <Save className="w-3.5 h-3.5" />
+                    <span>حفظ ونشر كل مستويات VIP</span>
+                  </button>
                 </div>
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  onClick={handleAddVipLevel}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-white/8 hover:bg-white/14 border border-white/10 text-amber-300 text-xs font-bold flex items-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  <span>إضافة مستوى جديد</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    adminResetVipTiers();
-                    showAdminNotice('تم استعادة مستويات الـ VIP الافتراضية.');
-                  }}
-                  className="min-h-[38px] px-3.5 rounded-xl bg-white/8 hover:bg-rose-500/20 border border-white/10 text-slate-200 text-xs font-bold flex items-center gap-1.5"
-                >
-                  <RotateCcw className="w-3.5 h-3.5" />
-                  <span>استعادة الافتراضي</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    adminSaveVipTiers(sortedDrafts);
-                    showAdminNotice('تم حفظ ونشر جميع إعدادات الـ VIP بنجاح!');
-                  }}
-                  className="min-h-[38px] px-4 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-black"
-                >
-                  حفظ ونشر كل مستويات VIP
-                </button>
+
+              {/* Visible VIP Count Selector & Quick Trim Bar */}
+              <div className="p-3 rounded-2xl bg-slate-950/75 border border-white/10 flex flex-col lg:flex-row lg:items-center justify-between gap-3 text-xs">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <span className="font-black text-amber-300">تحديد عدد مستويات VIP الظاهرة:</span>
+                  <div className="flex items-center gap-1 bg-slate-900 border border-white/10 rounded-xl p-1">
+                    <button
+                      type="button"
+                      onClick={() => setVipVisibleCountInput((v) => Math.max(1, v - 1))}
+                      className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 text-white font-black"
+                    >
+                      -
+                    </button>
+                    <input
+                      type="number"
+                      min={1}
+                      max={sortedDrafts.length}
+                      value={vipVisibleCountInput}
+                      onChange={(e) =>
+                        setVipVisibleCountInput(
+                          Math.max(1, Math.min(sortedDrafts.length, Number(e.target.value) || 1))
+                        )
+                      }
+                      className="w-12 bg-transparent text-center font-mono font-black text-amber-300 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setVipVisibleCountInput((v) => Math.min(sortedDrafts.length, v + 1))}
+                      className="w-7 h-7 rounded-lg bg-white/5 hover:bg-white/10 text-white font-black"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleApplyVisibleCount(vipVisibleCountInput)}
+                    className="min-h-[34px] px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black"
+                  >
+                    تطبيق وحفظ الظهور
+                  </button>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {[3, 6, 8, sortedDrafts.length]
+                    .filter((n, idx, arr) => n > 0 && n <= sortedDrafts.length && arr.indexOf(n) === idx)
+                    .map((preset) => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => void handleApplyVisibleCount(preset)}
+                        className={`min-h-[32px] px-2.5 rounded-lg font-bold border transition ${
+                          enabledDraftsCount === preset
+                            ? 'bg-amber-400/20 border-amber-400 text-amber-200'
+                            : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
+                        }`}
+                      >
+                        {preset === sortedDrafts.length ? `الكل (${preset})` : `عرض ${preset}`}
+                      </button>
+                    ))}
+                  {enabledDraftsCount < sortedDrafts.length && (
+                    <button
+                      type="button"
+                      onClick={() => void handleDeleteHiddenTiers()}
+                      className="min-h-[32px] px-2.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-400/40 text-rose-200 font-bold flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      <span>حذف المخفي نهائياً</span>
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
-            {/* VIP Tier Selector Strip */}
+            {/* VIP Tier Selector Strip with Inline Delete */}
             <div className="flex items-center gap-2 overflow-x-auto pb-1">
               {sortedDrafts.map((tier) => (
-                <button
-                  key={tier.level}
-                  type="button"
-                  onClick={() => setSelectedVipEditLevel(tier.level)}
-                  className={`min-h-[40px] px-3.5 py-1.5 rounded-2xl text-xs font-black whitespace-nowrap flex items-center gap-1.5 border transition-all shrink-0 ${
-                    selectedVipEditLevel === tier.level
-                      ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-lg'
-                      : tier.enabled === false
-                      ? 'bg-slate-900/50 text-slate-500 border-white/5 opacity-70'
-                      : 'bg-[#101524] text-slate-200 border-white/10 hover:bg-white/10'
-                  }`}
-                >
-                  <span>{tier.badgeIcon}</span>
-                  <span>VIP {tier.level}</span>
-                </button>
+                <div key={tier.level} className="relative flex items-center shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedVipEditLevel(tier.level)}
+                    className={`min-h-[40px] pl-3 pr-3.5 py-1.5 rounded-2xl text-xs font-black whitespace-nowrap flex items-center gap-1.5 border transition-all ${
+                      selectedVipEditLevel === tier.level
+                        ? 'bg-amber-400 text-slate-950 border-amber-300 shadow-lg'
+                        : tier.enabled === false
+                        ? 'bg-slate-900/50 text-slate-500 border-white/5 opacity-70'
+                        : 'bg-[#101524] text-slate-200 border-white/10 hover:bg-white/10'
+                    }`}
+                  >
+                    <span>{tier.badgeIcon}</span>
+                    <span>VIP {tier.level}</span>
+                    {tier.enabled === false && (
+                      <span className="text-[9px] px-1.5 py-0.5 rounded bg-black/30 text-slate-400">مخفي</span>
+                    )}
+                  </button>
+                  {sortedDrafts.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        void handleDeleteVipLevel(tier.level);
+                      }}
+                      title={`حذف VIP ${tier.level}`}
+                      className="mr-1 w-6 h-6 rounded-full bg-rose-500/20 hover:bg-rose-500 text-rose-300 hover:text-white flex items-center justify-center transition"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  )}
+                </div>
               ))}
             </div>
 
@@ -5428,21 +5686,33 @@ export const AdminDashboard: React.FC = () => {
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
                 {/* Editor Form */}
                 <div className="lg:col-span-8 bg-[#101524] border border-white/10 rounded-3xl p-4 sm:p-5 space-y-4 text-xs">
-                  <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
                     <div className="font-black text-sm text-amber-300">
                       تعديل بيانات VIP {activeVip.level} — {activeVip.nameAr}
                     </div>
-                    <label className="flex items-center gap-2 cursor-pointer">
-                      <span className="text-slate-300 font-bold">مفعل في المركز</span>
-                      <input
-                        type="checkbox"
-                        checked={activeVip.enabled !== false}
-                        onChange={(e) =>
-                          updateVipDraftField(activeVip.level, { enabled: e.target.checked })
-                        }
-                        className="w-4 h-4 accent-amber-400"
-                      />
-                    </label>
+                    <div className="flex items-center gap-3">
+                      <label className="flex items-center gap-2 cursor-pointer">
+                        <span className="text-slate-300 font-bold">ظاهر في المركز</span>
+                        <input
+                          type="checkbox"
+                          checked={activeVip.enabled !== false}
+                          onChange={(e) =>
+                            updateVipDraftField(activeVip.level, { enabled: e.target.checked })
+                          }
+                          className="w-4 h-4 accent-amber-400"
+                        />
+                      </label>
+                      {sortedDrafts.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDeleteVipLevel(activeVip.level)}
+                          className="min-h-[34px] px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/35 border border-rose-400/40 text-rose-200 font-bold flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>حذف VIP {activeVip.level}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -5535,21 +5805,68 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   </div>
 
+                  {/* Hero 3D Emblem Crest Upload + Promo Text */}
+                  <div className="rounded-2xl bg-slate-950/75 border border-amber-400/25 p-3.5 grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="space-y-1.5">
+                      <label className="block text-amber-200 font-bold">
+                        🛡️ درع / شعار المنصة الرئيسي لـ VIP {activeVip.level}:
+                      </label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          dir="ltr"
+                          value={activeVip.emblemUrl || ''}
+                          onChange={(e) =>
+                            updateVipDraftField(activeVip.level, { emblemUrl: e.target.value || undefined })
+                          }
+                          placeholder="رابط الدرع ثلاثي الأبعاد أو ارفع صورة..."
+                          className="flex-1 min-w-0 min-h-[40px] bg-slate-900 border border-white/12 rounded-xl px-3 text-amber-300 font-mono text-left"
+                        />
+                        <label className="min-h-[40px] px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold flex items-center gap-1.5 cursor-pointer shrink-0">
+                          <Upload className="w-3.5 h-3.5" />
+                          <span>رفع درع</span>
+                          <input
+                            type="file"
+                            accept="image/*,.svga,application/x-svga"
+                            className="hidden"
+                            onChange={(e) => void handleVipMediaUpload(e, activeVip.level, 'emblemUrl')}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="block text-amber-200 font-bold">
+                        🎁 نص الشريط الترويجي السفلي:
+                      </label>
+                      <input
+                        type="text"
+                        value={activeVip.promoNoteAr || ''}
+                        onChange={(e) =>
+                          updateVipDraftField(activeVip.level, {
+                            promoNoteAr: e.target.value || undefined,
+                          })
+                        }
+                        placeholder="الوصول المجاني إلى الأنشطة المعينة"
+                        className="w-full min-h-[40px] bg-slate-900 border border-white/12 rounded-xl px-3 text-white"
+                      />
+                    </div>
+                  </div>
+
                   {/* Dedicated Clear VIP Backpack Contents Panel: Frame, Entrance, Chat Bubble & Badge */}
                   <div className="rounded-2xl bg-slate-950/75 border border-amber-400/25 p-3.5 space-y-3.5">
                     <div className="flex items-center justify-between border-b border-white/10 pb-2">
                       <span className="font-black text-amber-300 text-xs">
-                        محتويات VIP {activeVip.level} (تُنزل تلقائياً في حقيبة المستخدم عند الشراء)
+                        محتويات الحقيبة الأساسية لـ VIP {activeVip.level} (تُنزل تلقائياً عند الشراء)
                       </span>
                       <span className="text-[10px] text-emerald-300 font-bold">
                         إطار · دخولية · فقاعة كتابة · وسام
                       </span>
                     </div>
 
-                    {/* 1. VIP Frame (Same sizing as Store frames) */}
+                    {/* 1. VIP Frame */}
                     <div className="space-y-1.5">
                       <label className="block text-amber-200 font-bold">
-                        1️⃣ إطار VIP الملكي (نفس مقاسات إطارات المتجر — SVGA / PNG / GIF / WebP):
+                        1️⃣ إطار VIP الملكي (SVGA / PNG / GIF / WebP):
                       </label>
                       <div className="flex items-center gap-2">
                         <input
@@ -5575,7 +5892,7 @@ export const AdminDashboard: React.FC = () => {
                       </div>
                     </div>
 
-                    {/* 2. VIP Entrance (دخولية) */}
+                    {/* 2. VIP Entrance */}
                     <div className="rounded-xl bg-rose-500/[0.07] border border-rose-400/30 p-3 space-y-2.5">
                       <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-black text-rose-200">
@@ -5717,9 +6034,293 @@ export const AdminDashboard: React.FC = () => {
                     </div>
                   </div>
 
+                  {/* FULL NOBLE APPEARANCE UPLOADER & MANAGER */}
+                  <div className="rounded-2xl bg-slate-950/75 border border-amber-400/25 p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                      <div>
+                        <div className="font-black text-amber-300 text-xs">
+                          ✨ عناصر "المظهر النبيل" في مركز VIP ({activeNobleItems.filter((i) => i.unlocked).length}/{activeNobleItems.length})
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          ارفع صورة أو رابط (SVGA / PNG / GIF / WebP) لكل عنصر وتحكم في تفعيله أو قفله داخل هذا المستوى
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newItem: VipNobleItem = {
+                            id: `noble_${Date.now()}`,
+                            kind: 'custom',
+                            titleAr: 'مظهر ملكي إضافي',
+                            icon: '👑',
+                            unlocked: true,
+                            previewable: true,
+                          };
+                          setVipDrafts((prev) =>
+                            prev.map((t) =>
+                              t.level === activeVip.level
+                                ? { ...t, nobleItems: [...resolveTierNobleItems(t), newItem] }
+                                : t
+                            )
+                          );
+                        }}
+                        className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>إضافة عنصر</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      {activeNobleItems.map((item) => (
+                        <div
+                          key={item.id}
+                          className={`rounded-xl border p-2.5 space-y-2 ${
+                            item.unlocked
+                              ? 'bg-slate-900/90 border-amber-400/25'
+                              : 'bg-slate-900/40 border-white/8 opacity-80'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <input
+                              type="text"
+                              value={item.titleAr}
+                              onChange={(e) =>
+                                setVipDrafts((prev) =>
+                                  prev.map((t) => {
+                                    if (t.level !== activeVip.level) return t;
+                                    const nextItems = resolveTierNobleItems(t).map((it) =>
+                                      it.id === item.id ? { ...it, titleAr: e.target.value } : it
+                                    );
+                                    return applyNobleItemPatchToTier(t, nextItems);
+                                  })
+                                )
+                              }
+                              className="flex-1 min-w-0 bg-slate-950 border border-white/10 rounded-lg px-2 py-1 text-white font-bold text-[11px]"
+                            />
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setVipDrafts((prev) =>
+                                  prev.map((t) => {
+                                    if (t.level !== activeVip.level) return t;
+                                    const nextItems = resolveTierNobleItems(t).map((it) =>
+                                      it.id === item.id ? { ...it, unlocked: !it.unlocked } : it
+                                    );
+                                    return applyNobleItemPatchToTier(t, nextItems);
+                                  })
+                                )
+                              }
+                              className={`px-2 py-1 rounded-lg text-[10px] font-black shrink-0 ${
+                                item.unlocked
+                                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                                  : 'bg-white/5 text-slate-400 border border-white/10'
+                              }`}
+                            >
+                              {item.unlocked ? 'مفتوح' : 'مقفل'}
+                            </button>
+                            {item.kind === 'custom' && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setVipDrafts((prev) =>
+                                    prev.map((t) => {
+                                      if (t.level !== activeVip.level) return t;
+                                      const nextItems = resolveTierNobleItems(t).filter((it) => it.id !== item.id);
+                                      return applyNobleItemPatchToTier(t, nextItems);
+                                    })
+                                  )
+                                }
+                                className="p-1 rounded-lg bg-rose-500/20 text-rose-300 hover:bg-rose-500/35"
+                              >
+                                <Trash2 className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="flex items-center gap-1.5">
+                            <div className="w-9 h-9 rounded-lg bg-black/50 border border-white/10 flex items-center justify-center overflow-hidden shrink-0">
+                              {item.mediaUrl ? (
+                                <SmartMediaView
+                                  mode="thumbnail"
+                                  url={item.mediaUrl}
+                                  alt={item.titleAr}
+                                  className="w-full h-full object-contain"
+                                  fallback={<span>{item.icon || '👑'}</span>}
+                                />
+                              ) : (
+                                <span className="text-sm">{item.icon || '👑'}</span>
+                              )}
+                            </div>
+                            <input
+                              type="text"
+                              dir="ltr"
+                              value={item.mediaUrl || ''}
+                              onChange={(e) =>
+                                setVipDrafts((prev) =>
+                                  prev.map((t) => {
+                                    if (t.level !== activeVip.level) return t;
+                                    const nextItems = resolveTierNobleItems(t).map((it) =>
+                                      it.id === item.id
+                                        ? {
+                                            ...it,
+                                            mediaUrl: e.target.value || undefined,
+                                            previewable: Boolean(e.target.value) || it.previewable,
+                                          }
+                                        : it
+                                    );
+                                    return applyNobleItemPatchToTier(t, nextItems);
+                                  })
+                                )
+                              }
+                              placeholder="رابط SVGA/PNG/GIF أو ارفع..."
+                              className="flex-1 min-w-0 h-8 bg-slate-950 border border-white/10 rounded-lg px-2 text-[11px] font-mono text-amber-200 text-left"
+                            />
+                            <label className="h-8 px-2 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold flex items-center gap-1 cursor-pointer shrink-0 text-[10px]">
+                              <Upload className="w-3 h-3" />
+                              <span>رفع</span>
+                              <input
+                                type="file"
+                                accept="image/*,.svga,application/x-svga"
+                                className="hidden"
+                                onChange={(e) => void handleNobleItemUpload(e, activeVip.level, item.id)}
+                              />
+                            </label>
+                            {item.mediaUrl && (
+                              <button
+                                type="button"
+                                onClick={() => setVipPreviewStageUrl(item.mediaUrl || null)}
+                                title="معاينة"
+                                className="h-8 w-8 rounded-lg bg-white/8 hover:bg-white/15 text-amber-300 flex items-center justify-center shrink-0"
+                              >
+                                <Play className="w-3 h-3" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* FULL EXCLUSIVE PRIVILEGES MANAGER */}
+                  <div className="rounded-2xl bg-slate-950/75 border border-amber-400/25 p-3.5 space-y-3">
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2">
+                      <div>
+                        <div className="font-black text-amber-300 text-xs">
+                          🏅 "امتيازات حصرية" في مركز VIP ({activePrivileges.filter((p) => p.unlocked).length}/{activePrivileges.length})
+                        </div>
+                        <div className="text-[10px] text-slate-400">
+                          فعّل أو اقفل أي امتياز لهذا المستوى أو ارفع له أيقونة مخصصة
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const newPriv: VipExclusivePrivilege = {
+                            id: `priv_${Date.now()}`,
+                            titleAr: 'امتياز ملكي جديد',
+                            descAr: 'ميزة إضافية خاصة بأعضاء هذا المستوى.',
+                            icon: '👑',
+                            unlocked: true,
+                          };
+                          setVipDrafts((prev) =>
+                            prev.map((t) =>
+                              t.level === activeVip.level
+                                ? { ...t, exclusivePrivileges: [...resolveTierPrivileges(t), newPriv] }
+                                : t
+                            )
+                          );
+                        }}
+                        className="min-h-[32px] px-2.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold flex items-center gap-1"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>إضافة امتياز</span>
+                      </button>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {activePrivileges.map((priv) => (
+                        <div
+                          key={priv.id}
+                          className={`rounded-xl border p-2 flex items-center gap-2 ${
+                            priv.unlocked
+                              ? 'bg-slate-900/90 border-amber-400/25'
+                              : 'bg-slate-900/40 border-white/8 opacity-75'
+                          }`}
+                        >
+                          <label
+                            title="رفع أيقونة للامتياز"
+                            className="w-9 h-9 rounded-full bg-black/60 border border-amber-400/30 flex items-center justify-center overflow-hidden cursor-pointer shrink-0"
+                          >
+                            {priv.mediaUrl ? (
+                              <SmartMediaView
+                                mode="thumbnail"
+                                url={priv.mediaUrl}
+                                alt={priv.titleAr}
+                                className="w-full h-full object-contain"
+                                fallback={<span>{priv.icon}</span>}
+                              />
+                            ) : (
+                              <span className="text-sm">{priv.icon}</span>
+                            )}
+                            <input
+                              type="file"
+                              accept="image/*,.svga,application/x-svga"
+                              className="hidden"
+                              onChange={(e) => void handlePrivilegeMediaUpload(e, activeVip.level, priv.id)}
+                            />
+                          </label>
+                          <input
+                            type="text"
+                            value={priv.titleAr}
+                            onChange={(e) =>
+                              setVipDrafts((prev) =>
+                                prev.map((t) =>
+                                  t.level === activeVip.level
+                                    ? {
+                                        ...t,
+                                        exclusivePrivileges: resolveTierPrivileges(t).map((p) =>
+                                          p.id === priv.id ? { ...p, titleAr: e.target.value } : p
+                                        ),
+                                      }
+                                    : t
+                                )
+                              )
+                            }
+                            className="flex-1 min-w-0 bg-slate-950 border border-white/10 rounded-lg px-2 py-1 text-[11px] text-white font-semibold"
+                          />
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setVipDrafts((prev) =>
+                                prev.map((t) =>
+                                  t.level === activeVip.level
+                                    ? {
+                                        ...t,
+                                        exclusivePrivileges: resolveTierPrivileges(t).map((p) =>
+                                          p.id === priv.id ? { ...p, unlocked: !p.unlocked } : p
+                                        ),
+                                      }
+                                    : t
+                                )
+                              )
+                            }
+                            className={`px-2 py-1 rounded-lg text-[10px] font-black shrink-0 ${
+                              priv.unlocked
+                                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+                                : 'bg-white/5 text-slate-400 border border-white/10'
+                            }`}
+                          >
+                            {priv.unlocked ? 'مفعل' : 'مقفل'}
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+
                   <div>
                     <label className="block text-slate-300 mb-1 font-semibold">
-                      المميزات الخاصة (كل ميزة في سطر منفصل):
+                      المميزات النصية الإضافية (كل ميزة في سطر منفصل):
                     </label>
                     <textarea
                       rows={3}
@@ -5780,7 +6381,7 @@ export const AdminDashboard: React.FC = () => {
                       {activeVip.coinCostMonthly.toLocaleString()} كوينز / شهرياً
                     </div>
 
-                    {/* Live Chat Bubble Preview (Matches exact Voice Room rendering) */}
+                    {/* Live Chat Bubble Preview */}
                     <div className="pt-2 border-t border-white/10 text-right space-y-1.5">
                       <div className="text-[10px] font-bold text-cyan-300">معاينة فقاعة الكتابة في الشات:</div>
                       {activeVip.bubbleUrl ? (

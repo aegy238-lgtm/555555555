@@ -400,7 +400,7 @@ export const FruitJackpotGame: React.FC<FruitJackpotGameProps> = ({
       setLeverPulled(false);
       setBonusBadgeText(bonusLabel);
 
-      // Settle against real user wallet + Firestore
+      // Settle against real user wallet + Supabase
       if (totalBet > 0) {
         applyGameRoundResultRef.current({
           betCoins: totalBet,

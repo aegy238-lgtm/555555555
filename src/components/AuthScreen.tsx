@@ -630,7 +630,7 @@ export const AuthScreen: React.FC = () => {
                   </form>
                 )}
 
-                {/* Google Firebase Sign-In & Guest Preview Options */}
+                {/* Google Supabase Sign-In & Guest Preview Options */}
                 <div className="pt-2 border-t border-white/10 space-y-2.5">
                   <button
                     type="button"
@@ -660,7 +660,7 @@ export const AuthScreen: React.FC = () => {
                         d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"
                       />
                     </svg>
-                    <span>تسجيل الدخول عبر Google (Firebase)</span>
+                    <span>تسجيل الدخول عبر Google (Supabase)</span>
                   </button>
 
                   <button

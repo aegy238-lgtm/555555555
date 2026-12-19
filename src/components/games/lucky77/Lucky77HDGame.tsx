@@ -86,7 +86,7 @@ export const Lucky77HDGame: React.FC<Lucky77HDGameProps> = ({
   const { currentUser, applyGameRoundResult, setActiveModal: setAppModal } = useApp();
 
   const resolvedConfig = useMemo(() => {
-    const m = gameConfig.lucky77Config?.multipliers || {};
+    const m: Partial<NonNullable<NonNullable<typeof gameConfig.lucky77Config>['multipliers']>> = gameConfig.lucky77Config?.multipliers || {};
     return {
       winRate: Math.max(0, Math.min(100, Math.round(gameConfig.winRatePercent ?? 35))),
       bettingDurationSec: Math.max(

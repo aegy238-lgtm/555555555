@@ -53,7 +53,7 @@ export const RoyalRouletteGame: React.FC<RoyalRouletteGameProps> = ({
   const { currentUser, applyGameRoundResult, setActiveModal: setAppModal } = useApp();
 
   const resolvedConfig = useMemo(() => {
-    const r = gameConfig.rouletteConfig || {};
+    const r: Partial<NonNullable<typeof gameConfig.rouletteConfig>> = gameConfig.rouletteConfig || {};
     return {
       winRate: Math.max(0, Math.min(100, Math.round(gameConfig.winRatePercent ?? 35))),
       bettingDurationSec: Math.max(10, Math.min(35, Math.round(r.bettingDurationSec ?? 15))),

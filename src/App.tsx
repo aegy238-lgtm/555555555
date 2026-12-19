@@ -5,6 +5,7 @@ import { Navbar } from './components/Navbar';
 import { HomeScreen } from './components/HomeScreen';
 import { BottomNavBar } from './components/BottomNavBar';
 import { GlobalJackpotBanner } from './components/GlobalJackpotBanner';
+import { GlobalGiftStripBanner } from './components/GlobalGiftStripBanner';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PWAInstallPromptBanner, OfflineIndicator } from './components/PWAInstallManager';
 
@@ -164,6 +165,7 @@ const MainLayout: React.FC = () => {
       } bg-[#08090c] text-slate-100 flex flex-col font-tajawal selection:bg-[#2DD4BF] selection:text-slate-950 overflow-x-clip`}
     >
       <GlobalJackpotBanner />
+      <GlobalGiftStripBanner />
 
       {currentView !== 'user_app' && !isRoomFullScreen && <Navbar />}
 

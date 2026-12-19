@@ -249,6 +249,57 @@
   animation: jackpotMarqueeSweep 2.8s linear forwards;
 }
 
+/* Global Rotating Gift Strip Banner across all rooms (configurable 1s-20s) */
+@keyframes giftStripMarquee {
+  0% {
+    opacity: 0;
+    transform: translateX(48%) scale(0.95);
+  }
+  14% {
+    opacity: 1;
+    transform: translateX(8%) scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: translateX(-8%) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-48%) scale(0.96);
+  }
+}
+
+@keyframes giftStripFloatTop {
+  0% {
+    opacity: 0;
+    transform: translateY(-85%) scale(0.96);
+  }
+  15% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  86% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-35%) scale(0.98);
+  }
+}
+
+.animate-gift-strip-marquee {
+  animation-name: giftStripMarquee;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-fill-mode: forwards;
+}
+
+.animate-gift-strip-float {
+  animation-name: giftStripFloatTop;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+  animation-fill-mode: forwards;
+}
+
 /* ==================== Golden Food Wheel Scoped Styles ==================== */
 .fw-canvas-bg {
   background:

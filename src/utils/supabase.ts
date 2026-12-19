@@ -434,3 +434,51 @@ export async function signOutSupabase(): Promise<void> {
   if (!supabase) return;
   await supabase.auth.signOut();
 }
+
+export const SUPABASE_MEDIA_BUCKET = 'app-media';
+
+export async function uploadMediaToSupabaseStorage(
+  blob: Blob,
+  folder: 'avatars' | 'moments' | 'gifts' | 'store' | 'emotes' | 'banners' | 'backgrounds' | 'media',
+  fileName: string,
+  contentType?: string
+): Promise<string | null> {
+  if (!supabase || !blob || blob.size === 0) return null;
+  try {
+    const safeName = fileName
+      .replace(/[^a-zA-Z0-9._-]/g, '_')
+      .replace(/\.{2,}/g, '.')
+      .slice(0, 96);
+    const objectPath = `${folder}/${Date.now()}_${safeName || 'file'}`;
+    const { error } = await supabase.storage
+      .from(SUPABASE_MEDIA_BUCKET)
+      .upload(objectPath, blob, {
+        contentType: contentType || blob.type || 'application/octet-stream',
+        cacheControl: '31536000',
+        upsert: true,
+      });
+    if (error) {
+      return null;
+    }
+    const { data } = supabase.storage.from(SUPABASE_MEDIA_BUCKET).getPublicUrl(objectPath);
+    return data?.publicUrl || null;
+  } catch {
+    return null;
+  }
+}
+
+export function dataUrlToBlob(dataUrl: string): Blob | null {
+  try {
+    const match = dataUrl.match(/^data:([^;,]+);base64,([A-Za-z0-9+/=]+)$/);
+    if (!match) return null;
+    const mime = match[1];
+    const binary = atob(match[2]);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+    return new Blob([bytes], { type: mime });
+  } catch {
+    return null;
+  }
+}

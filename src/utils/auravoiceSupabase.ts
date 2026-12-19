@@ -4,6 +4,8 @@ import type {
   AgoraVoiceConfig,
   AppStripsConfig,
   BettingGameConfig,
+  CpBond,
+  CpCenterConfig,
   GiftItem,
   GlobalJackpotBannerState,
   HeroBannerItem,
@@ -12,7 +14,10 @@ import type {
   RocketLevelConfig,
   RoomBackground,
   RoomChatMessage,
+  RoomEmote,
   RoomLiveEvent,
+  SocialPost,
+  StaffMember,
   StoreItem,
   Transaction,
   User,
@@ -1211,6 +1216,7 @@ export function subscribeAppSettings(handlers: {
   onVipTiers?: (tiers: VipTier[]) => void;
   onHeroBanners?: (banners: HeroBannerItem[]) => void;
   onStripsConfig?: (cfg: Partial<AppStripsConfig>) => void;
+  onCpConfig?: (cfg: Partial<CpCenterConfig>) => void;
 }): Unsubscribe {
   if (!supabase) return () => {};
   let active = true;
@@ -1256,6 +1262,8 @@ export function subscribeAppSettings(handlers: {
       typeof d.stripsConfig === 'object'
     ) {
       handlers.onStripsConfig(d.stripsConfig as Partial<AppStripsConfig>);
+    } else if (key === 'cpConfig' && handlers.onCpConfig) {
+      handlers.onCpConfig(d as Partial<CpCenterConfig>);
     }
   };
 
@@ -1358,4 +1366,233 @@ export function subscribeRoomMessagesAndEvents(
     active = false;
     void supabase?.removeChannel(channel);
   };
+}
+
+// ============================================================================
+// Room Emotes, Social Posts (Moments), CP Center, & Staff Sync
+// ============================================================================
+
+export async function saveRoomEmoteToSupabase(emote: RoomEmote): Promise<boolean> {
+  const id = sanitizeId(emote.id, 'emote');
+  const payload = stripUndefined({
+    id,
+    nameAr: clampString(emote.nameAr, 80, 'إيموشن'),
+    url: clampString(emote.url, 200000, ''),
+    category: clampString(emote.category, 48, 'متحرك'),
+    kind: emote.kind,
+    durationSec: emote.durationSec,
+    createdAt: clampString(emote.createdAt || new Date().toISOString().slice(0, 10), 64, ''),
+    updatedAt: new Date().toISOString(),
+  });
+  return upsertRow('room_emotes', id, payload);
+}
+
+export async function deleteRoomEmoteFromSupabase(emoteId: string): Promise<boolean> {
+  return deleteRow('room_emotes', emoteId);
+}
+
+export function subscribeRoomEmotesCollection(
+  onData: (emotes: RoomEmote[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return subscribeTable<RoomEmote>(
+    'room_emotes',
+    (id, data) => ({ ...(data as unknown as RoomEmote), id }),
+    onData,
+    onError
+  );
+}
+
+export async function saveCpConfigToSupabase(cfg: CpCenterConfig): Promise<boolean> {
+  return upsertAppSetting(
+    'cpConfig',
+    stripUndefined({
+      designatedGiftId: clampString(cfg.designatedGiftId, 128, ''),
+      updatedAt: cfg.updatedAt || new Date().toISOString(),
+    })
+  );
+}
+
+export async function saveCpBondToSupabase(bond: CpBond): Promise<boolean> {
+  const id = sanitizeId(bond.id, 'cp');
+  const safePoints = clampNumber(bond.points, 0, 100000000000, 0);
+  const payload = stripUndefined({
+    id,
+    user1Id: clampString(bond.user1Id, 128, ''),
+    user1Name: clampString(bond.user1Name, 80, ''),
+    user1Avatar: clampString(bond.user1Avatar, 200000, ''),
+    user2Id: clampString(bond.user2Id, 128, ''),
+    user2Name: clampString(bond.user2Name, 80, ''),
+    user2Avatar: clampString(bond.user2Avatar, 200000, ''),
+    giftId: bond.giftId ? clampString(bond.giftId, 128, '') : undefined,
+    giftName: bond.giftName ? clampString(bond.giftName, 80, '') : undefined,
+    giftIcon: bond.giftIcon ? clampString(bond.giftIcon, 16, '') : undefined,
+    giftImageUrl: bond.giftImageUrl ? clampString(bond.giftImageUrl, 200000, '') : undefined,
+    roomTitle: bond.roomTitle ? clampString(bond.roomTitle, 80, '') : undefined,
+    points: safePoints,
+    level: clampNumber(bond.level, 1, 99, 1),
+    createdAt: bond.createdAt || new Date().toISOString(),
+    updatedAt: bond.updatedAt || new Date().toISOString(),
+  });
+  return upsertRow('cp_bonds', id, payload, { points: safePoints });
+}
+
+export async function deleteCpBondFromSupabase(bondId: string): Promise<boolean> {
+  return deleteRow('cp_bonds', bondId);
+}
+
+export function subscribeCpBondsCollection(
+  onData: (bonds: CpBond[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  if (!supabase) return () => {};
+  let active = true;
+
+  const fetchAll = async () => {
+    try {
+      const { data, error } = await supabase!
+        .from('cp_bonds')
+        .select('id,data,points')
+        .order('points', { ascending: false })
+        .limit(100);
+      if (error) {
+        onError?.(error);
+        logAndSwallow(error, OperationType.LIST, 'cp_bonds');
+        return;
+      }
+      if (!active || !Array.isArray(data)) return;
+      onData(
+        data.map((row) => ({
+          ...(row.data as unknown as CpBond),
+          id: String(row.id),
+        }))
+      );
+    } catch (error) {
+      onError?.(error);
+      logAndSwallow(error, OperationType.LIST, 'cp_bonds');
+    }
+  };
+
+  void fetchAll();
+
+  const channel = supabase
+    .channel(`rt_cp_bonds_${Math.random().toString(36).slice(2, 8)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'cp_bonds' }, () => {
+      void fetchAll();
+    })
+    .subscribe();
+
+  return () => {
+    active = false;
+    void supabase?.removeChannel(channel);
+  };
+}
+
+export async function saveSocialPostToSupabase(post: SocialPost): Promise<boolean> {
+  const id = sanitizeId(post.id, 'post');
+  const createdMs = Date.parse(post.createdAt || '') || Date.now();
+  const payload = stripUndefined({
+    id,
+    authorId: clampString(post.authorId, 128, ''),
+    authorName: clampString(post.authorName, 80, 'مستخدم'),
+    authorAvatar: clampString(post.authorAvatar, 200000, ''),
+    authorVipLevel: clampNumber(post.authorVipLevel, 0, 20, 0),
+    authorLevel: clampNumber(post.authorLevel, 1, 200, 1),
+    authorCountryFlag: clampString(post.authorCountryFlag, 16, '🇸🇦'),
+    authorGender: post.authorGender === 'female' ? 'female' : 'male',
+    authorAge: typeof post.authorAge === 'number' ? clampNumber(post.authorAge, 13, 120, 24) : undefined,
+    text: clampString(post.text, 2000, ''),
+    imageUrl: post.imageUrl ? clampString(post.imageUrl, 220000, '') : undefined,
+    topic: post.topic ? clampString(post.topic, 60, '') : undefined,
+    likes: Array.isArray(post.likes) ? post.likes.slice(0, 500) : [],
+    comments: Array.isArray(post.comments) ? post.comments.slice(0, 200) : [],
+    createdAt: post.createdAt || new Date(createdMs).toISOString(),
+  });
+  return upsertRow('social_posts', id, payload, {
+    author_id: clampString(post.authorId, 128, ''),
+    created_at_ms: createdMs,
+  });
+}
+
+export async function deleteSocialPostFromSupabase(postId: string): Promise<boolean> {
+  return deleteRow('social_posts', postId);
+}
+
+export function subscribeSocialPostsCollection(
+  onData: (posts: SocialPost[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  if (!supabase) return () => {};
+  let active = true;
+
+  const fetchAll = async () => {
+    try {
+      const { data, error } = await supabase!
+        .from('social_posts')
+        .select('id,data,created_at_ms')
+        .order('created_at_ms', { ascending: false })
+        .limit(80);
+      if (error) {
+        onError?.(error);
+        logAndSwallow(error, OperationType.LIST, 'social_posts');
+        return;
+      }
+      if (!active || !Array.isArray(data)) return;
+      onData(
+        data.map((row) => ({
+          ...(row.data as unknown as SocialPost),
+          id: String(row.id),
+        }))
+      );
+    } catch (error) {
+      onError?.(error);
+      logAndSwallow(error, OperationType.LIST, 'social_posts');
+    }
+  };
+
+  void fetchAll();
+
+  const channel = supabase
+    .channel(`rt_social_posts_${Math.random().toString(36).slice(2, 8)}`)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'social_posts' }, () => {
+      void fetchAll();
+    })
+    .subscribe();
+
+  return () => {
+    active = false;
+    void supabase?.removeChannel(channel);
+  };
+}
+
+export async function saveStaffMemberToSupabase(staff: StaffMember): Promise<boolean> {
+  const id = sanitizeId(staff.id, 'staff');
+  const payload = stripUndefined({
+    id,
+    name: clampString(staff.name, 80, ''),
+    username: staff.username ? clampString(staff.username, 64, '') : undefined,
+    role: clampString(staff.role, 40, 'moderator'),
+    avatar: staff.avatar ? clampString(staff.avatar, 200000, '') : undefined,
+    permissions: Array.isArray(staff.permissions) ? staff.permissions.slice(0, 64) : [],
+    status: staff.status === 'inactive' ? 'inactive' : 'active',
+    lastActive: staff.lastActive ? clampString(staff.lastActive, 64, '') : undefined,
+    lastActiveAt: staff.lastActiveAt ? clampString(staff.lastActiveAt, 64, '') : undefined,
+  });
+  return upsertRow('staff_members', id, payload);
+}
+
+export async function deleteStaffMemberFromSupabase(staffId: string): Promise<boolean> {
+  return deleteRow('staff_members', staffId);
+}
+
+export function subscribeStaffMembersCollection(
+  onData: (members: StaffMember[]) => void,
+  onError?: (err: unknown) => void
+): Unsubscribe {
+  return subscribeTable<StaffMember>(
+    'staff_members',
+    (id, data) => ({ ...(data as unknown as StaffMember), id }),
+    onData,
+    onError
+  );
 }

@@ -1,3 +1,5 @@
+import { dataUrlToBlob, uploadMediaToSupabaseStorage } from './supabase';
+
 export interface ProcessedGiftImageResult {
   ok: boolean;
   dataUrl?: string;
@@ -216,6 +218,7 @@ export async function uploadAdminMediaFile(
   options?: {
     maxDim?: number;
     maxDataUrlChars?: number;
+    folder?: 'gifts' | 'store' | 'emotes' | 'banners' | 'backgrounds' | 'moments' | 'media';
     authHeaders?: Record<string, string> | null;
   }
 ): Promise<ProcessedGiftImageResult> {
@@ -228,8 +231,37 @@ export async function uploadAdminMediaFile(
     file.type.startsWith('video/') || /\.(mp4|webm|mov|m4v)$/i.test(lowerName);
   const isAudio =
     file.type.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|aac)$/i.test(lowerName);
+  const isSvga = lowerName.endsWith('.svga') || file.type.includes('svga');
+  const folder = options?.folder || 'media';
 
-  // For video/audio files, try reading directly as Data URL when compact enough
+  // Primary: upload raw videos, audio, SVGA, or large images directly to Supabase Storage (app-media)
+  if (file.size <= 15 * 1024 * 1024) {
+    const contentType =
+      file.type || (isSvga ? 'application/x-svga' : isVideo ? 'video/mp4' : 'application/octet-stream');
+    const storageUrl = await uploadMediaToSupabaseStorage(
+      file,
+      folder,
+      file.name || 'upload.bin',
+      contentType
+    );
+    if (storageUrl) {
+      const extLabel = isSvga
+        ? 'SVGA'
+        : isVideo
+          ? 'VIDEO'
+          : isAudio
+            ? 'AUDIO'
+            : (file.type.split('/')[1] || 'MEDIA').toUpperCase();
+      return {
+        ok: true,
+        dataUrl: storageUrl,
+        sizeBytes: file.size,
+        formatLabel: extLabel,
+      };
+    }
+  }
+
+  // Fallback for video/audio files when Supabase Storage is unavailable
   if (isVideo || isAudio) {
     const maxBytes = 2 * 1024 * 1024;
     if (file.size <= maxBytes) {
@@ -252,13 +284,30 @@ export async function uploadAdminMediaFile(
     }
     return {
       ok: false,
-      error: 'حجم ملف الفيديو/الصوت كبير للرفع المدمج. الصق الرابط المباشر للملف بدلاً من ذلك.',
+      error: 'حجم ملف الفيديو/الصوت كبير للرفع المدمج. فعّل Supabase Storage أو الصق الرابط المباشر للملف.',
     };
   }
 
-  return processGiftImageFile(file, {
+  const processed = await processGiftImageFile(file, {
     maxDim: options?.maxDim ?? 512,
     maxDataUrlChars: options?.maxDataUrlChars ?? MAX_DATA_URL_CHARS,
   });
+
+  if (processed.ok && processed.dataUrl?.startsWith('data:')) {
+    const blob = dataUrlToBlob(processed.dataUrl);
+    if (blob) {
+      const uploadedUrl = await uploadMediaToSupabaseStorage(
+        blob,
+        folder,
+        file.name || 'image.webp',
+        blob.type
+      );
+      if (uploadedUrl) {
+        return { ...processed, dataUrl: uploadedUrl };
+      }
+    }
+  }
+
+  return processed;
 }
 

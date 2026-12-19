@@ -1,3 +1,5 @@
+import { dataUrlToBlob, uploadMediaToSupabaseStorage } from './supabase';
+
 export interface CompressedAvatarResult {
   ok: boolean;
   avatarUrl?: string;
@@ -165,6 +167,30 @@ export async function compressAndUploadAvatar(
     let savedOnServer = false;
     let serverAvatarUrl = compressed.dataUrl;
     let lastServerError = '';
+
+    // Primary: persist compressed avatar permanently in Supabase Storage (app-media bucket)
+    const avatarBlob = dataUrlToBlob(compressed.dataUrl);
+    if (avatarBlob) {
+      const ext = compressed.formatLabel === 'WEBP' ? 'webp' : 'jpg';
+      const safeUserKey = userId.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64) || 'user';
+      const storageUrl = await uploadMediaToSupabaseStorage(
+        avatarBlob,
+        'avatars',
+        `avatar_${safeUserKey}.${ext}`,
+        avatarBlob.type
+      );
+      if (storageUrl) {
+        return {
+          ok: true,
+          avatarUrl: storageUrl,
+          sizeBytes: avatarBlob.size,
+          width: usedDim,
+          height: usedDim,
+          formatLabel: compressed.formatLabel,
+          savedOnServer: true,
+        };
+      }
+    }
 
     for (let attempt = 0; attempt < 2; attempt++) {
       try {

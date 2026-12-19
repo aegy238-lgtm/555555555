@@ -898,6 +898,7 @@ function persistAndBroadcastCatalog(): void {
     type: "server:catalog_update",
     catalog: serverCatalog,
   });
+  scheduleSupabaseCatalogMirror();
 }
 
 function persistDashboardState(command?: ServerDashboardCommand): void {
@@ -923,6 +924,7 @@ function persistDashboardState(command?: ServerDashboardCommand): void {
     command: command || null,
     state: serverDashboardState,
   });
+  scheduleSupabaseDashboardMirror();
 }
 
 function verifyAdminSessionToken(
@@ -981,14 +983,174 @@ const SUPABASE_PROJECT_ID =
   (process.env.SUPABASE_PROJECT_ID || process.env.VITE_SUPABASE_PROJECT_ID || "rujxqwdeedpktdtqkapn").trim();
 const SUPABASE_URL =
   (process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || `https://${SUPABASE_PROJECT_ID}.supabase.co`).trim();
+const SUPABASE_SERVICE_ROLE_KEY = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+const hasSupabaseServiceRole = Boolean(SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY);
 const SUPABASE_SERVER_KEY =
-  (process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || "").trim();
+  (SUPABASE_SERVICE_ROLE_KEY || process.env.VITE_SUPABASE_ANON_KEY || "").trim();
+const SUPABASE_MEDIA_BUCKET = "app-media";
 const supabaseServerClient =
   SUPABASE_URL && SUPABASE_SERVER_KEY
     ? createClient(SUPABASE_URL, SUPABASE_SERVER_KEY, {
         auth: { persistSession: false, autoRefreshToken: false },
       })
     : null;
+
+async function uploadBufferToSupabaseStorage(
+  buffer: Buffer,
+  contentType: string,
+  objectPath: string
+): Promise<string | null> {
+  if (!supabaseServerClient || !hasSupabaseServiceRole || buffer.length === 0) return null;
+  try {
+    const safePath = objectPath.replace(/[^a-zA-Z0-9._/-]/g, "_").replace(/\.{2,}/g, ".");
+    const { error } = await supabaseServerClient.storage
+      .from(SUPABASE_MEDIA_BUCKET)
+      .upload(safePath, buffer, {
+        contentType,
+        cacheControl: "31536000",
+        upsert: true,
+      });
+    if (error) return null;
+    const { data } = supabaseServerClient.storage.from(SUPABASE_MEDIA_BUCKET).getPublicUrl(safePath);
+    return data?.publicUrl || null;
+  } catch {
+    return null;
+  }
+}
+
+let catalogMirrorTimer: NodeJS.Timeout | null = null;
+function scheduleSupabaseCatalogMirror(): void {
+  if (!supabaseServerClient || !hasSupabaseServiceRole) return;
+  if (catalogMirrorTimer) clearTimeout(catalogMirrorTimer);
+  catalogMirrorTimer = setTimeout(() => {
+    catalogMirrorTimer = null;
+    void (async () => {
+      try {
+        const nowIso = new Date().toISOString();
+        const upsertItems = async (table: string, list: Array<Record<string, unknown>>) => {
+          const rows = list
+            .filter((item) => item && typeof item.id === "string" && item.id.trim().length > 0)
+            .map((item) => ({
+              id: String(item.id).trim().slice(0, 128),
+              data: item,
+              updated_at: nowIso,
+            }));
+          if (rows.length > 0) {
+            await supabaseServerClient.from(table).upsert(rows, { onConflict: "id" });
+          }
+        };
+        await Promise.all([
+          upsertItems("gifts", serverCatalog.gifts),
+          upsertItems("store_items", serverCatalog.storeItems),
+          upsertItems("room_backgrounds", serverCatalog.roomBackgrounds),
+          upsertItems("room_emotes", serverCatalog.roomEmotes),
+          supabaseServerClient.from("server_state").upsert(
+            { id: "catalog_meta", data: serverCatalog, updated_at: nowIso },
+            { onConflict: "id" }
+          ),
+        ]);
+      } catch (err) {
+        console.warn("[Supabase] Catalog mirror skipped:", err);
+      }
+    })();
+  }, 500);
+}
+
+let dashboardMirrorTimer: NodeJS.Timeout | null = null;
+function scheduleSupabaseDashboardMirror(): void {
+  if (!supabaseServerClient || !hasSupabaseServiceRole) return;
+  if (dashboardMirrorTimer) clearTimeout(dashboardMirrorTimer);
+  dashboardMirrorTimer = setTimeout(() => {
+    dashboardMirrorTimer = null;
+    void (async () => {
+      try {
+        const nowIso = new Date().toISOString();
+        const tasks: PromiseLike<unknown>[] = [
+          supabaseServerClient.from("server_state").upsert(
+            { id: "dashboard_state", data: serverDashboardState, updated_at: nowIso },
+            { onConflict: "id" }
+          ),
+        ];
+        if (serverDashboardState.cpConfig) {
+          tasks.push(
+            supabaseServerClient.from("app_settings").upsert(
+              { id: "cpConfig", data: serverDashboardState.cpConfig, updated_at: nowIso },
+              { onConflict: "id" }
+            )
+          );
+        }
+        if (Array.isArray(serverDashboardState.cpBonds) && serverDashboardState.cpBonds.length > 0) {
+          const bondRows = serverDashboardState.cpBonds
+            .filter((b) => b && typeof b.id === "string" && b.id.trim().length > 0)
+            .slice(0, 100)
+            .map((b) => ({
+              id: String(b.id).slice(0, 128),
+              points: Math.max(0, Math.round(Number(b.points) || 0)),
+              data: b,
+              updated_at: nowIso,
+            }));
+          if (bondRows.length > 0) {
+            tasks.push(supabaseServerClient.from("cp_bonds").upsert(bondRows, { onConflict: "id" }));
+          }
+        }
+        if (Array.isArray(serverDashboardState.socialPosts) && serverDashboardState.socialPosts.length > 0) {
+          const postRows = serverDashboardState.socialPosts
+            .filter((p) => p && typeof p.id === "string" && p.id.trim().length > 0)
+            .slice(0, 80)
+            .map((p) => ({
+              id: String(p.id).slice(0, 128),
+              author_id: String(p.authorId || "").slice(0, 128),
+              created_at_ms: Date.parse(String(p.createdAt || "")) || Date.now(),
+              data: p,
+              updated_at: nowIso,
+            }));
+          if (postRows.length > 0) {
+            tasks.push(supabaseServerClient.from("social_posts").upsert(postRows, { onConflict: "id" }));
+          }
+        }
+        await Promise.all(tasks);
+      } catch (err) {
+        console.warn("[Supabase] Dashboard state mirror skipped:", err);
+      }
+    })();
+  }, 800);
+}
+
+async function hydrateFromSupabaseOnBoot(): Promise<void> {
+  if (!supabaseServerClient || !hasSupabaseServiceRole) return;
+  try {
+    const [catalogRes, dashRes] = await Promise.all([
+      supabaseServerClient.from("server_state").select("data").eq("id", "catalog_meta").maybeSingle(),
+      supabaseServerClient.from("server_state").select("data").eq("id", "dashboard_state").maybeSingle(),
+    ]);
+    if (catalogRes.data?.data && typeof catalogRes.data.data === "object") {
+      const remoteCatalog = catalogRes.data.data as Partial<ServerCatalogState>;
+      if ((Number(remoteCatalog.version) || 0) >= serverCatalog.version) {
+        serverCatalog = {
+          ...serverCatalog,
+          ...remoteCatalog,
+          gifts: Array.isArray(remoteCatalog.gifts) ? remoteCatalog.gifts : serverCatalog.gifts,
+          storeItems: Array.isArray(remoteCatalog.storeItems) ? remoteCatalog.storeItems : serverCatalog.storeItems,
+          roomBackgrounds: Array.isArray(remoteCatalog.roomBackgrounds) ? remoteCatalog.roomBackgrounds : serverCatalog.roomBackgrounds,
+          roomEmotes: Array.isArray(remoteCatalog.roomEmotes) ? remoteCatalog.roomEmotes : serverCatalog.roomEmotes,
+        };
+      }
+    }
+    if (dashRes.data?.data && typeof dashRes.data.data === "object") {
+      const remoteDash = dashRes.data.data as Partial<ServerDashboardState>;
+      if ((Number(remoteDash.version) || 0) >= serverDashboardState.version) {
+        serverDashboardState = {
+          ...serverDashboardState,
+          ...remoteDash,
+          socialPosts: Array.isArray(remoteDash.socialPosts) ? remoteDash.socialPosts : serverDashboardState.socialPosts,
+          cpBonds: Array.isArray(remoteDash.cpBonds) ? remoteDash.cpBonds : serverDashboardState.cpBonds,
+        };
+      }
+    }
+  } catch (err) {
+    console.warn("[Supabase] Startup hydration skipped:", err);
+  }
+}
 
 const SERVER_ADMIN_EMAIL_ALLOWLIST = new Set(
   [
@@ -3375,7 +3537,7 @@ async function startServer() {
   });
 
   // Upload, Validate & Persist Compressed User Avatar on Server Disk
-  app.post("/api/user/avatar", (req, res) => {
+  app.post("/api/user/avatar", async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const rawUserId = sanitizeShortString(body.userId, 128) || "guest_avatar_user";
     if (!/^[a-zA-Z0-9_.:@-]{1,128}$/.test(rawUserId)) {
@@ -3478,7 +3640,12 @@ async function startServer() {
         throw new Error("Could not write avatar to any writable directory");
       }
 
-      const avatarUrl = `/api/avatars/${filename}`;
+      const storageAvatarUrl = await uploadBufferToSupabaseStorage(
+        imgBuffer,
+        `image/${ext === "jpg" ? "jpeg" : ext}`,
+        `avatars/${filename}`
+      );
+      const avatarUrl = storageAvatarUrl || `/api/avatars/${filename}`;
       const prev = serverDashboardState.userOverrides[rawUserId] || {};
       serverDashboardState.userOverrides[rawUserId] = {
         ...prev,
@@ -3493,6 +3660,7 @@ async function startServer() {
         avatarUrl,
         sizeBytes: imgBuffer.length,
         version: serverDashboardState.version,
+        storedInSupabase: Boolean(storageAvatarUrl),
       });
     } catch (err) {
       console.error("Failed to save user avatar:", err);
@@ -3539,7 +3707,7 @@ async function startServer() {
   });
 
   // Upload & Serve Compressed Moment Post Photos on Server Disk
-  app.post("/api/moments/image", (req, res) => {
+  app.post("/api/moments/image", async (req, res) => {
     const body = (req.body || {}) as Record<string, unknown>;
     const rawUserId = sanitizeShortString(body.authorId || body.userId, 128) || "guest";
     const imageDataUrl = typeof body.imageDataUrl === "string" ? body.imageDataUrl.trim() : "";
@@ -3596,10 +3764,17 @@ async function startServer() {
         throw new Error("Could not write moment image to any writable directory");
       }
 
+      const storageMomentUrl = await uploadBufferToSupabaseStorage(
+        imgBuffer,
+        `image/${ext === "jpg" ? "jpeg" : ext}`,
+        `moments/${filename}`
+      );
+
       res.json({
         ok: true,
-        imageUrl: `/api/moments/images/${filename}`,
+        imageUrl: storageMomentUrl || `/api/moments/images/${filename}`,
         sizeBytes: imgBuffer.length,
+        storedInSupabase: Boolean(storageMomentUrl),
       });
     } catch (err) {
       console.error("Failed to save moment image:", err);
@@ -4045,6 +4220,7 @@ async function startServer() {
 
   server.listen(PORT, "0.0.0.0", () => {
     console.log(`Server + Self-Hosted Voice Server running on http://0.0.0.0:${PORT}`);
+    void hydrateFromSupabaseOnBoot();
   });
 }
 

@@ -112,6 +112,15 @@ import {
   subscribeTransactionsCollection,
   subscribeAppSettings,
   subscribeRoomMessagesAndEvents,
+  saveRoomEmoteToSupabase,
+  deleteRoomEmoteFromSupabase,
+  subscribeRoomEmotesCollection,
+  saveSocialPostToSupabase,
+  subscribeSocialPostsCollection,
+  saveCpBondToSupabase,
+  deleteCpBondFromSupabase,
+  subscribeCpBondsCollection,
+  saveCpConfigToSupabase,
 } from '../utils/auravoiceSupabase';
 
 interface FlyingGiftState {
@@ -2820,7 +2829,65 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           setStripsConfig(normalizeStripsConfig(cfg));
         }
       },
+      onCpConfig: (cfg) => {
+        if (cfg && typeof cfg.designatedGiftId === 'string' && cfg.designatedGiftId.trim()) {
+          setCpConfig({
+            designatedGiftId: cfg.designatedGiftId.trim(),
+            updatedAt: typeof cfg.updatedAt === 'string' ? cfg.updatedAt : undefined,
+          });
+        }
+      },
     });
+
+    const unsubEmotes = subscribeRoomEmotesCollection((sbEmotes) => {
+      if (sbEmotes.length === 0) return;
+      markConnected();
+      setRoomEmotes((prev) => {
+        const deleted = new Set(serverCatalogRef.current.deletedEmoteIds || []);
+        const byId = new Map<string, RoomEmote>();
+        prev.forEach((e) => {
+          if (!deleted.has(e.id)) byId.set(e.id, e);
+        });
+        sbEmotes.forEach((e) => {
+          if (e?.id && !deleted.has(e.id)) byId.set(e.id, e);
+        });
+        return Array.from(byId.values());
+      });
+    }, handleSubError);
+
+    const unsubPosts = subscribeSocialPostsCollection((sbPosts) => {
+      if (sbPosts.length === 0) return;
+      markConnected();
+      setSocialPosts((prev) => {
+        const byId = new Map<string, SocialPost>();
+        sbPosts.forEach((p) => {
+          if (p?.id) byId.set(p.id, p);
+        });
+        prev.forEach((p) => {
+          if (p?.id && !byId.has(p.id)) byId.set(p.id, p);
+        });
+        return Array.from(byId.values())
+          .sort((a, b) => (Date.parse(b.createdAt || '') || 0) - (Date.parse(a.createdAt || '') || 0))
+          .slice(0, 100);
+      });
+    }, handleSubError);
+
+    const unsubCpBonds = subscribeCpBondsCollection((sbBonds) => {
+      if (sbBonds.length === 0) return;
+      markConnected();
+      setCpBonds((prev) => {
+        const byId = new Map<string, CpBond>();
+        prev.forEach((b) => {
+          if (b?.id) byId.set(b.id, b);
+        });
+        sbBonds.forEach((b) => {
+          if (b?.id) byId.set(b.id, b);
+        });
+        return Array.from(byId.values())
+          .sort((a, b) => b.points - a.points)
+          .slice(0, 100);
+      });
+    }, handleSubError);
 
     return () => {
       unsubGifts();
@@ -2832,6 +2899,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubAgents();
       unsubTxs();
       unsubSettings();
+      unsubEmotes();
+      unsubPosts();
+      unsubCpBonds();
     };
   }, [applyMergedCatalog]);
 
@@ -7031,6 +7101,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString(),
     };
     setSocialPosts((prev) => [optimisticPost, ...prev].slice(0, 100));
+    void saveSocialPostToSupabase(optimisticPost);
     try {
       const res = await fetch('/api/moments', {
         method: 'POST',
@@ -7050,21 +7121,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (res.ok) {
         const data = await res.json();
         if (data?.post?.id) {
+          const syncedPost: SocialPost = {
+            ...optimisticPost,
+            id: String(data.post.id),
+            imageUrl:
+              typeof data.post.imageUrl === 'string' && data.post.imageUrl.trim()
+                ? data.post.imageUrl
+                : optimisticPost.imageUrl,
+            createdAt: String(data.post.createdAt || optimisticPost.createdAt),
+          };
           setSocialPosts((prev) =>
-            prev.map((p) =>
-              p.id === optimisticPost.id
-                ? {
-                    ...optimisticPost,
-                    id: String(data.post.id),
-                    imageUrl:
-                      typeof data.post.imageUrl === 'string' && data.post.imageUrl.trim()
-                        ? data.post.imageUrl
-                        : optimisticPost.imageUrl,
-                    createdAt: String(data.post.createdAt || optimisticPost.createdAt),
-                  }
-                : p
-            )
+            prev.map((p) => (p.id === optimisticPost.id ? syncedPost : p))
           );
+          void saveSocialPostToSupabase(syncedPost);
         }
       }
     } catch {
@@ -7075,18 +7144,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleLikeSocialPost = (postId: string) => {
+    let updatedForSupabase: SocialPost | null = null;
     setSocialPosts((prev) =>
       prev.map((p) => {
         if (p.id !== postId) return p;
         const liked = p.likes.includes(currentUser.id);
-        return {
+        const nextPost = {
           ...p,
           likes: liked
             ? p.likes.filter((id) => id !== currentUser.id)
             : [...p.likes, currentUser.id],
         };
+        updatedForSupabase = nextPost;
+        return nextPost;
       })
     );
+    if (updatedForSupabase) {
+      void saveSocialPostToSupabase(updatedForSupabase);
+    }
     void fetch(`/api/moments/${encodeURIComponent(postId)}/like`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -7108,9 +7183,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       text: clean,
       createdAt: new Date().toISOString(),
     };
+    let updatedPostWithComment: SocialPost | null = null;
     setSocialPosts((prev) =>
-      prev.map((p) => (p.id === postId ? { ...p, comments: [...p.comments, newComment] } : p))
+      prev.map((p) => {
+        if (p.id !== postId) return p;
+        const nextPost = { ...p, comments: [...p.comments, newComment] };
+        updatedPostWithComment = nextPost;
+        return nextPost;
+      })
     );
+    if (updatedPostWithComment) {
+      void saveSocialPostToSupabase(updatedPostWithComment);
+    }
     void fetch(`/api/moments/${encodeURIComponent(postId)}/comment`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -7363,6 +7447,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updatedAt: new Date().toISOString(),
     };
     setCpConfig(nextCfg);
+    void saveCpConfigToSupabase(nextCfg);
     void sendAdminCommand('SET_CP_CONFIG', { designatedGiftId: cleanId });
     setCloudMessage('تم تعيين هدية السي بي المعتمدة ومزامنتها لجميع الغرف ومركز السي بي.');
   };
@@ -7448,6 +7533,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       return nextList.sort((a, b) => b.points - a.points).slice(0, 100);
     });
 
+    if (createdOrUpdated) {
+      void saveCpBondToSupabase(createdOrUpdated);
+    }
+
     // Authoritative multi-user server sync
     void fetch('/api/cp/bond', {
       method: 'POST',
@@ -7485,6 +7574,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const dissolveCpBond = (bondId: string) => {
     setCpBonds((prev) => prev.filter((b) => b.id !== bondId));
+    void deleteCpBondFromSupabase(bondId);
     void fetch('/api/cp/bond', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -7727,6 +7817,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     roomEmotesRef.current = listToSave;
     setRoomEmotes(listToSave);
     safeStorageSet('auravoice_room_emotes_v1', JSON.stringify(listToSave), true);
+    listToSave.forEach((em) => void saveRoomEmoteToSupabase(em));
     const res = await sendAdminCatalogMutation('/api/admin/catalog/sync', 'POST', {
       roomEmotes: listToSave,
     });
@@ -7767,6 +7858,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       roomEmotes: [newEmote, ...serverCatalogRef.current.roomEmotes.filter((e) => e.id !== newEmote.id)],
     };
     setRoomEmotes(nextList);
+    void saveRoomEmoteToSupabase(newEmote);
     if (!options?.deferServerSync) {
       void sendAdminCatalogMutation('/api/admin/catalog/emotes', 'POST', newEmote);
     }
@@ -7783,6 +7875,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       roomEmotes: serverCatalogRef.current.roomEmotes.filter((e) => e.id !== emoteId),
     };
     setRoomEmotes(nextList);
+    void deleteRoomEmoteFromSupabase(emoteId);
     void sendAdminCatalogMutation(`/api/admin/catalog/emotes/${encodeURIComponent(emoteId)}`, 'DELETE');
   };
 
